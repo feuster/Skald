@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Skald
+Comment=Z-Machine Interpreter — play Infocom text adventures
+Exec=skald
+Icon=skald
+Terminal=true
+Type=Application
+Categories=Game;
+Keywords=interactive fiction;text adventure;infocom;z-machine;
+StartupNotify=false

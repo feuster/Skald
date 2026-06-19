@@ -1,0 +1,854 @@
+using Skald.Classic;
+using Skald.Config;
+using Skald.CPU;
+using Skald.Graphic;
+using Skald.IO;
+using Skald.Large;
+using Skald.Localization;
+using Skald.Persistence;
+using Skald.Sound;
+using Spectre.Console;
+
+namespace Skald.Terminal;
+
+/// <summary>
+/// Top-level terminal application loop.
+/// Handles the main menu, game loading, and the play session.
+/// </summary>
+public sealed class TerminalApp
+{
+    private readonly AppDirectoryService _dirs;
+    private readonly InterpreterConfig   _config;
+    private          ILocalizer          _loc;   // mutable: rebuilt on language change
+
+    private static readonly string Version =
+        typeof(TerminalApp).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            is System.Reflection.AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs
+            ? attrs[0].InformationalVersion.Split('+')[0]
+            : "1.0.0";
+
+    public TerminalApp(AppDirectoryService dirs, InterpreterConfig config, ILocalizer loc)
+    {
+        _dirs   = dirs;
+        _config = config;
+        _loc    = loc;
+    }
+
+    public async Task RunAsync()
+    {
+        while (true)
+        {
+            AnsiConsole.Clear();
+            AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+            AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
+            AnsiConsole.WriteLine();
+
+            var choice = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title(_loc.T("App.Title"))
+                    .AddChoices(
+                        _loc.T("Menu.LoadGame"),
+                        _loc.T("Menu.Settings"),
+                        _loc.T("Menu.About"),
+                        _loc.T("Menu.Quit")));
+
+            if (choice == _loc.T("Menu.Quit"))      break;
+            if (choice == _loc.T("Menu.About"))     { ShowAbout(); continue; }
+            if (choice == _loc.T("Menu.Settings"))  { ShowSettings(); continue; }
+            if (choice == _loc.T("Menu.LoadGame"))  await LoadAndPlayAsync();
+        }
+    }
+
+    // -- Settings -----------------------------------------------------------
+
+    private void ShowSettings()
+    {
+        while (true)
+        {
+            AnsiConsole.Clear();
+            AnsiConsole.MarkupLine($"[bold steelblue1]{_loc.T("Settings.Header")}[/]\n");
+
+            var on  = $"[green]{_loc.T("Settings.On")}[/]";
+            var off = $"[grey]{_loc.T("Settings.Off")}[/]";
+
+            var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey)
+                .AddColumn(new TableColumn($"[grey]{_loc.T("Settings.ColSetting")}[/]").Width(26))
+                .AddColumn(new TableColumn($"[grey]{_loc.T("Settings.ColValue")}[/]"));
+
+            table.AddRow(_loc.T("Settings.ColSound"),      _config.Sound.Enabled   ? on : off);
+            table.AddRow(_loc.T("Settings.ColVolume"),     $"{_config.Sound.Volume}");
+            table.AddRow(_loc.T("Settings.ColUndoSlots"),  $"{_config.UndoSlots}");
+            table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
+            table.AddRow(_loc.T("Settings.ColTheme"),      _config.Theme);
+            table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
+            table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
+            AnsiConsole.Write(table);
+            AnsiConsole.WriteLine();
+
+            var toggleSound  = _loc.T("Settings.ToggleSound");
+            var setVolume    = _loc.T("Settings.SetVolume");
+            var setUndo      = _loc.T("Settings.SetUndoSlots");
+            var toggleColors = _loc.T("Settings.ToggleColors");
+            var setTheme     = _loc.T("Settings.SetTheme");
+            var setError     = _loc.T("Settings.SetErrorLevel");
+            var setLang      = _loc.T("Settings.SetLanguage");
+            var back         = _loc.T("Settings.Back");   // "<- Back" / "<- Zuruck" (ASCII, no Unicode arrow)
+
+            var action = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
+                    .HighlightStyle(new Style(Color.Cyan1))
+                    .AddChoices(toggleSound, setVolume, setUndo,
+                                toggleColors, setTheme, setError, setLang, back));
+
+            if (action == back) break;
+
+            if (action == toggleSound)
+            {
+                _config.Sound.Enabled = !_config.Sound.Enabled;
+            }
+            else if (action == setVolume)
+            {
+                _config.Sound.Volume = AnsiConsole.Prompt(
+                    new TextPrompt<int>(_loc.T("Settings.VolumePrompt"))
+                        .DefaultValue(_config.Sound.Volume)
+                        .Validate(v => v is >= 0 and <= 255
+                            ? ValidationResult.Success()
+                            : ValidationResult.Error("0-255")));
+            }
+            else if (action == setUndo)
+            {
+                _config.UndoSlots = AnsiConsole.Prompt(
+                    new TextPrompt<int>(_loc.T("Settings.UndoPrompt"))
+                        .DefaultValue(_config.UndoSlots)
+                        .Validate(v => v is >= 0 and <= 200
+                            ? ValidationResult.Success()
+                            : ValidationResult.Error("0-200")));
+            }
+            else if (action == toggleColors)
+            {
+                _config.AllowGameColors = !_config.AllowGameColors;
+                // Applied immediately: next @set_colour call in a running game will
+                // re-check AllowGameColors. From the menu there is no running game,
+                // but the config is persisted and takes effect on next launch.
+            }
+            else if (action == setTheme)
+            {
+                var themes = new[] { "default", "dark", "infocom", "amber", "green", "paper", "solarized" };
+                var chosen = AnsiConsole.Prompt(
+                    new SelectionPrompt<string>()
+                        .Title($"[cyan]{_loc.T("Settings.ChangeTheme")}[/]")
+                        .HighlightStyle(new Style(Color.Cyan1))
+                        .AddChoices(themes));
+                _config.Theme = chosen;
+                ApplyTheme(chosen);   // immediate visual effect
+            }
+            else if (action == setError)
+            {
+                _config.ErrorLevel = AnsiConsole.Prompt(
+                    new SelectionPrompt<ErrorLevel>()
+                        .Title($"[cyan]{_loc.T("Settings.ErrorPrompt")}[/]")
+                        .AddChoices(ErrorLevel.None, ErrorLevel.Once,
+                                    ErrorLevel.All,  ErrorLevel.Fatal));
+            }
+            else if (action == setLang)
+            {
+                var sysLabel = _loc.T("Settings.LangSystem");
+                var lang = AnsiConsole.Prompt(
+                    new SelectionPrompt<string>()
+                        .Title($"[cyan]{_loc.T("Settings.LangPrompt")}[/]")
+                        .AddChoices("en", "de", sysLabel));
+                _config.Language = lang == sysLabel ? null : lang;
+                // Rebuild localizer immediately -- menu strings refresh on next render
+                _loc = ResxLocalizer.Create(new LocaleDetector().Detect(_config.Language));
+            }
+
+            ConfigLoader.Save(_config, _dirs.DataPath);
+        }
+    }
+
+    /// <summary>
+    /// Theme colours as (fgHex, bgHex) pairs.
+    /// Applied via raw ANSI escape codes so Spectre.Console cannot override them.
+    /// </summary>
+    private static readonly Dictionary<string, (string fg, string bg)> ThemeColors = new()
+    {
+        ["default"]   = ("#D4D4D4", "#1A1A1A"),
+        ["dark"]       = ("#AAAAAA", "#000000"),
+        ["infocom"]    = ("#FFFFFF", "#000000"),
+        ["amber"]      = ("#FFB000", "#1A0A00"),
+        ["green"]      = ("#00CC00", "#001400"),
+        ["paper"]      = ("#1A1A1A", "#F5F0E8"),
+        ["solarized"]  = ("#839496", "#002B36"),
+    };
+
+    internal static (string fg, string bg) GetThemeColors(string theme) =>
+        ThemeColors.TryGetValue(theme, out var c) ? c : ThemeColors["default"];
+
+    /// <summary>
+    /// Applies a named theme immediately using raw ANSI escape codes.
+    /// Console.BackgroundColor is ignored by Spectre; direct ANSI SGR codes are not.
+    /// </summary>
+    private static void ApplyTheme(string theme)
+    {
+        var (fg, bg) = GetThemeColors(theme);
+        ApplyThemeAnsi(fg, bg);
+    }
+
+    /// <summary>Writes ANSI SGR codes to set fg/bg and clears the screen.</summary>
+    internal static void ApplyThemeAnsi(string fgHex, string bgHex)
+    {
+        static (int r, int g, int b) Hex(string h) {
+            h = h.TrimStart('#');
+            return (Convert.ToInt32(h[..2], 16),
+                    Convert.ToInt32(h[2..4], 16),
+                    Convert.ToInt32(h[4..6], 16));
+        }
+        var (fr, fg2, fb) = Hex(fgHex);
+        var (br, bg2, bb) = Hex(bgHex);
+        Console.Write($"\x1b[38;2;{fr};{fg2};{fb}m");
+        Console.Write($"\x1b[48;2;{br};{bg2};{bb}m");
+        Console.Write("\x1b[2J\x1b[H");
+    }
+
+    // -- About --------------------------------------------------------------
+
+    private void ShowAbout()
+    {
+        AnsiConsole.Clear();
+        AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+        AnsiConsole.MarkupLine($"[bold]  {_loc.T("App.Version", Version)}[/]");
+        AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Standard")}[/]");
+        AnsiConsole.WriteLine();
+        AnsiConsole.WriteLine(_loc.T("About.NameExplain"));
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+        Console.ReadKey(intercept: true);
+    }
+
+    // -- Load and play ------------------------------------------------------
+
+    private async Task LoadAndPlayAsync()
+    {
+        var storyFiles = Directory
+            .GetFiles(_dirs.GamePath, "*.z*")
+            .Where(IsStoryFile)
+            .OrderBy(Path.GetFileName)
+            .ToList();
+
+        if (storyFiles.Count == 0)
+        {
+            AnsiConsole.MarkupLine($"[yellow]{_loc.T("Game.NoStoriesFound", _dirs.GamePath)}[/]");
+            AnsiConsole.MarkupLine($"[grey](Place .z3/.z4/.z5/.z8 files in: {_dirs.GamePath})[/]");
+            AnsiConsole.WriteLine();
+            Console.ReadKey(intercept: true);
+            return;
+        }
+
+        string storyPath;
+        if (storyFiles.Count == 1)
+        {
+            storyPath = storyFiles[0];
+        }
+        else
+        {
+            var name = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title(_loc.T("Dialog.SelectStoryFile"))
+                    .AddChoices(storyFiles.Select(f => Path.GetFileName(f)!)));
+            storyPath = Path.Combine(_dirs.GamePath, name);
+        }
+
+        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Loading", Path.GetFileName(storyPath))}[/]");
+
+        byte[] storyData;
+        try   { storyData = await File.ReadAllBytesAsync(storyPath); }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"[red]{_loc.T("Error.FileNotFound", ex.Message)}[/]");
+            return;
+        }
+
+        if (storyData.Length < 64)
+        {
+            AnsiConsole.MarkupLine($"[red]{_loc.T("Error.CorruptStoryFile")}[/]");
+            return;
+        }
+
+        var io      = new TerminalIO(_config);
+        var version = storyData[0];
+        MachinePluginBase machine;
+
+        switch (version)
+        {
+            case 1:
+            case 2:
+                AnsiConsole.MarkupLine(
+                    $"[red]{_loc.T("Error.InvalidVersion", version)}[/] " +
+                    $"[grey]{_loc.T("Game.V1V2Unsupported")}[/]");
+                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+                Console.ReadKey(intercept: true);
+                return;
+
+            case 6:
+            {
+                var gfxIo       = new TerminalGraphicIO(_config);
+                var gm          = new GraphicMachine();
+                gm.SetIO(gfxIo);
+                var v6GameId    = Path.GetFileNameWithoutExtension(storyPath);
+                var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
+                if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
+                {
+                    var v6Blorb = BlorbResourceMap.Load(v6BlorbPath);
+                    if (v6Blorb.IsOk)
+                    {
+                        gm.SetBlorbResources(v6Blorb.Value!);
+                        gm.SetSoundPlayer(SoundPlayerFactory.Create(v6Blorb.Value!));
+                    }
+                }
+                var gBoot = gm.Boot(storyData);
+                if (!gBoot.IsOk) { AnsiConsole.MarkupLine($"[red]{gBoot.Error}[/]"); return; }
+                gm.SetQuetzal(new QuetzalService(_dirs.SavePath), v6GameId);
+                AnsiConsole.Clear();
+                try   { await RunGameLoopAsync(gm, gfxIo); }
+                catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+                finally { gfxIo.FlushTranscript(); }
+                AnsiConsole.WriteLine();
+                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
+                Console.ReadKey(intercept: true);
+                return;
+            }
+
+            case 3: machine = new ClassicMachine(3); break;
+            case 4: machine = new ClassicMachine(4); break;
+            case 5: machine = new ClassicMachine(5); break;
+            case 8: machine = new LargeMachine();    break;
+
+            default:
+                AnsiConsole.MarkupLine($"[red]{_loc.T("Error.InvalidVersion", version)}[/]");
+                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+                Console.ReadKey(intercept: true);
+                return;
+        }
+
+        var cm       = (ClassicMachine)machine;
+        var gameId   = Path.GetFileNameWithoutExtension(storyPath);
+        var blorbPath = Path.Combine(_dirs.GamePath, gameId + ".blb");
+
+        cm.SetIO(io);
+
+        if (_config.Sound.Enabled && File.Exists(blorbPath))
+        {
+            var blorb = BlorbResourceMap.Load(blorbPath);
+            if (blorb.IsOk)
+            {
+                var player  = SoundPlayerFactory.Create(blorb.Value!);
+                var release = storyData.Length > 3
+                    ? (ushort)((storyData[2] << 8) | storyData[3])
+                    : (ushort)0;
+                if (release is 219 or 221) player.IsTlhMode = true;
+                cm.SetSoundPlayer(player);
+            }
+            else AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.SoundNotFound", gameId)}[/]");
+        }
+        else if (!_config.Sound.Enabled)
+            AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.SoundDisabled")}[/]");
+
+        cm.SetQuetzal(new QuetzalService(_dirs.SavePath), gameId);
+        cm.SetUndoSlots(_config.UndoSlots);
+        cm.SetErrorLevel(_config.ErrorLevel);
+
+        // -- Save picker ----------------------------------------------------
+        cm.OnSavePrompt = existingSlots =>
+        {
+            var slots  = existingSlots.OrderByDescending(s => s.Saved).ToList();
+            var lines  = slots
+                .Select(s => $"  {s.SlotName,-20}  {s.Saved:yyyy-MM-dd HH:mm}")
+                .ToList();
+            var newOpt    = $"  +  {_loc.T("Dialog.NewSlot")}";
+            var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
+            lines.Add(newOpt);
+            lines.Add(cancelOpt);
+            AnsiConsole.WriteLine();
+
+            var choice = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title($"[cyan]{_loc.T("Dialog.SaveChooseSlot")}[/]")
+                    .PageSize(12)
+                    .HighlightStyle(new Style(Color.Cyan1))
+                    .AddChoices(lines));
+
+            if (choice == cancelOpt) return null;
+
+            if (choice == newOpt)
+            {
+                var name = AnsiConsole.Ask<string>(
+                    $"[cyan]{_loc.T("Dialog.SlotName")}[/]",
+                    $"save_{DateTime.Now:yyyyMMdd_HHmm}");
+                return string.IsNullOrWhiteSpace(name) ? null : SanitiseSlotName(name.Trim());
+            }
+
+            var idx = lines.IndexOf(choice);
+            if (idx < 0 || idx >= slots.Count) return null;
+            var sel = slots[idx];
+
+            if (!AnsiConsole.Confirm(
+                    $"[yellow]{_loc.T("Dialog.Overwrite", Markup.Escape(sel.SlotName))}[/]",
+                    defaultValue: true))
+                return null;
+
+            return sel.SlotName;
+        };
+
+        // -- Restore picker -------------------------------------------------
+        cm.OnRestorePrompt = slots =>
+        {
+            var list = slots.OrderByDescending(s => s.Saved).ToList();
+            AnsiConsole.WriteLine();
+
+            if (list.Count == 0)
+            {
+                AnsiConsole.MarkupLine($"[yellow]{_loc.T("Dialog.NoSaveFiles")}[/]");
+                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+                Console.ReadKey(intercept: true);
+                return null;
+            }
+
+            var lines     = list.Select(s => $"  {s.SlotName,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
+            var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
+            lines.Add(cancelOpt);
+
+            var choice = AnsiConsole.Prompt(
+                new SelectionPrompt<string>()
+                    .Title($"[cyan]{_loc.T("Dialog.RestoreChooseSlot")}[/]")
+                    .PageSize(12)
+                    .HighlightStyle(new Style(Color.Cyan1))
+                    .AddChoices(lines));
+
+            if (choice == cancelOpt) return null;
+            var idx = lines.IndexOf(choice);
+            return idx >= 0 && idx < list.Count ? list[idx].FilePath : null;
+        };
+
+        var bootResult = cm.Boot(storyData);
+        if (!bootResult.IsOk)
+        {
+            AnsiConsole.MarkupLine($"[red]{bootResult.Error}[/]");
+            return;
+        }
+
+        AnsiConsole.Clear();
+
+        try   { await RunGameLoopAsync(cm, io); }
+        catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+        finally { io.FlushTranscript(); }
+
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
+        Console.ReadKey(intercept: true);
+    }
+
+    private static async Task RunGameLoopAsync(MachinePluginBase machine, TerminalIO io)
+    {
+        await Task.Run(() =>
+        {
+            while (true)
+            {
+                Result<bool> step;
+                try   { step = machine.Step(); }
+                catch (Exception ex)
+                {
+                    io.FlushTranscript();
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]");
+                    break;
+                }
+
+                if (!step.IsOk)
+                {
+                    io.FlushTranscript();
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(step.Error)}[/]");
+                    break;
+                }
+
+                if (!step.Value) break;   // @quit
+            }
+        });
+    }
+
+    private static bool IsStoryFile(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        return ext is ".z1" or ".z2" or ".z3" or ".z4" or ".z5" or ".z6" or ".z8";
+    }
+
+    private static string SanitiseSlotName(string name) =>
+        new string(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+}
+
+// -- TerminalIO ---------------------------------------------------------------
+
+/// <summary>
+/// Full IZMachineIO implementation backed by Spectre.Console and System.Console.
+/// Supports: status line, split window (basic), text styles, ANSI colour,
+/// transcript (stream 2), command recording/playback (stream 4).
+/// </summary>
+public class TerminalIO : IZMachineIO
+{
+    private readonly InterpreterConfig _config;
+
+    private int  _upperLines   = 0;
+    private int  _activeWindow = 0;
+    private bool _buffering    = true;
+
+    private TextStyle _currentStyle = TextStyle.Roman;
+    private ZColor    _currentFg    = ZColor.Default;
+    private ZColor    _currentBg    = ZColor.Default;
+
+    private TextWriter?  _transcript;
+    private TextWriter?  _commandRecord;
+    private TextReader?  _commandPlayback;
+
+    private readonly System.Text.StringBuilder _wordBuf = new();
+    private int _column = 0;
+
+    public TerminalIO(InterpreterConfig? config = null)
+    {
+        _config = config ?? new InterpreterConfig();
+        // Initialise default fg/bg from the configured theme so WriteStyled
+        // uses the correct colours from the very first character.
+        var (fgHex, bgHex) = TerminalApp.GetThemeColors(_config.Theme);
+        _currentFg = ZColor.FromHex(fgHex);
+        _currentBg = ZColor.FromHex(bgHex);
+        // Apply immediately via ANSI so the terminal background matches.
+        // Guard against redirected output (unit tests, CI) where ANSI codes
+        // would pollute the log.
+        if (!Console.IsOutputRedirected)
+            TerminalApp.ApplyThemeAnsi(fgHex, bgHex);
+    }
+
+    public int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
+    public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;
+    public bool SupportsColor  => AnsiConsole.Profile.Capabilities.ColorSystem != ColorSystem.NoColors;
+    public bool GameOwnsColors { get; set; }
+
+    // -- Output -------------------------------------------------------------
+
+    public void Print(string text)
+    {
+        if (_buffering && _activeWindow == 0)
+            _wordBuf.Append(text);
+        else
+        {
+            FlushWordBuffer();
+            WriteStyledTracked(text);
+        }
+        _transcript?.Write(text);
+    }
+
+    public void PrintLine()
+    {
+        FlushWordBuffer();
+        Console.Write('\n');
+        _column = 0;
+        _transcript?.WriteLine();
+    }
+
+    private void FlushWordBuffer()
+    {
+        if (_wordBuf.Length == 0) return;
+        var text = _wordBuf.ToString();
+        _wordBuf.Clear();
+        WriteStyledTracked(text);
+    }
+
+    private void WriteStyledTracked(string text)
+    {
+        var width = Math.Max(1, ScreenWidth);
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (text[i] == '\n')
+            {
+                Console.Write('\n');
+                _column = 0;
+                i++;
+                continue;
+            }
+
+            var wordEnd  = i;
+            while (wordEnd < text.Length && text[wordEnd] != ' ' && text[wordEnd] != '\n')
+                wordEnd++;
+
+            var spaceEnd = wordEnd;
+            if (spaceEnd < text.Length && text[spaceEnd] == ' ') spaceEnd++;
+
+            if (_column > 0 && _column + (wordEnd - i) > width)
+            {
+                Console.Write('\n');
+                _column = 0;
+            }
+
+            var chunk = text[i..spaceEnd];
+            if (_column + chunk.Length > width && chunk.EndsWith(' '))
+                chunk = chunk.TrimEnd();
+
+            WriteStyled(chunk);
+            _column += chunk.Length;
+
+            if (_column >= width) { Console.Write('\n'); _column = 0; }
+            i = spaceEnd;
+        }
+    }
+
+    private void WriteStyled(string text)
+    {
+        if (!SupportsColor || (_currentStyle == TextStyle.Roman
+                               && _currentFg.Index == 1
+                               && _currentBg.Index == 1))
+        {
+            Console.Write(text);
+            return;
+        }
+
+        var parts = new System.Text.StringBuilder("[");
+        if ((_currentStyle & TextStyle.Bold)    != 0) parts.Append("bold ");
+        if ((_currentStyle & TextStyle.Italic)  != 0) parts.Append("italic ");
+        if ((_currentStyle & TextStyle.Reverse) != 0) parts.Append("invert ");
+        if (_currentFg.Index > 1 || _currentFg.Hex != null)
+            parts.Append($"#{_currentFg.ToCss().TrimStart('#')} ");
+        if ((_currentBg.Index > 1 || _currentBg.Hex != null) && _currentBg.Index != 1)
+            parts.Append($"on #{_currentBg.ToCss().TrimStart('#')} ");
+
+        var markup = parts.ToString().TrimEnd() + "]";
+        AnsiConsole.Markup($"{markup}{Markup.Escape(text)}[/]");
+    }
+
+    public void SetTextStyle(TextStyle style) => _currentStyle = style;
+
+    public void SetColor(ZColor foreground, ZColor background)
+    {
+        if (!_config.AllowGameColors) return;
+        _currentFg     = foreground;
+        _currentBg     = background;
+        GameOwnsColors = true;
+    }
+
+    // -- Status line --------------------------------------------------------
+
+    public void ShowStatusLine(string left, string right)
+    {
+        if (_upperLines < 1) return;
+        var width  = ScreenWidth;
+        var avail  = Math.Max(0, width - right.Length - 2);
+        var lPart  = left.Length > avail ? left[..avail] : left;
+        var pad    = Math.Max(0, width - lPart.Length - right.Length);
+        var line   = $" {lPart}{new string(' ', pad)}{right}";
+        if (line.Length > width) line = line[..width];
+
+        var targetRow = 0;
+        try { targetRow = Console.WindowTop; } catch { }
+        var curRow = Console.CursorTop;
+        var curCol = Console.CursorLeft;
+
+        try
+        {
+            Console.SetCursorPosition(0, targetRow);
+            var prevBg = Console.BackgroundColor;
+            var prevFg = Console.ForegroundColor;
+            Console.BackgroundColor = ConsoleColor.White;
+            Console.ForegroundColor = ConsoleColor.Black;
+            Console.Write(line);
+            Console.BackgroundColor = prevBg;
+            Console.ForegroundColor = prevFg;
+        }
+        catch { }
+        finally
+        {
+            try { Console.SetCursorPosition(curCol, Math.Max(targetRow + 1, curRow)); } catch { }
+        }
+    }
+
+    // -- Windows ------------------------------------------------------------
+
+    public void SplitWindow(int lines) => _upperLines = lines;
+
+    public void SetWindow(int window)
+    {
+        FlushWordBuffer();
+        _activeWindow = window;
+        _column       = 0;
+        if (window == 1 && _upperLines > 0)
+            try { Console.SetCursorPosition(0, 1); } catch { }
+        else if (window == 0)
+            try { Console.SetCursorPosition(0, Math.Max(_upperLines + 1, Console.CursorTop)); } catch { }
+    }
+
+    public void EraseWindow(int window)
+    {
+        FlushWordBuffer();
+        switch (window)
+        {
+            case -1: Console.Clear(); _upperLines = 0; _column = 0; break;
+            case -2: Console.Clear(); _column = 0; break;
+            case 0:
+                try
+                {
+                    for (var r = _upperLines + 1; r < ScreenHeight; r++)
+                    { Console.SetCursorPosition(0, r); Console.Write(new string(' ', ScreenWidth)); }
+                    Console.SetCursorPosition(0, _upperLines + 1);
+                }
+                catch { }
+                break;
+            case 1:
+                try
+                {
+                    for (var r = 0; r < _upperLines; r++)
+                    { Console.SetCursorPosition(0, r); Console.Write(new string(' ', ScreenWidth)); }
+                }
+                catch { }
+                break;
+        }
+    }
+
+    public void SetCursor(int row, int column)
+    {
+        try
+        {
+            var windowBase = _activeWindow == 1 ? Console.WindowTop : 0;
+            Console.SetCursorPosition(column - 1, windowBase + row - 1);
+        }
+        catch { }
+    }
+
+    public void EraseLine()
+    {
+        try
+        {
+            var col = Console.CursorLeft;
+            var rem = Math.Max(0, ScreenWidth - col);
+            if (rem > 0) Console.Write(new string(' ', rem));
+            Console.SetCursorPosition(col, Console.CursorTop);
+        }
+        catch { }
+    }
+
+    public void SetBuffering(bool buffered)
+    {
+        if (!buffered) FlushWordBuffer();
+        _buffering = buffered;
+    }
+
+    // -- Streams ------------------------------------------------------------
+
+    public void SetTranscript(TextWriter? writer) { FlushTranscript(); _transcript = writer; }
+    public void SetCommandRecording(TextWriter? writer) => _commandRecord   = writer;
+    public void SetCommandPlayback(TextReader? reader)  => _commandPlayback = reader;
+    public void FlushTranscript() { try { _transcript?.Flush(); } catch { } }
+
+    // -- Input --------------------------------------------------------------
+
+    private readonly List<string> _history = new();
+
+    private string ReadLineInline(int maxChars)
+    {
+        var buf  = new System.Text.StringBuilder();
+        var hIdx = -1;
+        while (true)
+        {
+            var key = Console.ReadKey(intercept: true);
+            switch (key.Key)
+            {
+                case ConsoleKey.Enter:
+                    Console.WriteLine();
+                    var result = buf.ToString();
+                    if (!string.IsNullOrWhiteSpace(result)) _history.Insert(0, result);
+                    return result;
+
+                case ConsoleKey.Backspace when buf.Length > 0:
+                    buf.Remove(buf.Length - 1, 1);
+                    Console.Write("\b \b");
+                    break;
+
+                case ConsoleKey.UpArrow when hIdx + 1 < _history.Count:
+                    Replace(buf, _history[++hIdx]);
+                    break;
+
+                case ConsoleKey.DownArrow:
+                    if (hIdx > 0)       Replace(buf, _history[--hIdx]);
+                    else if (hIdx == 0) { hIdx = -1; Replace(buf, string.Empty); }
+                    break;
+
+                default:
+                    if (!char.IsControl(key.KeyChar) && buf.Length < maxChars)
+                    { buf.Append(key.KeyChar); Console.Write(key.KeyChar); }
+                    break;
+            }
+        }
+        void Replace(System.Text.StringBuilder b, string t)
+        {
+            for (var i = 0; i < b.Length; i++) Console.Write("\b \b");
+            b.Clear(); b.Append(t); Console.Write(t);
+        }
+    }
+
+    public async Task<Result<string>> ReadLineAsync(
+        int maxChars, int timeoutMs = 0, CancellationToken ct = default)
+    {
+        FlushWordBuffer();
+
+        if (_commandPlayback != null)
+        {
+            var line = await Task.Run(() => _commandPlayback.ReadLine(), ct);
+            if (line != null)
+            {
+                AnsiConsole.WriteLine(line);
+                _transcript?.WriteLine(line);
+                _commandRecord?.WriteLine(line);
+                return Result<string>.Ok(line);
+            }
+            _commandPlayback = null;
+        }
+
+        string input;
+        if (timeoutMs > 0)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(timeoutMs);
+            try   { input = await Task.Run(() => ReadLineInline(maxChars), cts.Token); }
+            catch (OperationCanceledException) { input = string.Empty; }
+        }
+        else
+        {
+            input = await Task.Run(() => ReadLineInline(maxChars), ct);
+        }
+
+        if (input.Length > maxChars) input = input[..maxChars];
+        _transcript?.WriteLine(input);
+        _commandRecord?.WriteLine(input);
+        return Result<string>.Ok(input);
+    }
+
+    public async Task<Result<char>> ReadCharAsync(
+        int timeoutMs = 0, CancellationToken ct = default)
+    {
+        FlushWordBuffer();
+        char key;
+        if (timeoutMs > 0)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(timeoutMs);
+            try   { key = await Task.Run(() => Console.ReadKey(intercept: true).KeyChar, cts.Token); }
+            catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
+        }
+        else
+        {
+            key = await Task.Run(() => Console.ReadKey(intercept: true).KeyChar, ct);
+        }
+        _transcript?.Write(key);
+        _commandRecord?.Write(key);
+        return Result<char>.Ok(key);
+    }
+}

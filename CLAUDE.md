@@ -1,0 +1,936 @@
+# CLAUDE.md — Skald Z-Machine Interpreter
+
+> Vollständige Projektspezifikation, Architekturentscheidungen, Implementierungsdetails,
+> Bug-Historie und Umgebungs-Erkenntnisse des Skald-Projekts.
+> Ein neuer Claude-Chat kann mit dieser Datei das Projekt vollständig neu aufnehmen,
+> ohne vorherigen Konversationsverlauf zu kennen.
+
+---
+
+## 0. Sofort lesen: Kritische Umgebungs-Erkenntnis
+
+**Es existieren MEHRERE Build-Artefakte auf der Festplatte, die NICHT automatisch mit dem
+Quellcode synchron sind.** Wenn der Benutzer (Tester) meldet, dass Fixes "nicht wirken",
+obwohl Build und Tests grün sind, ist die wahrscheinlichste Ursache, dass ein **veraltetes
+Artefakt** ausgeführt wird, nicht der frisch gebaute Code. Bekannte Fundorte (Stand zuletzt
+geprüft):
+
+| Pfad | Inhalt | Zweck |
+|---|---|---|
+| `C:\AI\Skald\publish\skald.exe` | Self-contained Single-File Build | Manuell via `dotnet publish` erzeugt — **war zuletzt über einen Monat veraltet** |
+| `C:\AI\Skald\dist\win-x64\skald.exe` | Self-contained Build | Vermutlich von einem CI-ähnlichen lokalen Skript — ebenfalls veraltet beobachtet |
+| `C:\AI\Skald\skald-1.1.0-win-x64.msi` | WiX-Installer | Von `installer\build-msi.ps1` erzeugt |
+| `C:\Program Files\Skald\` | MSI-Installation | Zuletzt geprüft: **nicht installiert** (Test-Path False) |
+
+**Vorgehen bei "Fix wirkt nicht"-Meldungen:**
+1. Zuerst klären: Wie genau startet/testet der Benutzer? (`dotnet run --project ...`,
+   `publish\skald.exe` direkt, MSI-Installation, etc.) — im Zweifel **fragen**, nicht raten.
+2. Mit dem PowerShell-MCP-Werkzeug (`Windows-MCP:PowerShell`) **selbst bauen, selbst starten,
+   selbst per `Invoke-WebRequest` verifizieren** — siehe Abschnitt 0.1. Erst wenn der Server
+   nachweislich korrekt antwortet, an Browser-Cache oder veraltete Artefakte denken.
+3. **Browser-Cache:** `/`, `/play`, `/strings`, `/about` senden `Cache-Control: no-store`.
+   Das wirkt aber erst NACH der ersten frischen Anfrage — eine bereits gecachte alte Version
+   bleibt bestehen, bis der Benutzer einen Hard-Reload (Strg+Shift+R) macht oder den Cache leert.
+4. **Port-Kollision:** `Program.cs` nutzt `FindFreePort(5000)` — falls Port 5000 von einem alten,
+   noch laufenden `dotnet`-Prozess belegt ist, bindet der Server stillschweigend an einen
+   anderen Port. Ein Browser-Tab mit fest verlinktem `localhost:5000` würde dann einen
+   **Zombie-Prozess** treffen statt der neuen Instanz. Mit `Get-NetTCPConnection -State Listen`
+   und `Get-Process dotnet` prüfen.
+
+### 0.1 Verifikations-Workflow (PowerShell-MCP verfügbar)
+
+Claude hat direkten `Windows-MCP:PowerShell`-Zugriff auf der Build-Maschine. **Vor jeder
+Behauptung "der Fix funktioniert" sollte tatsächlich gebaut, gestartet und per HTTP verifiziert
+werden** — nicht nur der Quellcode gelesen werden:
+
+```powershell
+# Bauen, Fehler sauber einsammeln (CLIXML-Progress-Stream-Rauschen vermeiden!)
+$ProgressPreference='SilentlyContinue'
+cd C:\AI\Skald
+dotnet build Skald.sln > build.log 2>&1 ; "EXITCODE=$LASTEXITCODE"
+
+# Server im Hintergrund starten, Logs in Dateien umleiten (sonst blockiert/timeoutet das Tool)
+$p = Start-Process -FilePath "dotnet" `
+  -ArgumentList "run","--project",".\src\Skald.Terminal\Skald.Terminal.csproj","--","--web","--port","5050" `
+  -PassThru -RedirectStandardOutput "web-out.log" -RedirectStandardError "web-err.log"
+Start-Sleep -Seconds 18
+Get-Content web-out.log
+
+# Verifizieren
+Invoke-WebRequest -Uri "http://localhost:5050/" -MaximumRedirection 0 -ErrorAction SilentlyContinue
+(Invoke-WebRequest -Uri "http://localhost:5050/strings?lang=de" -UseBasicParsing).Content
+(Invoke-WebRequest -Uri "http://localhost:5050/play" -UseBasicParsing).Content -match "function loadStrings"
+
+# Aufräumen
+Stop-Process -Id $p.Id -Force
+```
+
+**Bekannte Tool-Eigenheiten:**
+- `Windows-MCP:PowerShell` kann gelegentlich mit "No result received... lokaler MCP-Server
+  unresponsive" timeouten — meist transient, einfacher Befehl (`Get-Date`) zur Diagnose erneut
+  versuchen. Wenn es wiederholt hängt, dem Benutzer einen Neustart des lokalen MCP-Servers
+  vorschlagen.
+- Direktes Piping von `dotnet build` durch `Select-String` kann CLIXML-Progress-Stream-Müll statt
+  echtem Output liefern. Workaround: `$ProgressPreference='SilentlyContinue'` setzen UND Output in
+  eine Datei umleiten (`> build.log 2>&1`), danach die Datei lesen.
+- Lang laufende Hintergrundprozesse (Web-Server) IMMER mit `-RedirectStandardOutput`/`-RedirectStandardError`
+  in Dateien starten, nie direkt synchron im selben Aufruf laufen lassen — sonst blockiert/timeoutet
+  das Tool, weil es auf das Prozessende wartet, das nie kommt.
+- Bekannter API-Fallstrick: `IHostBuilder.ConfigureHostOptions` erwartet
+  `Action<HostBuilderContext, HostOptions>` (zwei Parameter!), nicht `Action<HostOptions>`. Eine
+  Lambda mit nur einem Parameter (`o => o.X = ...`) ist ein CS-Compile-Fehler, der den gesamten
+  Build von `Skald.Terminal` zum Scheitern bringt — bereits einmal passiert, siehe Bug-Liste.
+- `IHeaderDictionary` hat keine zuverlässig dokumentierten typisierten Properties wie `.CacheControl`
+  in allen .NET-Versionen — den garantiert kompilierenden String-Indexer `Headers["Cache-Control"]`
+  verwenden statt spekulativer typisierter Properties.
+
+---
+
+## 1. Projektübersicht
+
+**Skald** ist ein modularer, standards-konformer Z-Machine Interpreter für Infocom-Textadventures
+und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
+
+**Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
+Build und Tests zuletzt grün verifiziert (Exit Code 0, ~230 Tests).
+
+### Name & About-Text
+
+> *In der Wikingerzeit war ein Skald ein Hofdichter und Geschichtenerzähler, der Sagen,
+> Heldentaten und Geschichte mündlich überlieferte — lange bevor irgendetwas davon aufgeschrieben
+> wurde. Wie sein namensgebender Vorgänger liest Skald Geschichten aus, die andere verfasst haben,
+> und erweckt sie auf dem Bildschirm zum Leben. Der Name ehrt zugleich die Tradition der
+> interaktiven Textadventures von Infocom, deren Spiele selbst ein Stück Literaturgeschichte sind.*
+
+Englische Version analog. Beide Texte liegen in `Strings.resx` / `Strings.de.resx` unter
+`About.NameExplain` — Terminal und Web teilen sich denselben `ILocalizer`, daher identischer
+Text in beiden Oberflächen. **Niemals im C#-Code hardcoden.**
+
+### Lokales Repo
+
+```
+C:\AI\Skald\
+```
+
+Einzige vorhandene Kopie auf der Maschine (verifiziert via Volltextsuche nach `Skald.sln`).
+Der in einer früheren Doku-Version erwähnte Pfad `C:\Git\Skald\` existiert NICHT auf diesem
+System — falls in alten Notizen erwähnt, ignorieren.
+
+`git` ist auf der Maschine **nicht installiert** (kein Git-CLI im PATH). Ein `.git`-Ordner
+existiert zwar im Repo, wird aber praktisch nicht über die Kommandozeile genutzt.
+
+---
+
+## 2. Solution-Struktur
+
+```
+Skald.sln
+VERSION                              Einzige Versionswahrheit: "1.1.0"
+CHANGELOG.md                         VERALTET — beschreibt Stand v1.0.0, nicht aktualisiert
+                                      seit v1.1.0 (erwähnt fehlendes v6-Rendering, fehlenden
+                                      Save-Slot-Picker, die beide inzwischen existieren).
+                                      Nicht blind vertrauen.
+src/
+  Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
+  Skald.Classic/    ClassicMachine — v3, v4, v5
+  Skald.Large/      LargeMachine   — v8, erbt ClassicMachine (PackingFactor=8)
+  Skald.Graphic/    GraphicMachine — v6 (8 Windows, Pixel-Cursor, Blorb, PNG-Halbblock-Rendering)
+  Skald.Sound/      BlorbResourceMap, SoundPlayerFactory, plattformspezifische Player
+  Skald.Persistence/ QuetzalService (Spielstände), ThemeService
+  Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
+  Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (~230)
+assets/icons/
+  icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
+installer/
+  skald.wxs         WiX 5 MSI-Definition (perMachine, C:\Program Files\Skald\)
+  build-msi.ps1     Lokales Build-Script (Default-Version: 1.1.0)
+.github/workflows/
+  ci.yml            Build + Test auf Windows + Linux, MSI bei Release
+.config/
+  dotnet-tools.json WiX 5.0.0 gepinnt (kein OSMF Maintenance Fee)
+
+Build-Artefakt-Ordner (NICHT automatisch synchron mit Quellcode — siehe Abschnitt 0):
+publish/            Self-contained Publish-Output (manuell erzeugt, kann veralten)
+dist/win-x64/        Weiterer Self-contained Build-Output (kann veralten)
+skald-1.1.0-win-x64.msi  Erzeugter Installer im Repo-Root
+GAME/ SAVE/ DATA/    Laufzeit-Verzeichnisse relativ zur jeweils ausgeführten .exe
+                     (bei `dotnet run` unter src\Skald.Terminal\bin\Debug\net10.0\win-x64\)
+sdk/                 Lokaler SDK-Ordner (Zweck/Ursprung nicht im Detail geklärt)
+```
+
+---
+
+## 3. Technologie-Entscheidungen (unveränderlich)
+
+| Entscheidung | Wahl | Begründung |
+|---|---|---|
+| Framework | .NET 10 | Aktuelle LTS-Version |
+| Fehlerbehandlung | `Result<T>` / `Result` | Keine unbehandelten Exceptions im Engine-Code |
+| Plugin-Basisklasse | `abstract class MachinePluginBase` | Neue Methoden ohne Breaking Change |
+| TUI | Spectre.Console 0.49.1 | MIT, cross-platform |
+| i18n | .NET .resx + `IStringLocalizer` | Kein externer Dependency |
+| Sound-Windows | NAudio 2.2.1 (MIT) | Native AIFF-Unterstützung |
+| Sound-Linux | `aplay` via `Process.Start()` | Kein extra Dependency (Hinweis: versteht kein AIFF nativ) |
+| Sound-macOS | `afplay` via `Process.Start()` | Kein extra Dependency |
+| Tests | xUnit + Moq | Standard im .NET-Ökosystem |
+| CI | GitHub Actions | Windows + Linux Matrix |
+
+### Wichtige Nicht-Entscheidungen
+
+- **NAudio ist NICHT cross-platform für Playback.** `WaveOutEvent` und `WasapiOut` sind Windows-only.
+- **v7 wird nicht unterstützt.** Fast nie verwendet, kaum Spiele.
+- **`ClassicMachine` ist NICHT `sealed`** — `LargeMachine` muss davon erben.
+- **Kein Trimming** (`PublishTrimmed=false`): Spectre.Console, ASP.NET Core und NAudio sind nicht
+  trim-annotiert, generieren 100+ IL2026/IL2104-Warnungen. Self-contained SingleFile ohne Trimming
+  ist ausreichend.
+- **`PublishSingleFile=true` + `SelfContained=true` stehen unconditional im `.csproj`** (nicht
+  unter einer Publish-Profile-Bedingung). Das bedeutet: bereits `dotnet build`/`dotnet run`
+  erzeugt einen RID-spezifischen, self-contained-artigen Output unter
+  `bin\Debug\net10.0\win-x64\` — spürbar langsamere Builds (~100s+ je Projekt beobachtet), aber
+  funktional kein Bug.
+
+---
+
+## 4. Versionsverwaltung
+
+**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.1.0`).
+
+Daraus abgeleitet (müssen bei jedem Release synchron gehalten werden):
+- `src/Skald.Terminal/Skald.Terminal.csproj` → `<Version>`, `<FileVersion>`, `<InformationalVersion>`
+- `installer/build-msi.ps1` → `param([string]$Version = "...")`
+- `CLAUDE.md` → "Version: X.Y.Z" in Abschnitt 1
+
+Gelesen zur Laufzeit aus `AssemblyInformationalVersionAttribute` (kein hardcoded String im Code,
+identisch in Terminal `TerminalApp.Version` und Web `/about`-Endpoint):
+```csharp
+typeof(TerminalApp).Assembly
+    .GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), false)
+    is AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs
+    ? attrs[0].InformationalVersion.Split('+')[0]
+    : "1.0.0";
+```
+
+**`CHANGELOG.md` ist NICHT Teil dieser Synchronisation** und seit v1.0.0 nicht mehr aktualisiert
+— bei Bedarf separat pflegen.
+
+---
+
+## 5. Kern-Typen (Skald.Core)
+
+### 5.1 Result\<T> / Result
+
+Exception-freie Fehlerbehandlung. `Result.Ok()`, `Result<T>.Ok(value)`, `Result.Fail("msg")`.
+Immer `IsOk` prüfen vor `.Value!`.
+
+Datei: `src/Skald.Core/Result.cs`
+
+### 5.2 IZMachineIO
+
+Vollständige IO-Abstraktion. Alle Terminal- und Web-Implementierungen müssen dieses Interface
+erfüllen.
+
+```csharp
+void Print(string text);
+void PrintLine();
+void SetTextStyle(TextStyle style);
+void SetColor(ZColor foreground, ZColor background);
+void ShowStatusLine(string left, string right);
+void SplitWindow(int lines);
+void SetWindow(int window);
+void EraseWindow(int window);
+void SetCursor(int row, int column);
+void EraseLine();
+Task<Result<string>> ReadLineAsync(int maxChars, int timeoutMs=0, CancellationToken ct=default);
+Task<Result<char>>   ReadCharAsync(int timeoutMs=0, CancellationToken ct=default);
+void SetTranscript(TextWriter? writer);
+void SetCommandRecording(TextWriter? writer);
+void SetCommandPlayback(TextReader? reader);
+void SetBuffering(bool buffered);
+int  ScreenWidth  { get; }
+int  ScreenHeight { get; }
+bool SupportsColor { get; }
+bool GameOwnsColors { get; set; }
+```
+
+`TextStyle`: `Roman=0, Reverse=1, Bold=2, Italic=4, Fixed=8` (kombinierbar)
+`ZColor`: Index 1–9 + `FromHex(string)`. Index 1 = Default (Terminal-/Theme-Standardfarbe).
+
+Datei: `src/Skald.Core/IO/IZMachineIO.cs`
+
+### 5.3 ISoundPlayer / NullSoundPlayer
+
+```csharp
+bool IsAvailable { get; }
+bool IsTlhMode   { get; set; }   // TLH-Timing-Modus für Release 219/221
+Result Play(int number, int volume, int repeats);
+Result Stop(int number);     // 0=alle stoppen
+Result Prepare(int number);
+```
+
+### 5.4 MachinePluginBase
+
+```csharp
+abstract byte    Version { get; }
+abstract Result  Boot(byte[] storyData);
+abstract Result<bool> Step();
+abstract Result<MachineSnapshot> CaptureSnapshot();
+abstract Result  RestoreSnapshot(MachineSnapshot snapshot);
+abstract Result  Restart();
+virtual  Result<bool> Verify() => Result<bool>.Ok(true);
+virtual  Result  HandleUnknownOpcode(byte opcode) => Result.Fail(...);
+```
+
+`MachineSnapshot`: `DynamicMemory, StackData, ProgramCounter, Timestamp`
+
+**Wichtig: `Restart()` darf NIE von einem anderen Thread aufgerufen werden, während `Step()`
+gerade läuft** — siehe Race-Condition-Bug in Abschnitt 16 (Web-Restart).
+
+### 5.5 InterpreterConfig
+
+Geladen aus `DATA/config.json`.
+
+```json
+{
+  "language": null,            // null = Systemsprache (via LocaleDetector)
+  "theme": "default",          // 7 vordefinierte Themes
+  "font": { "family": "monospace", "sizePt": 14, "lineHeight": 1.5 },
+  "interpreterNumber": 6,
+  "tandyBit": false,
+  "errorLevel": "Once",        // None/Once/All/Fatal
+  "randomSeed": null,
+  "undoSlots": 50,
+  "expandAbbreviations": false,
+  "allowGameColors": true,
+  "sound": { "enabled": true, "volume": 80 }
+}
+```
+
+`ErrorLevel`-Enum nutzt `[JsonConverter(typeof(JsonStringEnumConverter))]` (NICHT die generische
+`JsonStringEnumConverter<T>`-Variante — wurde zwischenzeitlich wegen AOT/Trim-Versuchen umgestellt,
+dann zurückgerollt, nachdem Trimming komplett deaktiviert wurde).
+
+Datei: `src/Skald.Core/Config/InterpreterConfig.cs`
+
+`ConfigLoader` (`Skald.Terminal/ConfigLoader.cs`) nutzt einfache reflection-basierte
+`JsonSerializerOptions` (kein Source-Generated Context mehr nötig, da Trimming deaktiviert ist).
+
+### 5.6 AppDirectoryService
+
+Erstellt beim ersten Start drei Verzeichnisse relativ zur Executable:
+
+```
+./GAME/   Story-Dateien (.z3-.z8) + Blorb (.blb)
+./SAVE/   Quetzal-Spielstände ({GameId}_{Slot}.qzl)
+./DATA/   config.json + themes/*.json
+```
+
+**Im Test-Setup vorhanden:** `curses.z5`, `czech.z5`, `etude.z5`, `Jigsaw.z8`, `praxix.z5`,
+`strictz.z5`, `trinity.z4`, `unicode.z5`, `zork1.z1`, `zork1.z3` (z1 absichtlich vorhanden, um
+das korrekte Auswahlverhalten von `FindStoryFile`/`/games` zu testen — `.z1` wird NICHT in die
+Web-Spieleliste aufgenommen, `zork1.z3` wird korrekt bevorzugt geladen, siehe Abschnitt 11).
+
+### 5.7 ILocalizer / LocaleDetector / NullLocalizer
+
+```csharp
+string T(string key);
+string T(string key, params object[] args);
+string ActiveLocale { get; }
+```
+
+**Priorität:** `--lang` CLI > `config.json "language"` > `LocaleDetector` (OS
+`CultureInfo.CurrentUICulture`) > `"en"` Fallback.
+
+`NullLocalizer.Instance` gibt den Key-String zurück (sicherer Default für `Skald.Web` ohne
+Terminal-Dependency, wird aber praktisch nicht mehr genutzt seit `Program.cs` den echten
+Localizer an `WebSocketHandlerOptions.Localizer` durchreicht).
+
+**Wichtig — bereits einmal als Bug aufgetreten:** Immer
+`new LocaleDetector().Detect(lang ?? config.Language)` verwenden, NICHT `?? "en"` direkt
+schreiben — sonst wird die Systemsprache komplett ignoriert und "Systemsprache" als Option
+funktioniert nicht.
+
+Unterstützt: `"de"`, `"en"` — erweiterbar via neue `.resx`-Datei + Eintrag in
+`LocaleDetector.Supported`.
+
+Ressourcen: `src/Skald.Core/Localization/Resources/Strings.resx` (EN) +
+`Strings.de.resx` (DE).
+
+**Kritisch für .resx-Dateien:** Umlaute und Sonderzeichen IMMER als XML-Entities schreiben,
+NIE als Rohzeichen:
+`&#228;`=ä, `&#246;`=ö, `&#252;`=ü, `&#223;`=ß, `&#220;`=Ü, `&#214;`=Ö, `&#196;`=Ä,
+`&#8211;`=–, `&#8222;`=„, `&#8220;`=". Grund: der MCP-Filesystem-Transport kann UTF-8-Bytes
+beim Schreiben/Lesen transformieren; XML-Entities sind encoding-neutral und überleben das
+zuverlässig. Bereits einmal als Bug aufgetreten (Umlaute zeigten ASCII-Ersatzschreibweisen
+wie "ue", "ae" statt echter Umlaute).
+
+### 5.8 ZHeader
+
+Parst die ersten 64 Bytes des Story-Files.
+
+Wichtige Felder:
+- `Version` (0x00): Z-Machine-Version 3–8
+- `InitialPC` (0x06): direkte Byte-Adresse für v1–v5/v8; gepackte Routine-Adresse für v6/v7
+  (→ `ResolveRoutineAddress` aufrufen)
+- `StaticMemBase` (0x0E): Grenze Dynamic/Static
+- `IsTimeGame`: Flags1 Bit 1 (v3): Zeitformat-Statusleiste
+- `GameWantsSampledSound`: Flags2 Bit 7
+
+### 5.9 MemoryManager
+
+```csharp
+MemoryManager.Load(byte[] storyData) → Result<MemoryManager>
+ReadByte(int addr) / WriteByte(int addr, byte value)
+ReadWord(int addr) / WriteWord(int addr, ushort value)
+ResolveRoutineAddress(ushort packed) → int
+ResolveStringAddress(ushort packed)  → int
+SnapshotDynamic() → byte[]
+DynamicDelta()    → byte[]
+RestoreDynamic(byte[] snapshot) → Result
+Reset()           // @restart
+```
+
+---
+
+## 6. Plugin-Implementierungen
+
+### ClassicMachine (Skald.Classic)
+
+- v3, v4, v5; **nicht `sealed`** (LargeMachine erbt)
+- `SetIO(IZMachineIO)`, `SetSoundPlayer(ISoundPlayer)`, `SetQuetzal(QuetzalService, gameId)`
+- `SetUndoSlots(int)`, `SetErrorLevel(ErrorLevel)`, `SetErrorCallback(Action<string>?)`
+- `OnSavePrompt`: `Func<IEnumerable<SaveSlotInfo>, string?>?`
+- `OnRestorePrompt`: `Func<IEnumerable<SaveSlotInfo>, string?>?`
+
+### LargeMachine (Skald.Large)
+
+Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=8.
+
+### GraphicMachine (Skald.Graphic)
+
+- Erbt von `MachinePluginBase` (NICHT von ClassicMachine)
+- `SetIO(IZMachineIO)`, `SetSoundPlayer(ISoundPlayer)`, `SetBlorbResources(BlorbResourceMap)`
+- `SetQuetzal(QuetzalService, gameId)` muss **nach** `Boot()` aufgerufen werden (benötigt
+  `_loop`, das erst während `Boot()` initialisiert wird)
+- `OnSavePrompt`: `Func<string?>?` (ohne SaveSlotInfo-Parameter — v6-spezifisch)
+- `OnRestorePrompt`: `Func<IEnumerable<SaveSlotInfo>, string?>?`
+
+---
+
+## 7. WebSocketHandler — Architektur
+
+### 7.1 Maschinen-Erstellung
+
+`WebSocketHandler.CreateMachine()` gibt `MachinePluginBase?` zurück und konfiguriert:
+- **Pre-Boot:** IO + Sound für alle Maschinentypen
+- **Pre-Boot (nur ClassicMachine):** Quetzal, UndoSlots, OnSavePrompt, OnRestorePrompt
+- **Post-Boot via `ConfigurePostBoot()`:** Quetzal für GraphicMachine (nach `Boot()`)
+
+Fehlermeldungen werden über `_opts.Localizer.T(...)` lokalisiert ausgegeben (z.B.
+`Error.LoadFailed`, `Error.FileNotFound`, `Error.CorruptStoryFile`, `Error.InvalidVersion`).
+
+### 7.2 Restart-Koordination (Race-Condition-Fix)
+
+**Kritisches Architekturmuster:** `ReceiveLoop` darf `machine.Restart()` NIEMALS direkt aufrufen,
+während `RunLoop` möglicherweise mitten in `Step()` steckt (typischerweise blockiert in
+`ReadLineAsync`/`ReadCharAsync`). Das hat früher zu korruptem PC und
+`Unknown opcode`-Exceptions geführt.
+
+**Korrektes Muster:**
+```csharp
+private volatile bool _restartPending;   // Instanzfeld auf WebSocketHandler
+
+// In ReceiveLoop (Client schickt {action:"restart"}):
+case CommandMessage { Action: "restart" }:
+    _restartPending = true;
+    io.FeedInput(string.Empty);   // entsperrt den wartenden @read/@read_char
+    break;
+
+// In RunLoop (Instanzmethode, NICHT static, da sie auf _restartPending zugreift):
+private bool RunLoop(MachinePluginBase m, WebSocketIO io, CancellationToken ct)
+{
+    while (!ct.IsCancellationRequested)
+    {
+        var step = m.Step();
+        if (!step.IsOk) { ...; return false; }
+        if (!step.Value) return true;
+        if (_restartPending)
+        {
+            _restartPending = false;
+            var rr = m.Restart();   // sicher: läuft auf dem Game-Loop-Thread NACH Step()
+            if (!rr.IsOk) { ...; return false; }
+        }
+    }
+    return false;
+}
+```
+
+**Wichtig:** `RunLoop` muss eine **Instanzmethode** sein, kein `private static` — sie greift auf
+`_restartPending` zu. Bereits einmal als Compile-Fehler aufgetreten (siehe Bug-Liste), der den
+gesamten Build unbemerkt zum Scheitern brachte.
+
+### 7.3 Eingabemodus (line vs. char)
+
+`InputRequestMessage(Mode)` mit `"line"` (Standard, `@read`) oder `"char"` (`@read_char`).
+`WebSocketIO.ReadCharAsync` sendet `Mode: "char"`. Der Web-Client unterscheidet im JS:
+- `mode === "line"`: wartet auf Enter (Standard-Texteingabe)
+- `mode === "char"`: sendet den ERSTEN Tastendruck sofort ab, ohne Enter zu erwarten
+  (Leertaste, Enter, Escape, Backspace, Pfeiltasten werden als ZSCII-Zeichen weitergeleitet)
+
+War als Bug aufgetreten: Curses.z5 konnte das Intro nicht mit Leertaste verlassen, weil der
+Client `mode` ignorierte und immer auf Enter wartete.
+
+---
+
+## 8. Sound-Architektur
+
+Nur zwei Infocom-Spiele haben Sampled-Sound: **TLH** (`.z3`, Release 219/221) und **Sherlock**
+(`.z5`, Release 26).
+
+```csharp
+SoundPlayerFactory.Create(BlorbResourceMap) → ISoundPlayer
+// Windows: NAudio AiffFileReader + WaveOutEvent
+// Linux:   aplay via Process.Start() — HINWEIS: aplay versteht kein AIFF-Format nativ
+// macOS:   afplay -v {volume} "{path}" via Process.Start()
+```
+
+**TLH IsTlhMode:** Release 219 oder 221 → `player.IsTlhMode = true`.
+
+Flags1 Bit 7 (Timed Keyboard Input) muss in `WriteInterpreterHeader` gesetzt werden damit
+`@read_char` mit Timeout funktioniert — ist für v3/v4/v5 implementiert.
+
+`@read_char`-Timeout-Parameter (`ops[1]`, Zehntelsekunden) wird korrekt an `ReadCharAsync`
+übergeben (`timeoutMs = ops[1] * 100`).
+
+---
+
+## 9. Themes & Farben
+
+7 vordefinierte Themes: `default`, `dark`, `infocom`, `amber`, `green`, `paper`, `solarized`.
+
+### Terminal
+
+`TerminalApp.GetThemeColors(themeName)` → `(fgHex, bgHex)`.
+`TerminalApp.ApplyThemeAnsi(fgHex, bgHex)` schreibt ANSI SGR-Codes DIREKT
+(`\x1b[38;2;R;G;Bm` / `\x1b[48;2;R;G;Bm`) gefolgt von `\x1b[2J\x1b[H`.
+
+**Kritischer Fakt: `Console.BackgroundColor`/`Console.ForegroundColor` werden von
+Spectre.Console komplett ignoriert.** Spectre schreibt seine eigenen ANSI-Sequenzen und
+überschreibt jede über die .NET-Console-API gesetzte Farbe. Themes funktionieren NUR über
+direkte ANSI-Schreibvorgänge. War bereits zweimal Bug-Ursache (Theme-Auswahl ohne sichtbaren
+Effekt).
+
+`TerminalIO`-Konstruktor setzt `_currentFg`/`_currentBg` aus dem konfigurierten Theme und ruft
+`ApplyThemeAnsi` auf. `Program.cs` ruft dasselbe vor der allerersten Konsolen-Ausgabe auf, damit
+auch Banner und Hauptmenü (nicht nur die Spielsitzung) das Theme zeigen.
+
+**Guard:** `Console.IsOutputRedirected` IMMER vor ANSI-Ausgabe prüfen — sonst landen
+ANSI-Escape-Codes als Garbage in Unit-Test-/CI-Logs.
+
+### Web
+
+Theme per CSS-Variablen (`--bg`, `--fg`, `--accent` etc.) in `applyTheme(name)` im JS-Client.
+Wird per `localStorage` persistiert, unabhängig von der Terminal-Konfiguration.
+
+---
+
+## 10. Internationalisierung (i18n)
+
+### Schlüssel-Schema
+
+`Kontext.Beschreibung` — vollständige Liste in `Strings.resx`. Terminal UND Web teilen sich
+exakt dieselben Keys über denselben `ILocalizer` (`Program.cs` reicht den Terminal-Localizer
+an `WebSocketHandlerOptions.Localizer` weiter).
+
+Wichtige Gruppen: `App.*`, `About.*`, `Menu.*`, `Dialog.*`, `Error.*`, `Status.*`, `Game.*`,
+`Settings.*`
+
+Zuletzt hinzugefügte Keys: `Dialog.Close`, `Settings.LineHeight`.
+
+### Terminal-Verhalten
+
+`_loc` in `TerminalApp` ist NICHT `readonly` — nach Sprachwechsel im Settings-Menü wird sofort
+`_loc = ResxLocalizer.Create(new LocaleDetector().Detect(_config.Language))` ausgeführt, damit
+der nächste Menü-Render sofort die neue Sprache zeigt (kein Neustart nötig). War Bug:
+Sprachwechsel griff erst nach Neustart.
+
+### Web-Verhalten
+
+Browser holt `/strings` (optional `?lang=xx`) beim Boot und patcht via `applyStrings(s)` ALLE
+Labels: Header-Buttons, Overlay-Texte, Modal-Titel (`modal-h-settings`, `modal-h-about`,
+`modal-h-save`, `modal-h-load`), Modal-Footer-Buttons (`modal-close-settings`,
+`modal-close-about`, `modal-cancel-save`, `modal-cancel-load`, `save-ok`, `load-ok`),
+Settings-Labels (`lbl-font-size`, `lbl-font`, `lbl-theme`, `lbl-language`, `lbl-line-height`,
+`lbl-slot-name`), Statusbar-Default-Text, "(System)"-Option im Sprachselektor.
+
+Sprachselektor (`#s-lang`: `(system)` / `English` / `Deutsch`) im Settings-Modal. Auswahl wird
+in `localStorage` (`sk_lang`) gespeichert und ruft erneut `loadStrings(lang)` auf — der
+`/strings`-Endpoint erstellt dafür einen temporären `ResxLocalizer` ohne die Server-Config zu
+verändern.
+
+War mehrfach Bug: Web ohne Übersetzung, ohne Sprachauswahl, Modal-Titel/Buttons blieben englisch
+hardcodiert auch nachdem die Body-Texte schon übersetzt waren (zwei getrennte Fix-Runden nötig:
+erst Haupttexte, dann separat Modal-Titel + Footer-Buttons).
+
+### Was NICHT übersetzt wird
+
+Spieltexte (Z-Machine Story-Content), technische Schlüssel, CLI-Flags.
+
+---
+
+## 11. Web-Interface (Skald.Web)
+
+### Endpoints
+
+| Method | Path | Beschreibung |
+|---|---|---|
+| GET | `/` | Redirect → `/play` (302) |
+| GET | `/play` | Eingebetteter Browser-Client (SPA, ~32 KB HTML/CSS/JS) |
+| GET | `/about` | JSON: Name, Version, Standard, Description (lokalisiert über `ILocalizer`) |
+| GET | `/strings?lang=xx` | JSON: alle UI-Strings (optional Sprache via Query-Param) |
+| GET | `/games` | JSON: Array von Story-Dateinamen ohne Extension (gefiltert auf `.z3/.z4/.z5/.z6/.z8`, KEIN `.z1/.z2`) |
+| GET | `/saves/{gameId}` | JSON: Array von Slot-Namen |
+| GET | `/ws` | WebSocket-Upgrade für Spielsitzung |
+
+Alle Endpoints senden `Cache-Control: no-store, no-cache, must-revalidate`,
+`Pragma: no-cache`, `Expires: 0` via globale Middleware in `Program.cs` (String-Indexer
+`Headers["Cache-Control"]`, NICHT typisierte Properties verwenden — Kompatibilitätsrisiko).
+
+### Story-Datei-Auswahl
+
+`FindStoryFile` prüft Extensions in der Reihenfolge `.z8, .z6, .z5, .z4, .z3, .z2, .z1` — `.z3`
+wird also IMMER vor `.z1` gefunden, falls beide mit demselben Basisnamen existieren (z.B.
+`zork1.z1` und `zork1.z3` im Testset). Verifiziert als korrekt funktionierend.
+
+### WebSocket-Protokoll
+
+**Server → Client:** `game-output` (Text, Style, FgColor, BgColor, Clear), `status-line`,
+`dialog-request`, `theme-update`, `input-request` (mit `Mode: "line"|"char"`), `error`,
+`game-ended`
+
+**Client → Server:** `input`, `dialog-response`, `command` (load, restart, inject, quit)
+
+**Wichtig:** `GameOutputMessage.Clear=true` signalisiert Screen-Clear — KEIN ANSI `\x1b[2J`
+senden, da der JS-Client ANSI-Codes nicht interpretiert (frühere Bug-Quelle für nicht
+funktionierende Screen-Clears).
+
+### Server-Lifecycle
+
+`builder.Host.ConfigureHostOptions((_, o) => o.ShutdownTimeout = TimeSpan.FromSeconds(2));`
+reduziert den Kestrel-Default-Shutdown-Timeout (30s) auf 2s, damit Strg+C mit offenen
+WebSocket-Spielsitzungen zügig durchgreift.
+
+**ACHTUNG bei `ConfigureHostOptions`:** Erwartet `Action<HostBuilderContext, HostOptions>`
+(zwei Parameter). Eine Lambda mit nur einem Parameter ist ein Compile-Fehler, der den gesamten
+Build unbemerkt zum Scheitern bringen kann (bereits einmal passiert).
+
+---
+
+## 12. Quetzal Save/Restore (Skald.Persistence)
+
+Standard: Quetzal 1.4 (IFF FORM/IFZS)
+
+- `IFhd`: Story-Identität (Release, Serial[6], Checksum, PC 3 Bytes an Offset 10–12)
+- `CMem`: XOR-Delta + RLE komprimiert (schreiben)
+- `UMem`: unkomprimiert (lesen)
+- `Stks`: Call-Stack-Frames
+
+`QuetzalService.Save()` ruft `Directory.CreateDirectory(_savePath)` auf (no-op wenn vorhanden) —
+verhindert Exception wenn `SAVE/`-Verzeichnis fehlt.
+Dateiname: `{GameId}_{SlotName}.qzl` in `SAVE/`.
+
+---
+
+## 13. Z-Machine Spec-Kernanforderungen
+
+### Flags1 (WriteInterpreterHeader)
+
+Für v3: Bits 5 (Screen-Splitting) + 7 (Timed Keyboard Input) setzen.
+Für v4/v5: Bits 0 (Color), 2–4 (Bold/Italic/Fixed), 5 (Sound), 7 (Timed Keyboard Input) setzen.
+**Bit 7 ist kritisch für TLH/Sherlock Sound-Timing und für `@read_char`-Timeouts generell.**
+
+### @read_char Timeout
+
+`@read_char 1 timeout routine` — `ops[1]` ist Timeout in Zehntelsekunden.
+`timeoutMs = ops[1] * 100` an `ReadCharAsync` übergeben. KEIN `0`-Default ignorieren.
+
+### @read v5 buf[1]
+
+Nach erfolgreichem Lesen muss `buf[1]` mit der Gesamtanzahl Zeichen (preFilled + input.Length)
+aktualisiert werden (Spec §7.1.1).
+
+### @set_cursor
+
+row/column sind 1-basiert. Oberes Fenster (Window 1):
+`windowBase = Console.WindowTop` addieren. Nicht `0` hardcoden.
+
+### Transcript-Bit
+
+`Flags2 Bit 0` überlebt `@restore` — nach Restore wiederherstellen.
+
+### InitialPC v6/v7
+
+Packed Routine Address → `ResolveRoutineAddress(InitialPC)` aufrufen. Für v3–v5/v8 direkte
+Byte-Adresse.
+
+---
+
+## 14. Phasenplan
+
+| Phase | Ziel | Status |
+|---|---|---|
+| **1a** | v3 Core — Zork I spielbar | ✅ |
+| **1b** | v3 vollständig — Czech.z3=100%, Quetzal stabil | ✅ |
+| **2** | v4/v5 + Sound — Hitchhiker's, Praxix.z5=100% | ✅ |
+| **3** | v8 + Web — Jigsaw (v8) im Browser | ✅ |
+| **4** | v6 Grafik — GraphicMachine, Blorb-Callbacks | ✅ |
+| **5** | Setup — Windows .msi + Linux .AppImage | ✅ |
+| **6** | i18n + Themes + Web-Features (About, Sprachauswahl, Modal-Übersetzung) | ✅ (v1.1.0) |
+
+### Offene Punkte
+
+- TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
+- v6 PNG-Rendering-Qualität: Half-Block-Renderer (`▄`) funktioniert, höhere Auflösung optional
+- Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
+  primär auf Windows)
+- Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
+- `CHANGELOG.md` seit v1.0.0 nicht aktualisiert — bei Bedarf nachziehen
+- Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
+  oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
+
+---
+
+## 15. Testsuites
+
+| Datei | Testet |
+|---|---|
+| `czech.z5` | Allgemeine Compliance (Spec 1.0 + 1.1) |
+| `praxix.z5` | Standard 1.1 + 1.2 (gestalt) |
+| `etude.z5` | IO-Compliance |
+| `strictz.z5` | Fehlerbehandlung mit korrupten Daten |
+| `unicode.z5` | Unicode-Input/Output |
+| `curses.z5` | Real-World-Test für `@read_char`-Modus (Intro-Skip mit Leertaste) |
+| `zork1.z1` + `zork1.z3` | Testet korrekte Story-Datei-Priorisierung (z3 vor z1) |
+
+Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der Build-Ausgabe.
+
+---
+
+## 16. Bekannte Bugs (gefixt, zur Dokumentation — chronologisch)
+
+| # | Problem | Fix |
+|---|---|---|
+| 1 | `ClassicMachine` war `sealed` → LargeMachine CS0509 | `sealed` entfernt |
+| 2 | PowerShell-Curly-Quotes (`"`/`"`) in `build-msi.ps1` → ParseException | Datei mit ASCII-Quotes neu geschrieben |
+| 3 | XML-Kommentar `wix -- build` in `skald.wxs` → WIX0104 (`--` in XML-Kommentaren verboten, XML 1.0 §2.5) | `--` aus dem Kommentar entfernt |
+| 4 | `GET /` gab JSON-Info statt Redirect auf `/play` | `Results.Redirect("/play")`; verwaister `ServerInfoResponse`-Record entfernt |
+| 5 | `WebSocketHandler.CreateMachine`: v6-Spiele (GraphicMachine) nicht behandelt → "Unsupported version: 6" | `MachinePluginBase?` Return-Typ; `ConfigurePostBoot()` für post-Boot Quetzal-Setup |
+| 6 | `WebSocketIO.EraseWindow/EraseLine` sandten ANSI-Escapes — JS-Client strippt sie → Screen-Clear no-op | `GameOutputMessage(Clear:true)` statt ANSI; `EraseLine` → no-op |
+| 7 | `GameOutputMessage.Style/FgColor/BgColor` vom JS ignoriert → Textformatierung unsichtbar | `appendGameOutput(m)` wertet alle Felder aus |
+| 8 | `theme-update`-Servernachricht im JS nicht behandelt | `applyExternalTheme(css)` hinzugefügt |
+| 9 | `TerminalIO.SetCursor`: row-1 absolut — Window 1 muss `Console.WindowTop` addieren | `windowBase = _activeWindow == 1 ? Console.WindowTop : 0` |
+| 10 | `TerminalIO.WriteStyled`: `TextStyle.Fixed` erzeugte Spectre-Token `"default"` — resettet Farben statt Festbreitenschrift | Token entfernt |
+| 11 | `Op_ReadChar` ignorierte `ops[1]` (Timeout) — TLH/Sherlock Sound-Timing defekt | `timeoutMs = ops[1] * 100` an `ReadCharAsync` |
+| 12 | `Op_Read` v5: `buf[1]` nach Lesen nicht aktualisiert (Spec §7.1.1) | `WriteByte(textBuf+1, preFilled + input.Length)` |
+| 13 | `WriteInterpreterHeader`: Flags1 Bit 7 (Timed Keyboard) nicht gesetzt | `0x80` für v3/v4/v5 hinzugefügt |
+| 14 | `QuetzalService.Save`: kein `Directory.CreateDirectory` → Exception bei fehlendem SAVE-Ordner | Vor `File.WriteAllBytes` eingefügt |
+| 15 | IL2104/IL2026 Trim-Warnungsflut (100+) beim Installer-Build | `PublishTrimmed=false` gesetzt; komplexe `JsonTypeInfo<T>`-Workarounds wieder zurückgerollt |
+| 16 | Terminal-Menü-Sprache erst nach Neustart aktiv | `_loc` nicht `readonly`; nach Sprachwechsel sofort `ResxLocalizer.Create(...)` |
+| 17 | `Program.cs` verwendete `?? "en"` statt `LocaleDetector` — Systemsprache ignoriert | `new LocaleDetector().Detect(lang ?? config.Language)` |
+| 18 | Theme-Änderung ohne sichtbaren Effekt — `Console.BackgroundColor` von Spectre.Console ignoriert | ANSI SGR-Codes direkt schreiben (`ApplyThemeAnsi`) |
+| 19 | Web ohne About-Menü, keine Versionsangabe sichtbar | `/about`-Endpoint + About-Modal im Web; Versionsanzeige im Terminal-Hauptmenü und About-Screen ergänzt |
+| 20 | Web keine Übersetzung, kein Sprachselektor | `/strings`-Endpoint + `applyStrings()` im JS; Sprachselektor im Settings-Modal |
+| 21 | `.de.resx` mit ASCII-Ersatzschreibweisen ("ue", "ae") statt echten Umlauten | Komplett neu mit XML-Entities (`&#228;` etc.) |
+| 22 | Web Modal-Titel und Footer-Buttons (Settings/About/Save/Load) blieben hardcoded englisch | IDs an allen Titeln/Buttons; `StringsResponse` um `*Title`/`*Btn`-Felder erweitert; `Dialog.Close` + `Settings.LineHeight` als neue Keys |
+| 23 | `submitInput` rief nicht mehr existierende Funktion `appendText('\n')` auf → ReferenceError blockierte jede Eingabe | Direktes `<span>\n</span>`-Element statt Funktionsaufruf |
+| 24 | `backdrop`-Click-Handler unleserlich (`!==null` am Zeilenende) | In lesbaren `const hasCancel`-Block umgeschrieben |
+| 25 | Web: Curses.z5-Intro ließ sich nicht mit Leertaste verlassen | `InputRequestMessage.Mode` ("line"/"char") wird jetzt im JS gelesen; `charMode`-Zweig im Keydown-Handler sendet sofort bei erstem Tastendruck |
+| 26 | Web: Restart führte zu `Unknown opcode`-Exception (Race Condition: `Restart()` parallel zu laufendem `Step()`) | `_restartPending`-Flag; `ReceiveLoop` setzt Flag statt direktem `Restart()`-Aufruf; `RunLoop` führt Restart sicher nach `Step()` aus |
+| 27 | `ReceiveLoop` war `static` markiert, griff aber auf Instanzfeld `_restartPending` zu → Compile-Fehler, der den GESAMTEN Build scheitern ließ, ohne dass es als "Fehler" auffiel | `static` entfernt |
+| 28 | `ConfigureHostOptions(o => ...)` mit falscher Lambda-Arität (`Action<HostOptions>` statt `Action<HostBuilderContext,HostOptions>`) → Compile-Fehler | `(_, o) => o.ShutdownTimeout = ...` |
+| 29 | `Headers.CacheControl`-Property unsicher bzgl. Kompatibilität | String-Indexer `Headers["Cache-Control"]` verwendet |
+| 30 | Mehrfache "Fix wirkt nicht"-Meldungen trotz grünem Build — Ursache: veraltete Build-Artefakte (`publish\skald.exe` >1 Monat alt, `dist\win-x64\skald.exe` ebenfalls veraltet) wurden möglicherweise statt frisch gebautem Code ausgeführt | Kein Code-Fix — als Umgebungs-Fallstrick in Abschnitt 0 dokumentiert; PowerShell-MCP-Zugriff etabliert um Server-Verhalten direkt zu verifizieren statt zu spekulieren |
+
+---
+
+## 17. Umgebungshinweise
+
+- **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
+- **Tests:** `dotnet test Skald.sln` (~230 Tests)
+- **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
+- **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
+  und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
+  zu werden (siehe Abschnitt 0.1 für den vollständigen Workflow inkl. bekannter Fallstricke).
+- **MCP-Filesystem-Roots:** `C:\AI\` und `C:\AI\Skald\` (NICHT `C:\Git\` — dieser Pfad existiert
+  auf dem System nicht, frühere Notiz war falsch)
+- **`git` ist nicht installiert** auf der Maschine (kein CLI im PATH)
+- **Container:** Isolierter Linux-Docker für `bash_tool`/bash-artige Operationen — kein
+  Windows-Build-Zugriff darüber; Windows-Build/Run läuft ausschließlich über
+  `Windows-MCP:PowerShell` und `Windows-MCP:FileSystem`
+- **`edit_file` (Filesystem-MCP)** scheitert bei Box-Drawing-Zeichen (U+2500) in `oldText`-Ankern
+  → `Windows-MCP:FileSystem` mit `mode=write` und vollständigem Dateiinhalt nutzen
+- **XML-Kommentare dürfen `--` nirgends enthalten** (XML 1.0 §2.5) — auch nicht in `.wxs`,
+  `.csproj` etc.
+- **XML-Entities in .resx:** Umlaute IMMER als XML-Entities (`&#228;` etc.) — MCP-Transport kann
+  UTF-8 transformieren
+- **Spectre.Console ignoriert `Console.BackgroundColor`/`Console.ForegroundColor`** — Theme-Farben
+  nur via direkte ANSI SGR-Codes setzen
+- **`Console.IsOutputRedirected` prüfen** vor ANSI-Ausgabe (Tests/CI würden ANSI-Codes im Log
+  erhalten)
+- **`Filesystem:create_directory` kann timeouten** — Workaround: `write_file` mit vollem Pfad
+  legt Verzeichnis implizit an
+- **`IHostBuilder.ConfigureHostOptions` erwartet zwei Lambda-Parameter**
+  (`(context, options) => ...`), nicht einen — leicht zu übersehender Compile-Fehler
+- **Mehrere veraltete Build-Artefakte auf der Platte** (`publish/`, `dist/win-x64/`,
+  Root-MSI) — vor Diagnose von "Fix wirkt nicht"-Meldungen klären, welches Artefakt der
+  Benutzer tatsächlich ausführt (siehe Abschnitt 0)
+- **`Windows-MCP:PowerShell` kann transient timeouten** ("lokaler MCP-Server unresponsive") —
+  einfachen Befehl erneut versuchen; bei Wiederholung Neustart des lokalen MCP-Servers vorschlagen
+- **Lang laufende Prozesse (Web-Server) immer mit Output-Redirect in Dateien starten**
+  (`-RedirectStandardOutput`/`-RedirectStandardError`), nie synchron blockierend — sonst
+  Tool-Timeout
+
+---
+
+## 18. Vollständige Dateiliste (v1.1.0)
+
+```
+Skald.sln
+VERSION                              ✅ "1.1.0"
+CHANGELOG.md                         ⚠️ veraltet (Stand v1.0.0)
+global.json                          (net10.0 SDK-Pin)
+README.md
+.gitignore / .gitattributes
+.github/workflows/ci.yml             ✅ Build + Test + Publish + MSI + AppImage
+
+src/Skald.Core/
+  Skald.Core.csproj
+  Result.cs                          ✅
+  CPU/
+    MachinePluginBase.cs             ✅
+    ExecutionLoop.cs                 ✅ (ReadChar-Timeout, buf[1]-Fix)
+    OpcodeDispatcher.cs              ✅
+    ZStack.cs                        ✅
+  Config/
+    AppDirectoryService.cs           ✅
+    InterpreterConfig.cs             ✅ (JsonStringEnumConverter, nicht generisch)
+    RuntimeErrorPolicy.cs            ✅
+    config.default.json
+  IO/
+    IZMachineIO.cs                   ✅
+    ISoundPlayer.cs                  ✅
+  Localization/
+    ILocalizer.cs                    ✅
+    NullLocalizer.cs                 ✅
+    LocaleDetector.cs                ✅
+    Resources/
+      Strings.resx                   ✅ alle Keys (EN)
+      Strings.de.resx                ✅ alle Keys (DE, XML-Entities)
+  Memory/
+    ZHeader.cs                       ✅ (InitialPC-Kommentar korrigiert)
+    MemoryManager.cs                 ✅
+  Objects/
+    ObjectTree.cs                    ✅
+  Text/
+    ZsciiEncoder.cs                  ✅
+    DictionaryParser.cs              ✅
+
+src/Skald.Classic/
+  Skald.Classic.csproj
+  ClassicMachine.cs                  ✅ (Flags1 Bit 7 gesetzt)
+
+src/Skald.Large/
+  Skald.Large.csproj
+  LargeMachine.cs                    ✅
+
+src/Skald.Graphic/
+  Skald.Graphic.csproj
+  GraphicMachine.cs                  ✅
+
+src/Skald.Sound/
+  Skald.Sound.csproj
+  BlorbResourceMap.cs                ✅
+  SoundPlayerFactory.cs              ✅
+  SoundPlayers.cs                    ✅
+
+src/Skald.Persistence/
+  Skald.Persistence.csproj
+  QuetzalService.cs                  ✅ (Directory.CreateDirectory-Fix)
+  ThemeService.cs                    ✅
+
+src/Skald.Terminal/
+  Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
+  Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings,
+                                         Cache-Control-Middleware, ShutdownTimeout-Fix
+  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init
+  ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
+  ResxLocalizer.cs                   ✅
+
+src/Skald.Web/
+  Skald.Web.csproj
+  AppJsonContext.cs                  ✅ AboutResponse, StringsResponse (erweitert um *Title/*Btn)
+  ClientHtml.cs                      ✅ About-Modal, Settings-Modal mit i18n-IDs, loadStrings,
+                                         appendGameOutput (kein appendText mehr), charMode-Handling
+  WebSocketHandler.cs                ✅ MachinePluginBase, v6, ConfigurePostBoot, ILocalizer,
+                                         _restartPending-Flag (Instanzmethode RunLoop/ReceiveLoop)
+  WebSocketIO.cs                     ✅ GameOutputMessage.Clear statt ANSI, Mode "line"/"char"
+  WebSocketHandlerOptions.cs         ✅ ILocalizer-Property
+  WsMessages.cs                      ✅ GameOutputMessage.Clear, InputRequestMessage.Mode
+  WsJsonContext.cs                   ✅
+  Program.cs                         (kein eigenständiger Entry-Point; Library)
+
+src/Skald.Tests/
+  Skald.Tests.csproj
+  MockIO.cs                          ✅
+  ResultTests.cs                     ✅
+  LocaleDetectorTests.cs             ✅
+  RuntimeErrorPolicyTests.cs         ✅
+  NullSoundPlayerTests.cs            ✅
+  QuetzalServiceTests.cs             ✅
+  ZHeaderTests.cs                    ✅
+  ExecutionLoopTests.cs              ✅
+  ClassicMachineIntegrationTests.cs  ✅
+  TerminalIOTests.cs                 ✅
+  ... (weitere Testdateien, ~230 Tests gesamt)
+  testfiles/README.md
+
+installer/
+  skald.wxs                          ✅ kein -- in XML-Kommentaren
+  build-msi.ps1                      ✅ Default: 1.1.0, ASCII-Quotes
+  skald.desktop                      (Linux AppImage)
+  skald-web.url                      (Start-Menu URL-Shortcut)
+
+assets/icons/
+  icon-512.svg                       ✅ Runenstein + Cursor
+  README.md                          (PNG-Export-Anleitung, noch ausstehend)
+
+.config/
+  dotnet-tools.json                  WiX 5.0.0 gepinnt (kein OSMF)
+
+⚠️ Build-Artefakte (siehe Abschnitt 0 — Synchronität mit Quellcode nicht garantiert):
+publish/                             Self-contained Publish-Output
+dist/win-x64/                        Weiterer Self-contained Build-Output
+skald-1.1.0-win-x64.msi              Erzeugter Installer im Root
+```
+
+**Legende:** ✅ vollständig · ⚠️ veraltet/unsicher · 🔄 ausstehend
+
+---
+
+## 19. Referenzquellen
+
+- [Z-Machine Standard 1.1](https://inform-fiction.org/zmachine/standards/z1point1/index.html)
+- [Quetzal 1.4](https://ifarchive.org/if-archive/infocom/interpreters/specification/)
+- [Blorb 2.0.4](https://eblong.com/zarf/blorb/)
+- [Infocom Game Files](https://eblong.com/infocom/)
+- [Sound-Dateien IF Archive](https://ifarchive.org/indexes/if-archive/infocom/media/sound/)
+- [Frotz Sourcecode](https://gitlab.com/DavidGriffith/frotz) — Referenzimplementierung
+
+---
+
+*Letzte Aktualisierung: v1.1.0 — Vollständige i18n (EN/DE) in Terminal und Web inkl. Modal-Titel/
+Buttons, Theme-System mit korrektem ANSI-Rendering, Web-About, Web-Sprachselektor, char-Modus für
+@read_char (Curses-Intro-Fix), Restart-Race-Condition-Fix, Cache-Control-Header gegen
+Browser-Cache-Verwirrung, kritische Dokumentation veralteter Build-Artefakte als häufigste
+Ursache scheinbar wirkungsloser Fixes.*

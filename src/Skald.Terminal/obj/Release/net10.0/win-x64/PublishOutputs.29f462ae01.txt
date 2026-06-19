@@ -1,0 +1,10 @@
+C:\AI\Skald\dist\win-x64\skald.pdb
+C:\AI\Skald\dist\win-x64\config.default.json
+C:\AI\Skald\dist\win-x64\Skald.Core.pdb
+C:\AI\Skald\dist\win-x64\Skald.Classic.pdb
+C:\AI\Skald\dist\win-x64\Skald.Large.pdb
+C:\AI\Skald\dist\win-x64\Skald.Graphic.pdb
+C:\AI\Skald\dist\win-x64\Skald.Sound.pdb
+C:\AI\Skald\dist\win-x64\Skald.Persistence.pdb
+C:\AI\Skald\dist\win-x64\Skald.Web.pdb
+C:\AI\Skald\dist\win-x64\skald.exe

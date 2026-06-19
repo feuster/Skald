@@ -1,0 +1,335 @@
+using Skald.CPU;
+using Skald.IO;
+using Skald.Memory;
+using Skald.Objects;
+using Skald.Text;
+using Xunit;
+
+namespace Skald.Tests;
+
+public sealed class ExecutionLoopTests
+{
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    private static (ExecutionLoop loop, MockIO io, MemoryManager mem) MakeLoop(params byte[] code)
+    {
+        var story = new byte[0x0400];
+        story[0x00] = 3;
+        story[0x0E] = 0x03; story[0x0F] = 0x00;  // StaticMemBase = 0x0300
+        story[0x0C] = 0x01; story[0x0D] = 0x00;  // GlobalsAddr = 0x0100
+        story[0x0A] = 0x00; story[0x0B] = 0x50;  // ObjectTableAddr = 0x0050
+
+        Array.Copy(code, 0, story, 0x0200, Math.Min(code.Length, story.Length - 0x0200));
+
+        var mem  = MemoryManager.Load(story).Value!;
+        var stk  = new ZStack();
+        var io   = new MockIO();
+        var text = new ZsciiEncoder(mem);
+        var dict = new DictionaryParser(mem, text);
+        var obj  = new ObjectTree(mem);
+        var disp = new OpcodeDispatcher(mem, stk);
+        var loop = new ExecutionLoop(mem, stk, disp, obj, text, dict, io, NullSoundPlayer.Instance);
+        loop.PC  = 0x0200;
+        return (loop, io, mem);
+    }
+
+    // ── 0OP ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Op_Quit_ReturnsFalse()
+    {
+        var (loop, _, _) = MakeLoop(0xBA);
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.False(r.Value);
+    }
+
+    [Fact]
+    public void Op_Nop_ThenQuit()
+    {
+        var (loop, _, _) = MakeLoop(0xB4, 0xBA);
+        Assert.True(loop.Step().Value);
+        Assert.False(loop.Step().Value);
+    }
+
+    [Fact]
+    public void Op_NewLine_PrintsNewline()
+    {
+        var (loop, io, _) = MakeLoop(0xBB, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Contains("\n", io.Output);
+    }
+
+    // ── 1OP ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Op_Jump_SkipsToTarget()
+    {
+        // SHORT 1OP jump (opcode 0x0C): 0x8C, large-const 0x0003
+        // PC after decode = 0x0203; jump(3) → PC += 3-2 = +1 → 0x0204
+        // 0x0203 = nop, 0x0204 = quit
+        var (loop, _, _) = MakeLoop(0x8C, 0x00, 0x03, 0xB4, 0xBA);
+        loop.Step();  // jump
+        Assert.False(loop.Step().Value);  // quit at 0x0204
+    }
+
+    [Fact]
+    public void Op_Inc_IncrementsGlobal()
+    {
+        // storew GlobalsAddr(0x0100) 0 10  — set global 0 = 10
+        // inc variable 0x10 (global 0)
+        // quit
+        // storew: VAR 0xE1, type=0x03 (3 large consts)
+        // inc: SHORT 1OP opcode 5, small-const type → 0b10_01_0101 = 0x95
+        var (loop, _, mem) = MakeLoop(
+            0xE1, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x0A,  // storew 0x0100 0 10
+            0x95, 0x10,                                         // inc global 0
+            0xBA);
+        loop.Step(); loop.Step(); loop.Step();
+        Assert.Equal(11, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    // ── 2OP arithmetic (LONG, both small const) ───────────────────────────
+    // LONG form: bit7=0, bit6=0(sc), bit5=0(sc), bits4-0=opcode → opcode byte = opcode#
+
+    [Fact]
+    public void Op_Add_StoresResult()
+    {
+        var (loop, _, mem) = MakeLoop(0x14, 10, 32, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(42, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Sub_StoresResult()
+    {
+        var (loop, _, mem) = MakeLoop(0x15, 50, 8, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(42, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Mul_StoresResult()
+    {
+        var (loop, _, mem) = MakeLoop(0x16, 6, 7, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(42, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_And_StoresBitmask()
+    {
+        var (loop, _, mem) = MakeLoop(0x09, 0xFF, 0x0F, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(0x0F, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Or_StoresResult()
+    {
+        var (loop, _, mem) = MakeLoop(0x08, 0x0F, 0x30, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(0x3F, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    // ── VAR opcodes ───────────────────────────────────────────────────────
+    // VAR type byte: bits 7-6, 5-4, 3-2, 1-0 = types of ops 1-4
+    // 01=small const, 10=variable, 11=omitted
+    // 1 small const, rest omitted:  01_11_11_11 = 0x7F
+    // 1 variable, rest omitted:     10_11_11_11 = 0xBF
+    // 3 large consts, rest omitted: 00_00_00_11 = 0x03
+
+    [Fact]
+    public void Op_Push_Pop_RoundTrip()
+    {
+        // push 99 (small const), then pull to global 0
+        var (loop, _, mem) = MakeLoop(
+            0xE8, 0x7F, 99,       // push small const 99
+            0xE9, 0x7F, 0x10,     // pull (small const 0x10 = global 0)
+            0xBA);
+        loop.Step(); loop.Step(); loop.Step();
+        Assert.Equal(99, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_PrintNum_OutputsNumber()
+    {
+        // print_num small const 42
+        var (loop, io, _) = MakeLoop(0xE6, 0x7F, 42, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Contains("42", io.Output);
+    }
+
+    [Fact]
+    public void Op_Random_InRange()
+    {
+        // random small const 10, store global 0
+        var (loop, _, mem) = MakeLoop(0xE7, 0x7F, 10, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        var result = mem.ReadWord(0x0100).OrDefault(0);
+        Assert.InRange(result, (ushort)1, (ushort)10);
+    }
+
+    // ── Memory ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Op_Storew_WritesWord()
+    {
+        // storew 0x0150 0 42  (3 large consts)
+        var (loop, _, mem) = MakeLoop(
+            0xE1, 0x03,
+            0x01, 0x50,  // addr = 0x0150
+            0x00, 0x00,  // index = 0
+            0x00, 0x2A,  // value = 42
+            0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(42, mem.ReadWord(0x0150).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Storeb_WritesByte()
+    {
+        // storeb 0x0150 0 0x42  (3 large consts)
+        var (loop, _, mem) = MakeLoop(
+            0xE2, 0x03,
+            0x01, 0x50,
+            0x00, 0x00,
+            0x00, 0x42,
+            0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(0x42, mem.ReadByte(0x0150).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_LogShift_Left()
+    {
+        // EXT log_shift: 0xBE 0x02, type=0x0F (2 large consts), 0x0001, 0x0003, store
+        var (loop, _, mem) = MakeLoop(
+            0xBE, 0x02, 0x0F,
+            0x00, 0x01,   // number = 1
+            0x00, 0x03,   // places = 3 (left shift)
+            0x10,         // store global 0
+            0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(8, mem.ReadWord(0x0100).OrDefault(0));  // 1 << 3 = 8
+    }
+
+    [Fact]
+    public void Op_ArtShift_Right_PreservesSign()
+    {
+        // EXT art_shift: 0xBE 0x03, number=-8 (0xFFF8), places=-1 (0xFFFF)
+        var (loop, _, mem) = MakeLoop(
+            0xBE, 0x03, 0x0F,
+            0xFF, 0xF8,   // number = -8 (signed)
+            0xFF, 0xFF,   // places = -1 (right shift 1)
+            0x10,
+            0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(0xFFFC, mem.ReadWord(0x0100).OrDefault(0));  // -8 >> 1 = -4
+    }
+
+    [Fact]
+    public void Op_Gestalt_ReturnsCapabilities()
+    {
+        // EXT gestalt (0x1D per Z-Machine Standard 1.2 proposal): selector 2 (UndoAvailable) -> 1
+        var (loop, _, mem) = MakeLoop(
+            0xBE, 0x1D, 0x7F, 0x02,   // gestalt selector=2 (small const)
+            0x10,
+            0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(1, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Div_StoresResult()
+    {
+        // 42 / 6 = 7
+        var (loop, _, mem) = MakeLoop(0x17, 42, 6, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(7, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Mod_StoresResult()
+    {
+        // 43 % 6 = 1
+        var (loop, _, mem) = MakeLoop(0x18, 43, 6, 0x10, 0xBA);
+        loop.Step(); loop.Step();
+        Assert.Equal(1, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Div_ByZero_ReturnsFail()
+    {
+        var (loop, _, _) = MakeLoop(0x17, 10, 0, 0x10, 0xBA);
+        var r = loop.Step();
+        Assert.False(r.IsOk);
+        Assert.Contains("zero", r.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void UnknownOpcode_WithRuntimeErrorDelegate_Continues()
+    {
+        // LONG 2OP opcode 0x1C (both small const) is not in the dispatch table
+        // Layout: 0x1C, operand1=0, operand2=0, then quit 0xBA
+        var (loop, _, _) = MakeLoop(0x1C, 0x00, 0x00, 0xBA);
+        var logged = new List<string>();
+        loop.OnRuntimeError = msg => { logged.Add(msg); return Result.Ok(); };
+        var r1 = loop.Step();   // unknown opcode — should continue
+        Assert.True(r1.IsOk);
+        Assert.True(r1.Value);  // not quit, just skipped
+        var r2 = loop.Step();   // quit
+        Assert.True(r2.IsOk);
+        Assert.False(r2.Value); // @quit
+        Assert.Single(logged);  // error was logged exactly once
+    }
+
+    // ── Call / Return (existing) ──────────────────────────────────────────
+
+    [Fact]
+    public void EnterRoutine_ReturnPC_IsAfterCallOpcode()
+    {
+        // Routine at 0x0280 (packed addr 0x0140 for v3 factor=2)
+        //   byte 0: 0 locals
+        //   byte 1: rtrue (0xB0)
+        // Call at 0x0200:
+        //   VAR call (0xE0), type=0x3F (1 large const = packed addr), store=global 0
+        //   quit at 0x0205
+
+        var story = new byte[0x0400];
+        story[0x00] = 3;
+        story[0x0E] = 0x03; story[0x0F] = 0x00;
+        story[0x0C] = 0x01; story[0x0D] = 0x00;
+
+        story[0x0280] = 0x00;   // 0 locals
+        story[0x0281] = 0xB0;   // rtrue
+
+        // type byte 0x3F = 00_11_11_11 → 1 large const operand
+        story[0x0200] = 0xE0;   // VAR call
+        story[0x0201] = 0x3F;   // 1 large const
+        story[0x0202] = 0x01; story[0x0203] = 0x40;  // packed 0x0140 → 0x0280
+        story[0x0204] = 0x10;   // store → global 0
+        story[0x0205] = 0xBA;   // quit
+
+        var mem  = MemoryManager.Load(story).Value!;
+        var stk  = new ZStack();
+        var io   = new MockIO();
+        var text = new ZsciiEncoder(mem);
+        var dict = new DictionaryParser(mem, text);
+        var obj  = new ObjectTree(mem);
+        var disp = new OpcodeDispatcher(mem, stk);
+        var loop = new ExecutionLoop(mem, stk, disp, obj, text, dict, io, NullSoundPlayer.Instance);
+        loop.PC  = 0x0200;
+
+        var r1 = loop.Step();
+        Assert.True(r1.IsOk && r1.Value);
+        Assert.Equal(0x0281, loop.PC);   // inside routine (past 0-local header)
+
+        var r2 = loop.Step();
+        Assert.True(r2.IsOk && r2.Value);
+        Assert.Equal(0x0205, loop.PC);   // returned to quit
+        Assert.Equal(1, mem.ReadWord(0x0100).OrDefault(0));  // rtrue stored
+
+        Assert.False(loop.Step().Value);  // quit
+    }
+}

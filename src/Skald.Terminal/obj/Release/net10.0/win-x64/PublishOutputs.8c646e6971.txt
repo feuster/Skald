@@ -1,0 +1,10 @@
+C:\ai\Skald\publish\skald.pdb
+C:\ai\Skald\publish\config.default.json
+C:\ai\Skald\publish\Skald.Core.pdb
+C:\ai\Skald\publish\Skald.Classic.pdb
+C:\ai\Skald\publish\Skald.Large.pdb
+C:\ai\Skald\publish\Skald.Graphic.pdb
+C:\ai\Skald\publish\Skald.Sound.pdb
+C:\ai\Skald\publish\Skald.Persistence.pdb
+C:\ai\Skald\publish\Skald.Web.pdb
+C:\ai\Skald\publish\skald.exe

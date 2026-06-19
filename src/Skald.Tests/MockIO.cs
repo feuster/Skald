@@ -1,0 +1,53 @@
+using Skald.IO;
+
+namespace Skald.Tests;
+
+/// <summary>
+/// Test double for IZMachineIO.
+/// Captures all output; feeds scripted input.
+/// </summary>
+public sealed class MockIO : IZMachineIO
+{
+    private readonly Queue<string> _inputLines = new();
+    private readonly Queue<char>   _inputChars = new();
+
+    public List<string> PrintedLines  { get; } = new();
+    public List<string> StatusHistory { get; } = new();
+    public string       Output        => string.Join("", PrintedLines);
+
+    public int  ScreenWidth   => 80;
+    public int  ScreenHeight  => 24;
+    public bool SupportsColor => false;
+    public bool GameOwnsColors { get; set; }
+
+    public void EnqueueLine(string line) => _inputLines.Enqueue(line);
+    public void EnqueueChar(char c)      => _inputChars.Enqueue(c);
+
+    public void Print(string text)                     => PrintedLines.Add(text);
+    public void PrintLine()                            => PrintedLines.Add("\n");
+    public void SetTextStyle(TextStyle style)          { }
+    public void SetColor(ZColor fg, ZColor bg)         { }
+    public void ShowStatusLine(string l, string r)     => StatusHistory.Add($"{l}|{r}");
+    public void SplitWindow(int lines)                 { }
+    public void SetWindow(int window)                  { }
+    public void EraseWindow(int window)                { }
+    public void SetCursor(int r, int c)                { }
+    public void SetBuffering(bool b)                   { }
+    public void SetTranscript(TextWriter? w)           { }
+    public void SetCommandRecording(TextWriter? w)     { }
+    public void SetCommandPlayback(TextReader? r)      { }
+
+    public Task<Result<string>> ReadLineAsync(
+        int maxChars, int timeoutMs = 0, CancellationToken ct = default) =>
+        Task.FromResult(
+            _inputLines.TryDequeue(out var line)
+                ? Result<string>.Ok(line)
+                : Result<string>.Ok(string.Empty));
+
+    public Task<Result<char>> ReadCharAsync(
+        int timeoutMs = 0, CancellationToken ct = default) =>
+        Task.FromResult(
+            _inputChars.TryDequeue(out var c)
+                ? Result<char>.Ok(c)
+                : Result<char>.Ok('\0'));
+}

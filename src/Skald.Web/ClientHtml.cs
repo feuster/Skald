@@ -1,0 +1,747 @@
+namespace Skald.Web;
+
+public static class ClientHtml
+{
+    public static readonly string Page = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skald</title>
+<style>
+  :root {
+    --bg:      #0d1117;
+    --fg:      #c9d1d9;
+    --hdr-bg:  #161b22;
+    --border:  #30363d;
+    --accent:  #58a6ff;
+    --dim:     #8b949e;
+    --err:     #f85149;
+    --green:   #238636;
+    --green-h: #2ea043;
+    --fs: 15px;
+    --ff: 'Courier New', Courier, monospace;
+    --lh: 1.5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: var(--ff); font-size: var(--fs);
+    height: 100dvh; display: flex; flex-direction: column;
+  }
+
+  /* ── Header ── */
+  #hdr {
+    background: var(--hdr-bg); border-bottom: 1px solid var(--border);
+    padding: 5px 14px; display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  #hdr h1 { color: var(--accent); font-size: 16px; font-weight: bold; white-space: nowrap; }
+  #hdr small { color: var(--dim); font-size: 11px; white-space: nowrap; }
+  .hdr-gap { flex: 1; }
+  .hbtn {
+    background: transparent; color: var(--fg); border: 1px solid var(--border);
+    padding: 3px 9px; border-radius: 4px; cursor: pointer;
+    font-size: 12px; white-space: nowrap; line-height: 1.4;
+  }
+  .hbtn:hover:not(:disabled) { background: var(--border); }
+  .hbtn:disabled { opacity: 0.35; cursor: default; }
+  .hbtn-accent { background: var(--green); border-color: var(--green); color: #fff; }
+  .hbtn-accent:hover:not(:disabled) { background: var(--green-h); }
+  #game-sel {
+    background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 4px; font-size: 12px; max-width: 160px;
+  }
+  .game-only { display: none; }
+  .game-only.on { display: flex; gap: 6px; align-items: center; }
+
+  /* ── Status bar ── */
+  #sbar {
+    background: var(--hdr-bg); border-bottom: 1px solid var(--border);
+    padding: 3px 14px; font-size: 12px; color: var(--dim);
+    min-height: 22px; flex-shrink: 0;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  /* ── Output — the ONLY visible text area ── */
+  #out {
+    flex: 1; overflow-y: auto; padding: 10px 14px;
+    white-space: pre-wrap; word-break: break-word;
+    line-height: var(--lh); scroll-behavior: smooth;
+    cursor: text;
+  }
+  .err { color: var(--err); }
+  .sys { color: var(--dim); font-style: italic; }
+
+  /* Inline live-input cursor */
+  .live-input { color: var(--fg); }
+  .live-input::after {
+    content: '\25AE';       /* ▮ block cursor */
+    color: var(--accent);
+    animation: blink 1s step-end infinite;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0; }
+  }
+
+  /* ── Modals ── */
+  .backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6);
+    display: flex; align-items: center; justify-content: center; z-index: 30;
+  }
+  .mbox {
+    background: var(--hdr-bg); border: 1px solid var(--border); border-radius: 8px;
+    min-width: 320px; max-width: 460px; width: 100%;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5); display: flex; flex-direction: column;
+  }
+  .mhdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 16px; border-bottom: 1px solid var(--border);
+  }
+  .mhdr h3 { color: var(--accent); font-size: 14px; }
+  .mclose {
+    background: none; border: none; color: var(--dim); cursor: pointer;
+    font-size: 15px; padding: 0 2px; line-height: 1;
+  }
+  .mclose:hover { color: var(--fg); }
+  .mbody { padding: 14px 16px; }
+  .mftr {
+    padding: 10px 16px; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+  .btn-p {
+    background: var(--green); color: #fff; border: none;
+    padding: 6px 18px; border-radius: 4px; cursor: pointer; font-size: 13px;
+  }
+  .btn-p:hover:not(:disabled) { background: var(--green-h); }
+  .btn-p:disabled { opacity: 0.4; cursor: default; }
+  .btn-s {
+    background: transparent; color: var(--fg); border: 1px solid var(--border);
+    padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 13px;
+  }
+  .btn-s:hover { background: var(--border); }
+  label.flabel { display: block; color: var(--dim); font-size: 11px; margin-bottom: 4px; }
+  .minput {
+    width: 100%; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 6px 10px; font-family: var(--ff); font-size: 14px; outline: none;
+  }
+  .minput:focus { border-color: var(--accent); }
+  .slot-list {
+    max-height: 200px; overflow-y: auto;
+    border: 1px solid var(--border); border-radius: 4px;
+  }
+  .slot-item {
+    padding: 7px 12px; cursor: pointer;
+    border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .slot-item:last-child { border-bottom: none; }
+  .slot-item:hover { background: rgba(88,166,255,.08); }
+  .slot-item.sel { color: var(--accent); background: rgba(88,166,255,.12); }
+  .slot-empty { padding: 12px; color: var(--dim); font-style: italic; font-size: 13px; text-align: center; }
+  .srow {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 0; border-bottom: 1px solid var(--border);
+  }
+  .srow:last-child { border-bottom: none; }
+  .slbl { color: var(--dim); font-size: 12px; flex: 0 0 88px; }
+  .srow input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .srow select {
+    flex: 1; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px 8px; font-size: 12px; outline: none;
+  }
+  .srow select:focus { border-color: var(--accent); }
+  .sval { color: var(--accent); font-size: 12px; flex: 0 0 44px; text-align: right; }
+
+  /* ── Game-select overlay ── */
+  #overlay {
+    position: fixed; inset: 0; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; z-index: 20;
+  }
+  #overlay h2 { color: var(--accent); font-size: 22px; }
+  #overlay p  { color: var(--dim); font-size: 13px; }
+  .ov-sel {
+    background: var(--hdr-bg); color: var(--fg); border: 1px solid var(--border);
+    padding: 8px 14px; border-radius: 6px; font-size: 14px; min-width: 260px; outline: none;
+  }
+  .ov-btn {
+    background: var(--green); color: #fff; border: none;
+    padding: 8px 28px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  .ov-btn:hover { background: var(--green-h); }
+  .spinner {
+    border: 3px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; width: 30px; height: 30px;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<div id="hdr">
+  <h1>&#9876; Skald</h1>
+  <small>Z-Machine</small>
+
+  <div class="game-only" id="game-ctrls">
+    <button class="hbtn" id="save-btn"    disabled title="Save game">&#128190; Save</button>
+    <button class="hbtn" id="restore-btn" disabled title="Load saved game">&#128194; Load</button>
+    <button class="hbtn" id="restart-btn"           title="Restart">&#x21BA; Restart</button>
+  </div>
+
+  <div class="hdr-gap"></div>
+  <select id="game-sel"><option value="">Loading&#x2026;</option></select>
+  <button class="hbtn hbtn-accent" id="play-btn">Play</button>
+  <button class="hbtn" id="settings-btn" title="Settings">&#9881;</button>
+  <button class="hbtn" id="about-btn"    title="About Skald">&#9432;</button>
+</div>
+
+<!-- ── Status bar ── -->
+<div id="sbar">
+  <span id="sl">Ready</span>
+  <span id="sr"></span>
+</div>
+
+<!-- ── Output + inline input ── -->
+<div id="out"></div>
+
+<!--
+  Hidden input: off-screen but focusable.
+  Keeps the mobile soft-keyboard available while we show typing inline in #out.
+-->
+<input id="mobile-inp" type="text"
+       style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0"
+       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+
+<!-- ── Game-select overlay ── -->
+<div id="overlay">
+  <h2>&#9876; Skald</h2>
+  <p id="ov-msg">Select a game to play</p>
+  <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
+  <button id="ov-btn" class="ov-btn">Start Game</button>
+  <div class="spinner" id="spinner" style="display:none"></div>
+</div>
+
+<!-- ── Save modal ── -->
+<div class="backdrop" id="save-modal" style="display:none">
+  <div class="mbox">
+    <div class="mhdr"><h3 id="modal-h-save">&#128190; Save Game</h3><button class="mclose" data-close="save-modal">&#x2715;</button></div>
+    <div class="mbody">
+      <label class="flabel" id="lbl-slot-name" for="save-name">Slot name</label>
+      <input class="minput" type="text" id="save-name" maxlength="64" autocomplete="off">
+      <div id="save-existing" style="margin-top:10px"></div>
+    </div>
+    <div class="mftr">
+      <button id="modal-cancel-save" class="btn-s" data-close="save-modal" data-cancel>Cancel</button>
+      <button class="btn-p" id="save-ok">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Load modal ── -->
+<div class="backdrop" id="load-modal" style="display:none">
+  <div class="mbox">
+    <div class="mhdr"><h3 id="modal-h-load">&#128194; Load Game</h3><button class="mclose" data-close="load-modal">&#x2715;</button></div>
+    <div class="mbody">
+      <div id="load-list" class="slot-list"></div>
+    </div>
+    <div class="mftr">
+      <button id="modal-cancel-load" class="btn-s" data-close="load-modal" data-cancel>Cancel</button>
+      <button class="btn-p" id="load-ok" disabled>Load</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Settings modal ── -->
+<div class="backdrop" id="settings-modal" style="display:none">
+  <div class="mbox">
+    <div class="mhdr"><h3 id="modal-h-settings">&#9881; Settings</h3><button class="mclose" data-close="settings-modal">&#x2715;</button></div>
+    <div class="mbody">
+      <div class="srow">
+        <span class="slbl" id="lbl-font-size">Font size</span>
+        <input type="range" id="s-sz" min="12" max="22" value="15">
+        <span class="sval" id="s-sz-v">15px</span>
+      </div>
+      <div class="srow">
+        <span class="slbl" id="lbl-font">Font</span>
+        <select id="s-ff">
+          <option value="'Courier New',Courier,monospace">Courier New</option>
+          <option value="Consolas,Menlo,monospace">Consolas</option>
+          <option value="'Source Code Pro',monospace">Source Code Pro</option>
+          <option value="'IBM Plex Mono',monospace">IBM Plex Mono</option>
+          <option value="monospace">System mono</option>
+        </select>
+      </div>
+      <div class="srow">
+        <span class="slbl" id="lbl-language">Language</span>
+        <select id="s-lang">
+          <option value="">(system)</option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </div>
+      <div class="srow">
+        <span class="slbl" id="lbl-theme">Theme</span>
+        <select id="s-theme">
+          <option value="dark">Dark</option>
+          <option value="amber">Amber</option>
+          <option value="green">Green phosphor</option>
+          <option value="paper">Paper</option>
+          <option value="solarized">Solarized</option>
+        </select>
+      </div>
+      <div class="srow">
+        <span class="slbl" id="lbl-line-height">Line height</span>
+        <input type="range" id="s-lh" min="12" max="22" step="1" value="15">
+        <span class="sval" id="s-lh-v">1.5</span>
+      </div>
+    </div>
+    <div class="mftr"><button id="modal-close-settings" class="btn-s" data-close="settings-modal">Close</button></div>
+  </div>
+</div>
+
+<!-- ── About modal ── -->
+<div class="backdrop" id="about-modal" style="display:none">
+  <div class="mbox" style="max-width:520px">
+    <div class="mhdr">
+      <h3 id="modal-h-about">&#9432; About Skald</h3>
+      <button class="mclose" data-close="about-modal">&#x2715;</button>
+    </div>
+    <div class="mbody" id="about-body" style="line-height:1.6;font-size:13px">
+      <div class="spinner" style="margin:18px auto"></div>
+    </div>
+    <div class="mftr"><button id="modal-close-about" class="btn-s" data-close="about-modal">Close</button></div>
+  </div>
+</div>
+
+<script>
+// ── DOM refs ──────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const out = $('out');
+const sl = $('sl'), sr = $('sr');
+const overlay = $('overlay'), ovMsg = $('ov-msg'), spinner = $('spinner');
+const ovSel = $('ov-sel'), ovBtn = $('ov-btn');
+const gameSel = $('game-sel'), playBtn = $('play-btn');
+const saveBtn = $('save-btn'), restoreBtn = $('restore-btn'), restartBtn = $('restart-btn');
+const settingsBtn = $('settings-btn'), gameCtrls = $('game-ctrls');
+const mobileInp = $('mobile-inp');
+
+// ── State ─────────────────────────────────────────────────────────────────
+let ws = null, curGame = null, hist = [], histIdx = -1;
+let inputEnabled = false, charMode = false, gameEnded = false, selectedSlot = null;
+let liveSpan = null;      // <span> showing in-progress keystrokes in #out
+let inputBuf  = '';       // current typed text
+
+// ── Themes ────────────────────────────────────────────────────────────────
+const THEMES = {
+  dark:      { bg:'#0d1117', fg:'#c9d1d9', hdrBg:'#161b22', border:'#30363d', accent:'#58a6ff', dim:'#8b949e' },
+  amber:     { bg:'#120e00', fg:'#ffb300', hdrBg:'#1a1300', border:'#3d3000', accent:'#ffcc44', dim:'#997a00' },
+  green:     { bg:'#001200', fg:'#00cc44', hdrBg:'#001a00', border:'#003300', accent:'#44ff77', dim:'#008822' },
+  paper:     { bg:'#f8f4e8', fg:'#2c2515', hdrBg:'#ede9dc', border:'#c8c0a8', accent:'#8b4513', dim:'#786040' },
+  solarized: { bg:'#002b36', fg:'#839496', hdrBg:'#073642', border:'#0d4050', accent:'#268bd2', dim:'#586e75' },
+};
+function applyTheme(n) {
+  const t = THEMES[n] || THEMES.dark, r = document.documentElement.style;
+  r.setProperty('--bg',t.bg); r.setProperty('--fg',t.fg); r.setProperty('--hdr-bg',t.hdrBg);
+  r.setProperty('--border',t.border); r.setProperty('--accent',t.accent); r.setProperty('--dim',t.dim);
+}
+
+// ── Settings (localStorage) ───────────────────────────────────────────────
+function applySetting(k, v) {
+  if (k==='sz')    document.documentElement.style.setProperty('--fs', v+'px');
+  if (k==='ff')    document.documentElement.style.setProperty('--ff', v);
+  if (k==='lh')    document.documentElement.style.setProperty('--lh', (v/10).toFixed(1));
+  if (k==='theme') applyTheme(v);
+}
+function loadSettings() {
+  const S = { sz:15, ff:"'Courier New',Courier,monospace", lh:15, theme:'dark', lang:'' };
+  for (const k of Object.keys(S)) {
+    const v = localStorage.getItem('sk_'+k);
+    if (v !== null) S[k] = (k==='sz'||k==='lh') ? +v : v;
+  }
+  applySetting('sz',S.sz); $('s-sz').value=S.sz; $('s-sz-v').textContent=S.sz+'px';
+  applySetting('ff',S.ff); $('s-ff').value=S.ff;
+  applySetting('lh',S.lh); $('s-lh').value=S.lh; $('s-lh-v').textContent=(S.lh/10).toFixed(1);
+  applySetting('theme',S.theme); $('s-theme').value=S.theme;
+  $('s-lang').value=S.lang;
+}
+$('s-sz').addEventListener('input', e => { applySetting('sz',e.target.value); $('s-sz-v').textContent=e.target.value+'px'; localStorage.setItem('sk_sz',e.target.value); });
+$('s-ff').addEventListener('change', e => { applySetting('ff',e.target.value); localStorage.setItem('sk_ff',e.target.value); });
+$('s-theme').addEventListener('change', e => { applySetting('theme',e.target.value); localStorage.setItem('sk_theme',e.target.value); });
+$('s-lh').addEventListener('input', e => { applySetting('lh',e.target.value); $('s-lh-v').textContent=(e.target.value/10).toFixed(1); localStorage.setItem('sk_lh',e.target.value); });
+$('s-lang').addEventListener('change', e => {
+  localStorage.setItem('sk_lang', e.target.value);
+  loadStrings(e.target.value || null);
+});
+
+// ── Modal helpers ─────────────────────────────────────────────────────────
+function showModal(id) { $(id).style.display='flex'; }
+function closeModal(id){ $(id).style.display='none'; }
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-close]');
+  if (!el) return;
+  closeModal(el.dataset.close);
+  if ('cancel' in el.dataset) cancelDialog();
+});
+document.querySelectorAll('.backdrop').forEach(m => {
+  m.addEventListener('click', e => {
+    if (e.target !== m) return;
+    const hasCancel = m.querySelector('[data-cancel]') !== null;
+    closeModal(m.id);
+    if (hasCancel) cancelDialog();
+  });
+});
+
+// ── Game list ─────────────────────────────────────────────────────────────
+async function loadGames() {
+  try {
+    const games = await fetch('/games').then(r=>r.json());
+    const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : '<option value="">No games found</option>';
+    ovSel.innerHTML=opts; gameSel.innerHTML=opts; ovBtn.disabled=!games.length;
+  } catch { ovSel.innerHTML='<option value="">Error loading games</option>'; }
+}
+
+// ── Overlay ───────────────────────────────────────────────────────────────
+function showOverlay(msg) {
+  ovMsg.textContent = msg||'Select a game to play';
+  ovSel.style.display=''; ovBtn.style.display=''; spinner.style.display='none';
+  overlay.style.display='flex';
+}
+
+// ── Connect & play ────────────────────────────────────────────────────────
+function startGame(id) {
+  if (!id) return;
+  curGame=id; gameEnded=false; clearLiveInput();
+  ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display='';
+  clearOut(); sl.textContent=`Loading ${id}\u2026`;
+  const proto = location.protocol==='https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => {
+    send({type:'command',action:'load',argument:id});
+    overlay.style.display='none'; gameCtrls.classList.add('on');
+    gameSel.value=id; sl.textContent=id;
+  };
+  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onerror   = () => appendLine('[WebSocket error]','err');
+  ws.onclose   = () => {
+    setInput(false); gameCtrls.classList.remove('on');
+    closeModal('save-modal'); closeModal('load-modal');
+    if (gameEnded) {
+      gameEnded=false; appendLine('\n[Game over]','sys');
+      sl.textContent='Ready'; sr.textContent='';
+      setTimeout(()=>showOverlay('Game over \u2014 select a new game'),1200);
+    } else { appendLine('\n[Connection closed]','sys'); sl.textContent='Disconnected'; }
+  };
+}
+function send(o) { if (ws&&ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify(o)); }
+
+// ── Message handling ──────────────────────────────────────────────────────
+function handleMsg(m) {
+  switch(m.type) {
+    case 'game-output':  appendGameOutput(m); break;
+    case 'status-line':  sl.textContent=m.left||''; sr.textContent=m.right||''; break;
+    case 'input-request':setInput(m.mode||'line'); break;
+    case 'error':        appendLine(m.text||'','err'); break;
+    case 'game-ended':   gameEnded=true; break;
+    case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
+    case 'theme-update': applyExternalTheme(m.css||''); break;
+  }
+}
+
+// ── Inline live input ─────────────────────────────────────────────────────
+
+function setInput(mode) {
+  if (!mode) { disableInput(); return; }   // setInput(false) still works
+  if (liveSpan) liveSpan.remove();          // guard against duplicate spans
+  inputEnabled = true;
+  charMode     = (mode === 'char');
+  saveBtn.disabled = restoreBtn.disabled = false;
+  liveSpan = document.createElement('span');
+  liveSpan.className = 'live-input';
+  out.appendChild(liveSpan);
+  updateLiveSpan();
+  out.scrollTop = out.scrollHeight;
+  mobileInp.value = '';
+  mobileInp.focus();
+}
+function disableInput() {
+  inputEnabled = false; charMode = false;
+  saveBtn.disabled = restoreBtn.disabled = true;
+  clearLiveInput();
+}
+
+function clearLiveInput() {
+  if (liveSpan) { liveSpan.remove(); liveSpan = null; }
+  inputBuf = '';
+  histIdx  = -1;
+}
+
+function updateLiveSpan() {
+  if (liveSpan) liveSpan.textContent = inputBuf;
+}
+
+function submitInput(v) {
+  // Finalise the live span (keep typed text, remove cursor ::after)
+  if (liveSpan) { liveSpan.className = ''; liveSpan = null; }
+  // Append newline after the submitted text (pre-wrap renders \n correctly)
+  const nl = document.createElement('span'); nl.textContent = '\n';
+  out.appendChild(nl);
+  inputBuf = ''; histIdx = -1;
+  if (v.trim()) { hist.unshift(v); if (hist.length>100) hist.pop(); }
+  send({type:'input', value:v});
+  disableInput();
+}
+
+// Desktop keyboard handler — captures all typing when input is active
+document.addEventListener('keydown', e => {
+  if (!inputEnabled) return;
+  // Don't capture when focus is inside a modal text input
+  if (e.target !== mobileInp && e.target.closest && e.target.closest('.mbox')) return;
+
+  // Char-mode (@read_char): any printable key or special keys submit immediately
+  if (charMode) {
+    let ch = null;
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ch = e.key;
+    else if (e.key === 'Enter')     ch = '\r';
+    else if (e.key === ' ')         ch = ' ';
+    else if (e.key === 'Escape')    ch = '\x1b';
+    else if (e.key === 'Backspace') ch = '\x08';
+    else if (e.key === 'Delete')    ch = '\x7f';
+    else if (e.key === 'ArrowUp')   ch = '\x1b[A';
+    else if (e.key === 'ArrowDown') ch = '\x1b[B';
+    if (ch !== null) { e.preventDefault(); charMode = false; submitInput(ch); }
+    return;
+  }
+
+  switch (e.key) {
+    case 'Enter':
+      submitInput(inputBuf);
+      e.preventDefault();
+      break;
+    case 'Backspace':
+      if (inputBuf.length > 0) { inputBuf = inputBuf.slice(0,-1); updateLiveSpan(); }
+      e.preventDefault();
+      break;
+    case 'ArrowUp':
+      if (histIdx+1 < hist.length) { inputBuf = hist[++histIdx]; updateLiveSpan(); }
+      e.preventDefault();
+      break;
+    case 'ArrowDown':
+      if (histIdx > 0) inputBuf = hist[--histIdx];
+      else { histIdx=-1; inputBuf=''; }
+      updateLiveSpan();
+      e.preventDefault();
+      break;
+    default:
+      if (e.key.length===1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        inputBuf += e.key;
+        updateLiveSpan();
+        e.preventDefault();
+      }
+  }
+});
+
+// Mobile: sync hidden input value → inputBuf
+mobileInp.addEventListener('input', () => {
+  if (!inputEnabled) return;
+  inputBuf = mobileInp.value;
+  updateLiveSpan();
+});
+mobileInp.addEventListener('keydown', e => {
+  if (!inputEnabled) return;
+  if (e.key === 'Enter') { submitInput(inputBuf); e.preventDefault(); }
+});
+
+// Click #out to refocus mobile keyboard
+out.addEventListener('click', () => { if (inputEnabled) mobileInp.focus(); });
+
+// ── Dialog handling ───────────────────────────────────────────────────────
+function handleDialog(kind, def, slots) {
+  if (kind==='save') openSaveModal(def,slots);
+  else if (kind==='restore') openLoadModal(slots);
+}
+function respondDialog(path) { send({type:'dialog-response',path}); }
+function cancelDialog()      { send({type:'dialog-response',path:null}); }
+
+// ── Save modal ────────────────────────────────────────────────────────────
+function openSaveModal(def, existing) {
+  const n=$('save-name'); n.value=def;
+  const e=$('save-existing');
+  if (existing.length) {
+    e.innerHTML='<div style="color:var(--dim);font-size:11px;margin-bottom:5px">Existing — click to overwrite</div>'
+      +'<div class="slot-list">'+existing.map(s=>`<div class="slot-item" data-slot="${esc(s)}">${esc(s)}</div>`).join('')+'</div>';
+    e.querySelectorAll('.slot-item').forEach(el=>el.addEventListener('click',()=>{n.value=el.dataset.slot;n.focus();}));
+  } else e.innerHTML='';
+  showModal('save-modal');
+  setTimeout(()=>{n.focus();n.select();},40);
+}
+$('save-ok').addEventListener('click',()=>{
+  const name=$('save-name').value.trim(); if(!name)return;
+  closeModal('save-modal'); respondDialog(name);
+});
+$('save-name').addEventListener('keydown',e=>{
+  if(e.key==='Enter') $('save-ok').click();
+  if(e.key==='Escape'){closeModal('save-modal');cancelDialog();}
+});
+
+// ── Load modal ────────────────────────────────────────────────────────────
+function openLoadModal(slots) {
+  selectedSlot=null; $('load-ok').disabled=true;
+  const l=$('load-list');
+  if (!slots.length) { l.innerHTML='<div class="slot-empty">No saved games found.</div>'; }
+  else {
+    l.innerHTML=slots.map(s=>`<div class="slot-item" data-slot="${esc(s)}">${esc(s)}</div>`).join('');
+    l.querySelectorAll('.slot-item').forEach(el=>{
+      el.addEventListener('click',()=>{
+        l.querySelectorAll('.slot-item').forEach(x=>x.classList.remove('sel'));
+        el.classList.add('sel'); selectedSlot=el.dataset.slot; $('load-ok').disabled=false;
+      });
+      el.addEventListener('dblclick',()=>{ $('load-ok').disabled=false; $('load-ok').click(); });
+    });
+  }
+  showModal('load-modal');
+}
+$('load-ok').addEventListener('click',()=>{
+  if(!selectedSlot)return; closeModal('load-modal'); respondDialog(selectedSlot);
+});
+
+// ── Output helpers ────────────────────────────────────────────────────────
+function appendGameOutput(m) {
+  if (m.clear) { clearOut(); return; }
+  const text = m.text || '';
+  if (!text) return;
+  const s = document.createElement('span');
+  s.textContent = text;
+  // Apply Z-Machine text style (bitmask: 1=Reverse, 2=Bold, 4=Italic, 8=Fixed)
+  const st = m.style || 0;
+  if (st & 2) s.style.fontWeight = 'bold';
+  if (st & 4) s.style.fontStyle  = 'italic';
+  if (st & 8) s.style.fontFamily = 'monospace';
+  if (st & 1) { s.style.color = 'var(--bg)'; s.style.backgroundColor = 'var(--fg)'; }
+  else {
+    if (m.fgColor) s.style.color           = m.fgColor;
+    if (m.bgColor) s.style.backgroundColor = m.bgColor;
+  }
+  if (liveSpan) out.insertBefore(s, liveSpan);
+  else out.appendChild(s);
+  out.scrollTop = out.scrollHeight;
+}
+function appendLine(text,cls) {
+  const d=document.createElement('div'); d.textContent=text; if(cls)d.className=cls;
+  if (liveSpan) out.insertBefore(d,liveSpan);
+  else out.appendChild(d);
+  out.scrollTop=out.scrollHeight;
+}
+function clearOut() { out.innerHTML=''; liveSpan=null; inputBuf=''; }
+// Applies a server-pushed theme as inline CSS variables (overrides local theme).
+function applyExternalTheme(css) {
+  const r = document.documentElement.style;
+  css.split(';').forEach(rule => {
+    const [prop, val] = rule.split(':').map(s => s.trim());
+    if (prop && val) r.setProperty(prop, val);
+  });
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────
+saveBtn.addEventListener('click',()=>{
+  if(!inputEnabled)return;
+  // Show inject text in live span, then submit
+  inputBuf='save'; updateLiveSpan(); setTimeout(()=>submitInput('save'),50);
+});
+restoreBtn.addEventListener('click',()=>{
+  if(!inputEnabled)return;
+  inputBuf='restore'; updateLiveSpan(); setTimeout(()=>submitInput('restore'),50);
+});
+restartBtn.addEventListener('click',()=>{ clearOut(); send({type:'command',action:'restart'}); });
+settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
+ovBtn.addEventListener('click',()=>startGame(ovSel.value));
+
+// About
+$('about-btn').addEventListener('click', async () => {
+  const body = $('about-body');
+  body.innerHTML = '<div class="spinner" style="margin:18px auto"></div>';
+  showModal('about-modal');
+  try {
+    const a = await fetch('/about').then(r => r.json());
+    body.innerHTML =
+      `<p style="margin-bottom:10px"><strong style="color:var(--accent);font-size:15px">${esc(a.name)}</strong></p>`+
+      `<p style="margin-bottom:6px;color:var(--dim)">${esc(a.version)} &nbsp;&middot;&nbsp; ${esc(a.standard)}</p>`+
+      `<hr style="border-color:var(--border);margin:10px 0">`+
+      `<p style="color:var(--fg)">${esc(a.description)}</p>`;
+  } catch {
+    body.innerHTML = '<p style="color:var(--err)">Could not load about info.</p>';
+  }
+});
+ovSel.addEventListener('keydown',e=>{if(e.key==='Enter')startGame(ovSel.value);});
+playBtn.addEventListener('click',()=>{ if(ws){ws.close();ws=null;} startGame(gameSel.value); });
+document.addEventListener('keydown',e=>{
+  if (e.key!=='Escape') return;
+  if ($('save-modal').style.display!=='none')    {closeModal('save-modal');cancelDialog();return;}
+  if ($('load-modal').style.display!=='none')    {closeModal('load-modal');cancelDialog();return;}
+  if ($('settings-modal').style.display!=='none'){closeModal('settings-modal');return;}
+  if ($('about-modal').style.display!=='none')   {closeModal('about-modal');return;}
+  if (overlay.style.display==='none') showOverlay();
+});
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+// ── Boot ──────────────────────────────────────────────────────────────────
+// Localisation: fetch /strings (optionally with ?lang=xx) and patch all
+// hardcoded English labels so the UI matches the server/user language.
+async function loadStrings(lang) {
+  try {
+    const url = lang ? `/strings?lang=${encodeURIComponent(lang)}` : '/strings';
+    const s   = await fetch(url).then(r => r.json());
+    applyStrings(s);
+  } catch { /* keep defaults */ }
+}
+function applyStrings(s) {
+  // Header
+  if (s.play)     $('play-btn').textContent      = '\u25B6 ' + s.play;
+  if (s.settings) $('settings-btn').title         = s.settings;
+  if (s.about)    $('about-btn').title             = s.about;
+  if (s.save)     { $('save-btn').title = s.save;     $('save-btn').innerHTML = '&#128190; ' + s.save; }
+  if (s.load)     { $('restore-btn').title = s.load;  $('restore-btn').innerHTML = '&#128194; ' + s.load; }
+  if (s.restart)  $('restart-btn').title           = s.restart;
+  // Overlay
+  if (s.selectGame) ovMsg.textContent              = s.selectGame;
+  if (s.startGame)  $('ov-btn').textContent         = s.startGame;
+  // Modal titles
+  const mhs = $('modal-h-settings'); if (mhs && s.settingsTitle) mhs.textContent = '\u2699\uFE0F ' + s.settingsTitle;
+  const mha = $('modal-h-about');    if (mha && s.aboutTitle)    mha.textContent = '\u2139\uFE0F ' + s.aboutTitle;
+  const mhsv = $('modal-h-save');    if (mhsv && s.saveTitle)   mhsv.textContent = '\uD83D\uDCBE ' + s.saveTitle;
+  const mhl = $('modal-h-load');     if (mhl && s.loadTitle)    mhl.textContent = '\uD83D\uDCC2 ' + s.loadTitle;
+  // Modal buttons
+  const mcs = $('modal-close-settings'); if (mcs && s.closeBtn) mcs.textContent = s.closeBtn;
+  const mca = $('modal-close-about');    if (mca && s.closeBtn) mca.textContent = s.closeBtn;
+  const mccs = $('modal-cancel-save');   if (mccs && s.cancelBtn) mccs.textContent = s.cancelBtn;
+  const mccl = $('modal-cancel-load');   if (mccl && s.cancelBtn) mccl.textContent = s.cancelBtn;
+  const mok = $('save-ok');              if (mok  && s.saveBtn)   mok.textContent  = s.saveBtn;
+  const mlok = $('load-ok');             if (mlok && s.loadBtn)   mlok.textContent = s.loadBtn;
+  // Settings labels
+  const lfs = $('lbl-font-size');  if (lfs && s.fontSize)   lfs.textContent = s.fontSize;
+  const lf  = $('lbl-font');       if (lf  && s.font)       lf.textContent  = s.font;
+  const lt  = $('lbl-theme');      if (lt  && s.theme)      lt.textContent  = s.theme;
+  const ll  = $('lbl-language');   if (ll  && s.language)   ll.textContent  = s.language;
+  const llh = $('lbl-line-height'); if (llh && s.lineHeight) llh.textContent = s.lineHeight;
+  const lsn = $('lbl-slot-name');  if (lsn && s.slotName)   lsn.textContent = s.slotName.replace(':','');
+  // Status bar default text
+  if (s.ready && sl.textContent === 'Ready') sl.textContent = s.ready;
+  // System option in language selector
+  const sysOpt = $('s-lang').querySelector('option[value=""]');
+  if (sysOpt && s.langSystem) sysOpt.textContent = s.langSystem;
+}
+loadSettings();
+loadGames().then(()=>{ if(ovSel.options.length===1&&ovSel.value) startGame(ovSel.value); });
+const storedLang = localStorage.getItem('sk_lang') || '';
+loadStrings(storedLang || null);
+</script>
+</body>
+</html>
+""";
+}

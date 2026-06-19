@@ -1,0 +1,348 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Skald.Localization;
+using Skald.Classic;
+using Skald.Config;
+using Skald.CPU;
+using Skald.Graphic;
+using Skald.Large;
+using Skald.Persistence;
+using Skald.Sound;
+
+namespace Skald.Web;
+
+public sealed class WebSocketHandler
+{
+    private readonly WebSocketHandlerOptions _opts;
+    public WebSocketHandler(WebSocketHandlerOptions opts) => _opts = opts;
+
+    public async Task HandleAsync(WebSocket ws, CancellationToken ct)
+    {
+        await using var io = new WebSocketIO(ws);
+        io.ScreenWidth  = _opts.DefaultScreenWidth;
+        io.ScreenHeight = _opts.DefaultScreenHeight;
+
+        bool quitNormally = false;
+        try
+        {
+            var loadCmd = await ReceiveCommandAsync(ws, ct);
+            if (loadCmd?.Action != "load" || string.IsNullOrWhiteSpace(loadCmd.Argument))
+            {
+                await io.SendError(_opts.Localizer.T("Error.LoadFailed"), ct);
+                return;
+            }
+            var gameId    = loadCmd.Argument;
+            var storyPath = FindStoryFile(_opts.GameDirectory, gameId);
+            if (storyPath is null) { await io.SendError(_opts.Localizer.T("Error.FileNotFound", gameId), ct); return; }
+
+            var storyData = await File.ReadAllBytesAsync(storyPath, ct);
+            if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
+
+            var machine = CreateMachine(storyData, gameId, io);
+            if (machine is null) { await io.SendError(_opts.Localizer.T("Error.InvalidVersion", storyData[0]), ct); return; }
+
+            var boot = machine.Boot(storyData);
+            if (!boot.IsOk) { await io.SendError(_opts.Localizer.T("Error.LoadFailed") + ": " + boot.Error, ct); return; }
+
+            // GraphicMachine.SetQuetzal requires _loop (initialised during Boot) -- wire after Boot.
+            ConfigurePostBoot(machine, gameId, io);
+
+            // gameCts cancels only the game loop -- NOT the WebSocket ReceiveAsync.
+            // Cancelling ReceiveAsync via token aborts the WS in ASP.NET Core.
+            using var gameCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+            var gameLoop = Task.Run(() => RunLoop(machine, io, gameCts.Token), gameCts.Token);
+            var recvLoop = ReceiveLoop(ws, io, machine, ct);
+
+            await Task.WhenAny(gameLoop, recvLoop);
+            gameCts.Cancel();
+
+            try   { quitNormally = await gameLoop; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                try { await io.SendError(ex.Message, CancellationToken.None); } catch { }
+            }
+
+            // Send game-ended + half-close BEFORE awaiting recvLoop.
+            // CloseOutputAsync sends the close frame without waiting for the client ACK;
+            // recvLoop's ReceiveAsync will then return MessageType.Close naturally.
+            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                if (quitNormally)
+                    try { await io.SendMessage(new GameEndedMessage(), CancellationToken.None); } catch { }
+                try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Game ended", CancellationToken.None); } catch { }
+            }
+
+            try { await recvLoop; } catch { }
+        }
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            try { await io.SendError(ex.Message, CancellationToken.None); } catch { }
+        }
+        finally
+        {
+            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None); } catch { }
+        }
+    }
+
+    // ---- Machine factory --------------------------------------------------
+
+    // Restart coordination: ReceiveLoop sets this flag and unblocks the pending
+    // read; RunLoop checks it after each Step() and performs the actual restart
+    // on the game-loop thread — avoiding the race condition that corrupts PC.
+    private volatile bool _restartPending;
+
+    /// <summary>
+    /// Creates and pre-boot-configures the machine (IO + sound + ClassicMachine Quetzal).
+    /// GraphicMachine Quetzal is wired after Boot() in ConfigurePostBoot().
+    /// Returns null for unsupported versions.
+    /// </summary>
+    private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io)
+    {
+        MachinePluginBase? machine = storyData[0] switch
+        {
+            // v1 and v2 use a different z-char encoding scheme (z-chars 1-2 are
+            // alphabet-shift characters, not abbreviation markers). Not supported.
+            3 => new ClassicMachine(3),
+            4 => new ClassicMachine(4),
+            5 => new ClassicMachine(5),
+            6 => new GraphicMachine(),
+            8 => new LargeMachine(),
+            _ => null,
+        };
+        if (machine is null) return null;
+
+        io.AllowGameColors = _opts.AllowGameColors;
+
+        // Wire IO (both machine types expose SetIO)
+        switch (machine)
+        {
+            case ClassicMachine cm: cm.SetIO(io); break;
+            case GraphicMachine gm: gm.SetIO(io); break;
+        }
+
+        // Wire sound
+        var blorbPath = Path.Combine(_opts.GameDirectory, gameId + ".blb");
+        if (File.Exists(blorbPath))
+        {
+            var blorb = BlorbResourceMap.Load(blorbPath);
+            if (blorb.IsOk)
+            {
+                var player  = SoundPlayerFactory.Create(blorb.Value!);
+                var release = storyData.Length > 3
+                    ? (ushort)((storyData[2] << 8) | storyData[3])
+                    : (ushort)0;
+                if (release is 219 or 221) player.IsTlhMode = true;
+
+                switch (machine)
+                {
+                    case ClassicMachine cm: cm.SetSoundPlayer(player); break;
+                    case GraphicMachine gm:
+                        gm.SetSoundPlayer(player);
+                        gm.SetBlorbResources(blorb.Value!);
+                        break;
+                }
+            }
+        }
+
+        // ClassicMachine: Quetzal + prompts can be configured before Boot().
+        if (machine is ClassicMachine classic)
+        {
+            var quetzal = new QuetzalService(_opts.SaveDirectory);
+            classic.SetQuetzal(quetzal, gameId);
+            classic.SetUndoSlots(50);
+
+            classic.OnSavePrompt = existing =>
+            {
+                var defaultName = $"save_{DateTime.Now:yyyyMMdd_HHmm}";
+                var slots       = existing?.Select(s => s.SlotName).ToArray() ?? [];
+                return io.RequestDialogAsync("save", defaultName, slots)
+                         .GetAwaiter().GetResult();
+            };
+
+            classic.OnRestorePrompt = available =>
+            {
+                var all    = available?.ToArray() ?? [];
+                var names  = all.Select(s => s.SlotName).ToArray();
+                var chosen = io.RequestDialogAsync("restore", names.FirstOrDefault() ?? "", names)
+                               .GetAwaiter().GetResult();
+                return all.FirstOrDefault(s => s.SlotName == chosen)?.FilePath;
+            };
+        }
+
+        return machine;
+    }
+
+    /// <summary>
+    /// Wires GraphicMachine Quetzal after Boot() (requires _loop to be initialised).
+    /// No-op for ClassicMachine (already configured in CreateMachine).
+    /// </summary>
+    private void ConfigurePostBoot(MachinePluginBase machine, string gameId, WebSocketIO io)
+    {
+        if (machine is not GraphicMachine gm) return;
+
+        var quetzal = new QuetzalService(_opts.SaveDirectory);
+        gm.SetQuetzal(quetzal, gameId);
+
+        gm.OnSavePrompt = () =>
+        {
+            var defaultName = $"save_{DateTime.Now:yyyyMMdd_HHmm}";
+            return io.RequestDialogAsync("save", defaultName, [])
+                     .GetAwaiter().GetResult();
+        };
+
+        gm.OnRestorePrompt = available =>
+        {
+            var all    = available?.ToArray() ?? [];
+            var names  = all.Select(s => s.SlotName).ToArray();
+            var chosen = io.RequestDialogAsync("restore", names.FirstOrDefault() ?? "", names)
+                           .GetAwaiter().GetResult();
+            return all.FirstOrDefault(s => s.SlotName == chosen)?.FilePath;
+        };
+    }
+
+    private static string? FindStoryFile(string dir, string gameId)
+    {
+        // Prefer higher Z-Machine versions when multiple files share the same
+        // base name (e.g. zork1.z1 and zork1.z3 both present -- use z3).
+        foreach (var ext in new[] { ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1" })
+        {
+            var p = Path.Combine(dir, gameId + ext);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    // ---- Game loop --------------------------------------------------------
+
+    /// <summary>
+    /// Runs the Z-Machine step loop.
+    /// Returns true on normal @quit, false on cancel/error.
+    /// </summary>
+    private bool RunLoop(MachinePluginBase m, WebSocketIO io, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var step = m.Step();
+            if (!step.IsOk) { io.SendError(step.Error).GetAwaiter().GetResult(); return false; }
+            if (!step.Value) return true;   // @quit
+
+            // Safe restart: ReceiveLoop sets _restartPending and unblocks the
+            // pending read; we restart here on the game-loop thread after Step()
+            // has fully completed, so no state is corrupted.
+            if (_restartPending)
+            {
+                _restartPending = false;
+                var rr = m.Restart();
+                if (!rr.IsOk) { io.SendError(rr.Error).GetAwaiter().GetResult(); return false; }
+            }
+        }
+        return false;
+    }
+
+    // ---- Receive loop -----------------------------------------------------
+
+    /// <summary>
+    /// Reads client messages and dispatches them.
+    /// Uses CancellationToken.None for ReceiveAsync -- passing a cancellable token
+    /// to ReceiveAsync aborts the entire WebSocket connection in ASP.NET Core.
+    /// The loop exits when the server sends a close frame (CloseSent state) and
+    /// the client responds with its own close frame (MessageType.Close).
+    /// </summary>
+    private async Task ReceiveLoop(WebSocket ws, WebSocketIO io,
+                                       MachinePluginBase m, CancellationToken ct)
+    {
+        var buf = new byte[8192];
+        var sb  = new StringBuilder();
+        try
+        {
+            while (!ct.IsCancellationRequested &&
+                   ws.State is WebSocketState.Open or WebSocketState.CloseSent)
+            {
+                var r = await ws.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+                if (r.MessageType == WebSocketMessageType.Close) return;
+
+                sb.Append(Encoding.UTF8.GetString(buf, 0, r.Count));
+                if (!r.EndOfMessage) continue;
+
+                var json = sb.ToString();
+                sb.Clear();
+                try
+                {
+                    switch (JsonSerializer.Deserialize<ClientMessage>(json, _jsonOpts))
+                    {
+                        case InputMessage inp:
+                            io.FeedInput(inp.Value);
+                            break;
+
+                        case CommandMessage { Action: "restart" }:
+                        {
+                            // Do NOT call m.Restart() here — that would race with
+                            // RunLoop's Step() call. Instead set a flag and unblock
+                            // the pending @read; RunLoop performs the restart safely
+                            // after Step() completes.
+                            _restartPending = true;
+                            io.FeedInput(string.Empty);
+                            break;
+                        }
+                        case CommandMessage { Action: "inject" } cmd when cmd.Argument is not null:
+                            // Inject a game command as if the user typed it
+                            io.FeedInput(cmd.Argument);
+                            break;
+
+                        case CommandMessage { Action: "quit" }:
+                            io.FeedInput("quit");
+                            break;
+
+                        case DialogResponseMessage dlg:
+                            io.CompleteDialog(dlg.Path);
+                            break;
+                    }
+                }
+                catch (JsonException) { }
+            }
+        }
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
+    }
+
+    private static readonly JsonSerializerOptions _jsonOpts = WsJsonContext.Default.Options;
+
+    private static async Task<CommandMessage?> ReceiveCommandAsync(WebSocket ws, CancellationToken ct)
+    {
+        var buf = new byte[1024];
+        var sb  = new StringBuilder();
+        try
+        {
+            while (ws.State == WebSocketState.Open)
+            {
+                var r = await ws.ReceiveAsync(new ArraySegment<byte>(buf), ct);
+                if (r.MessageType == WebSocketMessageType.Close) return null;
+                sb.Append(Encoding.UTF8.GetString(buf, 0, r.Count));
+                if (!r.EndOfMessage) continue;
+                try { return JsonSerializer.Deserialize<CommandMessage>(sb.ToString(), _jsonOpts); }
+                catch { return null; }
+            }
+        }
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
+        return null;
+    }
+}
+
+public sealed class WebSocketHandlerOptions
+{
+    public string    GameDirectory       { get; init; } = "GAME";
+    public string    SaveDirectory       { get; init; } = "SAVE";
+    public int       DefaultScreenWidth  { get; init; } = 80;
+    public int       DefaultScreenHeight { get; init; } = 25;
+    /// <summary>Mirrors InterpreterConfig.AllowGameColors (default: true).</summary>
+    public bool      AllowGameColors     { get; init; } = true;
+    /// <summary>Localizer for UI strings (error messages, dialog prompts).</summary>
+    public ILocalizer Localizer          { get; init; } = NullLocalizer.Instance;
+}

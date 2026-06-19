@@ -1,0 +1,1224 @@
+using Skald.IO;
+using Skald.Memory;
+using Skald.Objects;
+using Skald.Text;
+
+namespace Skald.CPU;
+
+/// <summary>
+/// Fetch–decode–execute loop for Z-Machine versions 3, 4, and 5.
+/// (Z-Machine Standard 1.1 §4, §6, §7, §8, §14, §15)
+///
+/// One call to Step() executes exactly one instruction.
+/// Returns false when @quit is executed (game over).
+/// </summary>
+public sealed class ExecutionLoop
+{
+    private readonly MemoryManager    _mem;
+    private readonly ZStack           _stack;
+    private readonly OpcodeDispatcher _decoder;
+    private readonly ObjectTree       _objects;
+    private readonly ZsciiEncoder     _text;
+    private readonly DictionaryParser _dict;
+    private readonly IZMachineIO      _io;
+    private readonly ISoundPlayer     _sound;
+
+    /// <summary>
+    /// Called by @save. Should capture a snapshot and persist it.
+    /// Returns true if save succeeded (branch target for v3).
+    /// </summary>
+    public Func<bool>? OnSave { get; set; }
+
+    /// <summary>
+    /// Called by @restore. Should load and restore a snapshot.
+    /// Returns true if restore succeeded.
+    /// </summary>
+    public Func<bool>? OnRestore { get; set; }
+
+    /// <summary>
+    /// Called by @save_undo. Should push an undo snapshot.
+    /// Returns true if undo slot was available.
+    /// </summary>
+    public Func<bool>? OnSaveUndo { get; set; }
+
+    /// <summary>
+    /// Called by @restore_undo. Should pop and restore the last undo snapshot.
+    /// Returns true if an undo snapshot was available.
+    /// </summary>
+    public Func<bool>? OnRestoreUndo { get; set; }
+
+    // ── v6 graphic hooks (set by GraphicMachine after Boot) ───────────────────
+    /// <summary>Returns raw PNG bytes for a Blorb picture, or null if unavailable.</summary>
+    public Func<int, byte[]?>?           GetPictureData    { get; set; }
+    /// <summary>Returns (width, height) in pixels for a picture, or null.</summary>
+    public Func<int, (int w, int h)?>?   GetPictureDims    { get; set; }
+    /// <summary>Returns total number of pictures in the Blorb file.</summary>
+    public Func<int>?                    GetPictureCount   { get; set; }
+    /// <summary>Returns the Blorb picture release number.</summary>
+    public Func<int>?                    GetPictureRelease { get; set; }
+    /// <summary>Z-Machine v6 window model. Null for v3/v4/v5/v8.</summary>
+    public Skald.Graphics.WindowManager? Windows           { get; set; }
+
+    /// <summary>
+    /// Called by the execution loop for non-fatal runtime errors.
+    /// Returns Fail only when ErrorLevel = Fatal.
+    /// </summary>
+    public Func<string, Result>? OnRuntimeError { get; set; }
+
+    /// <summary>
+    /// Called when @output_stream activates stream 2 (transcript on).
+    /// The host should open a transcript file and call SetTranscript().
+    /// </summary>
+    public Action<bool>? OnTranscriptToggle { get; set; }
+
+    // PC is a plain field so it can be passed by ref to Decode / ReadBranch
+    public int PC;
+
+    // Output stream 3 stack (memory output, max 16 — Spec §7.1.2.1)
+    private readonly record struct Stream3Slot(int BaseAddr, int WritePtr);
+    private readonly Stack<Stream3Slot> _stream3       = new();
+    private          int                _outputStreams  = 0x01;
+
+    private Random _rng = new();
+
+    public ExecutionLoop(
+        MemoryManager    mem,
+        ZStack           stack,
+        OpcodeDispatcher decoder,
+        ObjectTree       objects,
+        ZsciiEncoder     text,
+        DictionaryParser dict,
+        IZMachineIO      io,
+        ISoundPlayer     sound)
+    {
+        _mem     = mem;
+        _stack   = stack;
+        _decoder = decoder;
+        _objects = objects;
+        _text    = text;
+        _dict    = dict;
+        _io      = io;
+        _sound   = sound;
+    }
+
+    // ── Main step ─────────────────────────────────────────────────────────
+
+    public Result<bool> Step()
+    {
+        try
+        {
+            var instr = _decoder.Decode(ref PC);
+            return Execute(instr);
+        }
+        catch (ZMachineRestartException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Result<bool>.Fail($"Execution error at PC=0x{PC:X}: {ex.Message}");
+        }
+    }
+
+    // ── Dispatch ──────────────────────────────────────────────────────────
+
+    private Result<bool> Execute(Instruction instr)
+    {
+        var op  = instr.Opcode;
+        var ops = instr.Operands;
+
+        return (instr.Class, op) switch
+        {
+            (OpcodeClass.Op2, 0x01) => Op_Je(ops),
+            (OpcodeClass.Op2, 0x02) => Op_Jl(ops),
+            (OpcodeClass.Op2, 0x03) => Op_Jg(ops),
+            (OpcodeClass.Op2, 0x04) => Op_DecChk(ops),
+            (OpcodeClass.Op2, 0x05) => Op_IncChk(ops),
+            (OpcodeClass.Op2, 0x06) => Op_Jin(ops),
+            (OpcodeClass.Op2, 0x07) => Op_Test(ops),
+            (OpcodeClass.Op2, 0x08) => Op_Or(ops),
+            (OpcodeClass.Op2, 0x09) => Op_And(ops),
+            (OpcodeClass.Op2, 0x0A) => Op_TestAttr(ops),
+            (OpcodeClass.Op2, 0x0B) => Op_SetAttr(ops),
+            (OpcodeClass.Op2, 0x0C) => Op_ClearAttr(ops),
+            (OpcodeClass.Op2, 0x0D) => Op_Store(ops),
+            (OpcodeClass.Op2, 0x0E) => Op_InsertObj(ops),
+            (OpcodeClass.Op2, 0x0F) => Op_Loadw(ops),
+            (OpcodeClass.Op2, 0x10) => Op_Loadb(ops),
+            (OpcodeClass.Op2, 0x11) => Op_GetProp(ops),
+            (OpcodeClass.Op2, 0x12) => Op_GetPropAddr(ops),
+            (OpcodeClass.Op2, 0x13) => Op_GetNextProp(ops),
+            (OpcodeClass.Op2, 0x14) => Op_Add(ops),
+            (OpcodeClass.Op2, 0x15) => Op_Sub(ops),
+            (OpcodeClass.Op2, 0x16) => Op_Mul(ops),
+            (OpcodeClass.Op2, 0x17) => Op_Div(ops),
+            (OpcodeClass.Op2, 0x18) => Op_Mod(ops),
+            (OpcodeClass.Op2, 0x19) => Op_CallVs(ops),
+            (OpcodeClass.Op2, 0x1A) => Op_CallVn(ops),
+            (OpcodeClass.Op2, 0x1B) => Op_SetColour(ops),   // v5+
+
+            (OpcodeClass.Op1, 0x00) => Op_Jz(ops),
+            (OpcodeClass.Op1, 0x01) => Op_GetSibling(ops),
+            (OpcodeClass.Op1, 0x02) => Op_GetChild(ops),
+            (OpcodeClass.Op1, 0x03) => Op_GetParent(ops),
+            (OpcodeClass.Op1, 0x04) => Op_GetPropLen(ops),
+            (OpcodeClass.Op1, 0x05) => Op_Inc(ops),
+            (OpcodeClass.Op1, 0x06) => Op_Dec(ops),
+            (OpcodeClass.Op1, 0x07) => Op_PrintAddr(ops),
+            (OpcodeClass.Op1, 0x08) => Op_CallVs(ops),
+            (OpcodeClass.Op1, 0x09) => Op_RemoveObj(ops),
+            (OpcodeClass.Op1, 0x0A) => Op_PrintObj(ops),
+            (OpcodeClass.Op1, 0x0B) => Op_Ret(ops),
+            (OpcodeClass.Op1, 0x0C) => Op_Jump(ops),
+            (OpcodeClass.Op1, 0x0D) => Op_PrintPaddr(ops),
+            (OpcodeClass.Op1, 0x0E) => Op_Load(ops),
+            (OpcodeClass.Op1, 0x0F) => _mem.Header.Version <= 4 ? Op_Not(ops) : Op_CallVn(ops),
+
+            (OpcodeClass.Op0, 0x00) => Op_Rtrue(),
+            (OpcodeClass.Op0, 0x01) => Op_Rfalse(),
+            (OpcodeClass.Op0, 0x02) => Op_Print(),
+            (OpcodeClass.Op0, 0x03) => Op_PrintRet(),
+            (OpcodeClass.Op0, 0x04) => Continue(),
+            (OpcodeClass.Op0, 0x05) => Op_Save(),
+            (OpcodeClass.Op0, 0x06) => Op_Restore(),
+            (OpcodeClass.Op0, 0x07) => Op_Restart(),
+            (OpcodeClass.Op0, 0x08) => Op_RetPopped(),
+            (OpcodeClass.Op0, 0x09) => Op_Pop(),
+            (OpcodeClass.Op0, 0x0A) => Result<bool>.Ok(false),  // quit
+            (OpcodeClass.Op0, 0x0B) => Op_NewLine(),
+            (OpcodeClass.Op0, 0x0C) => Op_ShowStatus(),
+            (OpcodeClass.Op0, 0x0D) => Op_Verify(),
+            (OpcodeClass.Op0, 0x0F) => Continue(),              // piracy
+
+            (OpcodeClass.Var, 0x00) => Op_CallVs(ops),
+            (OpcodeClass.Var, 0x01) => Op_Storew(ops),
+            (OpcodeClass.Var, 0x02) => Op_Storeb(ops),
+            (OpcodeClass.Var, 0x03) => Op_PutProp(ops),
+            (OpcodeClass.Var, 0x04) => Op_Read(ops),
+            (OpcodeClass.Var, 0x05) => Op_PrintChar(ops),
+            (OpcodeClass.Var, 0x06) => Op_PrintNum(ops),
+            (OpcodeClass.Var, 0x07) => Op_Random(ops),
+            (OpcodeClass.Var, 0x08) => Op_Push(ops),
+            (OpcodeClass.Var, 0x09) => Op_Pull(ops),
+            (OpcodeClass.Var, 0x0A) => Op_SplitWindow(ops),
+            (OpcodeClass.Var, 0x0B) => Op_SetWindow(ops),
+            (OpcodeClass.Var, 0x0C) => Op_CallVs(ops),
+            (OpcodeClass.Var, 0x0D) => Op_EraseWindow(ops),
+            (OpcodeClass.Var, 0x0E) => Op_EraseLine(ops),
+            (OpcodeClass.Var, 0x0F) => Op_SetCursor(ops),
+            (OpcodeClass.Var, 0x10) => Op_GetCursor(ops),
+            (OpcodeClass.Var, 0x11) => Op_SetTextStyle(ops),
+            (OpcodeClass.Var, 0x12) => Op_BufferMode(ops),
+            (OpcodeClass.Var, 0x13) => Op_OutputStream(ops),
+            (OpcodeClass.Var, 0x14) => Op_InputStream(ops),
+            (OpcodeClass.Var, 0x15) => Op_SoundEffect(ops),
+            (OpcodeClass.Var, 0x16) => Op_ReadChar(ops),
+            (OpcodeClass.Var, 0x17) => Op_ScanTable(ops),
+            (OpcodeClass.Var, 0x18) => Op_Not(ops),
+            (OpcodeClass.Var, 0x19) => Op_CallVn(ops),
+            (OpcodeClass.Var, 0x1A) => Op_CallVn(ops),
+            (OpcodeClass.Var, 0x1B) => Op_Tokenise(ops),
+            (OpcodeClass.Var, 0x1C) => Op_EncodeText(ops),
+            (OpcodeClass.Var, 0x1D) => Op_CopyTable(ops),
+            (OpcodeClass.Var, 0x1E) => Op_PrintTable(ops),
+            (OpcodeClass.Var, 0x1F) => Op_CheckArgCount(ops),
+
+            // EXT opcodes (Z-Machine Standard 1.1 §15.2)
+            // NOTE: opcodes are ordered by their SPEC numbers, which differ
+            // from earlier incorrect assignments. draw_picture is 0x05 (not 0x0D).
+            (OpcodeClass.Ext, 0x00) => Op_Save(),               // save (v5 EXT form)
+            (OpcodeClass.Ext, 0x01) => Op_Restore(),            // restore (v5 EXT form)
+            (OpcodeClass.Ext, 0x02) => Op_LogShift(ops),        // log_shift
+            (OpcodeClass.Ext, 0x03) => Op_ArtShift(ops),        // art_shift
+            (OpcodeClass.Ext, 0x04) => Op_SetFont(ops),         // set_font
+            (OpcodeClass.Ext, 0x05) => Op_DrawPicture(ops),     // draw_picture (v6)
+            (OpcodeClass.Ext, 0x06) => Op_PictureData(ops),     // picture_data (v6)
+            (OpcodeClass.Ext, 0x07) => Op_ErasePicture(ops),    // erase_picture (v6)
+            (OpcodeClass.Ext, 0x08) => Op_SetMargins(ops),      // set_margins (v6)
+            (OpcodeClass.Ext, 0x09) => Op_SaveUndo(),           // save_undo
+            (OpcodeClass.Ext, 0x0A) => Op_RestoreUndo(),        // restore_undo
+            (OpcodeClass.Ext, 0x0B) => Op_PrintUnicode(ops),    // print_unicode
+            (OpcodeClass.Ext, 0x0C) => Op_CheckUnicode(ops),    // check_unicode
+            (OpcodeClass.Ext, 0x0D) => Continue(),              // set_true_colour (stub)
+            (OpcodeClass.Ext, 0x10) => Op_MoveWindow(ops),      // move_window (v6)
+            (OpcodeClass.Ext, 0x11) => Op_WindowSize(ops),      // window_size (v6)
+            (OpcodeClass.Ext, 0x12) => Op_WindowStyle(ops),     // window_style (v6)
+            (OpcodeClass.Ext, 0x13) => Op_GetWindProp(ops),     // get_wind_prop (v6)
+            (OpcodeClass.Ext, 0x14) => Op_ScrollWindow(ops),    // scroll_window (v6)
+            (OpcodeClass.Ext, 0x15) => Op_PopStack(ops),        // pop_stack (v6)
+            (OpcodeClass.Ext, 0x16) => Op_ReadMouse(ops),       // read_mouse (v6)
+            (OpcodeClass.Ext, 0x17) => Op_MouseWindow(ops),     // mouse_window (v6)
+            (OpcodeClass.Ext, 0x18) => Op_PushStack(ops),       // push_stack (v6)
+            (OpcodeClass.Ext, 0x19) => Op_PutWindProp(ops),     // put_wind_prop (v6)
+            (OpcodeClass.Ext, 0x1A) => Op_PrintForm(ops),       // print_form (v6)
+            (OpcodeClass.Ext, 0x1B) => Op_MakeMenu(ops),        // make_menu (v6)
+            (OpcodeClass.Ext, 0x1C) => Continue(),              // picture_table (preload hint)
+            (OpcodeClass.Ext, 0x1D) => Op_Gestalt(ops),         // gestalt / buffer_screen
+            (OpcodeClass.Ext, _)    => Continue(),
+
+            _ => HandleUnknownOpcode(instr),
+        };
+    }
+
+    // ── 2OP ───────────────────────────────────────────────────────────────
+
+    private Result<bool> Op_Je(ushort[] ops)
+    {
+        var match = (ops.Length > 1 && ops[0] == ops[1])
+                 || (ops.Length > 2 && ops[0] == ops[2])
+                 || (ops.Length > 3 && ops[0] == ops[3]);
+        return DoBranch(match);
+    }
+
+    private Result<bool> Op_Jl(ushort[] ops) => DoBranch((short)ops[0] < (short)ops[1]);
+    private Result<bool> Op_Jg(ushort[] ops) => DoBranch((short)ops[0] > (short)ops[1]);
+
+    private Result<bool> Op_DecChk(ushort[] ops)
+    {
+        var varNum = ops[0];
+        var val    = (short)(_decoder.ReadVariable(varNum) - 1);
+        _decoder.WriteVariable(varNum, (ushort)val);
+        return DoBranch(val < (short)ops[1]);
+    }
+
+    private Result<bool> Op_IncChk(ushort[] ops)
+    {
+        var varNum = ops[0];
+        var val    = (short)(_decoder.ReadVariable(varNum) + 1);
+        _decoder.WriteVariable(varNum, (ushort)val);
+        return DoBranch(val > (short)ops[1]);
+    }
+
+    private Result<bool> Op_Jin(ushort[] ops)   => DoBranch(_objects.GetParent(ops[0]) == ops[1]);
+    private Result<bool> Op_Test(ushort[] ops)  => DoBranch((ops[0] & ops[1]) == ops[1]);
+    private Result<bool> Op_Or(ushort[] ops)    { Store((ushort)(ops[0] | ops[1])); return Continue(); }
+    private Result<bool> Op_And(ushort[] ops)   { Store((ushort)(ops[0] & ops[1])); return Continue(); }
+
+    private Result<bool> Op_TestAttr(ushort[] ops) => DoBranch(_objects.TestAttribute(ops[0], ops[1]));
+    private Result<bool> Op_SetAttr(ushort[] ops)   { _objects.SetAttribute(ops[0], ops[1]);  return Continue(); }
+    private Result<bool> Op_ClearAttr(ushort[] ops) { _objects.ClearAttribute(ops[0], ops[1]); return Continue(); }
+
+    private Result<bool> Op_Store(ushort[] ops)
+    {
+        _decoder.WriteVariable(ops[0], ops[1]);
+        return Continue();
+    }
+
+    private Result<bool> Op_InsertObj(ushort[] ops) { _objects.InsertObject(ops[0], ops[1]); return Continue(); }
+    private Result<bool> Op_Loadw(ushort[] ops)     { Store(_mem.ReadWord(ops[0] + ops[1] * 2).OrDefault(0)); return Continue(); }
+    private Result<bool> Op_Loadb(ushort[] ops)     { Store(_mem.ReadByte(ops[0] + ops[1]).OrDefault(0)); return Continue(); }
+    private Result<bool> Op_GetProp(ushort[] ops)     { Store(_objects.GetProperty(ops[0], ops[1])); return Continue(); }
+    private Result<bool> Op_GetPropAddr(ushort[] ops) { Store((ushort)_objects.GetPropertyAddr(ops[0], ops[1])); return Continue(); }
+    private Result<bool> Op_GetNextProp(ushort[] ops) { Store((ushort)_objects.GetNextProperty(ops[0], ops[1])); return Continue(); }
+
+    private Result<bool> Op_Add(ushort[] ops) { Store((ushort)((short)ops[0] + (short)ops[1])); return Continue(); }
+    private Result<bool> Op_Sub(ushort[] ops) { Store((ushort)((short)ops[0] - (short)ops[1])); return Continue(); }
+    private Result<bool> Op_Mul(ushort[] ops) { Store((ushort)((short)ops[0] * (short)ops[1])); return Continue(); }
+
+    private Result<bool> Op_Div(ushort[] ops)
+    {
+        if (ops[1] == 0) return Result<bool>.Fail("Division by zero (@div).");
+        Store((ushort)((short)ops[0] / (short)ops[1]));
+        return Continue();
+    }
+
+    private Result<bool> Op_Mod(ushort[] ops)
+    {
+        if (ops[1] == 0) return Result<bool>.Fail("Division by zero (@mod).");
+        Store((ushort)((short)ops[0] % (short)ops[1]));
+        return Continue();
+    }
+
+    // ── 1OP ───────────────────────────────────────────────────────────────
+
+    private Result<bool> Op_Jz(ushort[] ops) => DoBranch(ops[0] == 0);
+
+    private Result<bool> Op_GetSibling(ushort[] ops)
+    {
+        var sib = (ushort)_objects.GetSibling(ops[0]);
+        Store(sib);
+        return DoBranch(sib != 0);
+    }
+
+    private Result<bool> Op_GetChild(ushort[] ops)
+    {
+        var child = (ushort)_objects.GetChild(ops[0]);
+        Store(child);
+        return DoBranch(child != 0);
+    }
+
+    private Result<bool> Op_GetParent(ushort[] ops)  { Store((ushort)_objects.GetParent(ops[0])); return Continue(); }
+    private Result<bool> Op_GetPropLen(ushort[] ops) { Store((ushort)_objects.GetPropertyLen(ops[0])); return Continue(); }
+
+    private Result<bool> Op_Inc(ushort[] ops) { _decoder.WriteVariable(ops[0], (ushort)(_decoder.ReadVariable(ops[0]) + 1)); return Continue(); }
+    private Result<bool> Op_Dec(ushort[] ops) { _decoder.WriteVariable(ops[0], (ushort)(_decoder.ReadVariable(ops[0]) - 1)); return Continue(); }
+
+    private Result<bool> Op_PrintAddr(ushort[] ops)  { Output(_text.Decode(ops[0])); return Continue(); }
+    private Result<bool> Op_RemoveObj(ushort[] ops)  { _objects.RemoveObject(ops[0]); return Continue(); }
+
+    private Result<bool> Op_PrintObj(ushort[] ops)
+    {
+        var propAddr = _objects.GetPropTableAddr(ops[0]);
+        if (propAddr != 0) Output(_text.Decode(propAddr + 1));
+        return Continue();
+    }
+
+    private Result<bool> Op_Ret(ushort[] ops) => DoReturn(ops[0]);
+    private Result<bool> Op_RetPopped()       => DoReturn(_stack.Pop());
+
+    private Result<bool> Op_Jump(ushort[] ops)
+    {
+        PC += (short)ops[0] - 2;
+        return Continue();
+    }
+
+    private Result<bool> Op_PrintPaddr(ushort[] ops) { Output(_text.Decode(_mem.ResolveStringAddress(ops[0]))); return Continue(); }
+    private Result<bool> Op_Load(ushort[] ops) { Store(_decoder.ReadVariable(ops[0])); return Continue(); }
+    private Result<bool> Op_Not(ushort[] ops)  { Store((ushort)~ops[0]); return Continue(); }
+
+    // ── 0OP ───────────────────────────────────────────────────────────────
+
+    private Result<bool> Op_Rtrue()  => DoReturn(1);
+    private Result<bool> Op_Rfalse() => DoReturn(0);
+
+    private Result<bool> Op_Print()
+    {
+        Output(_text.Decode(PC, out var end));
+        PC = end;
+        return Continue();
+    }
+
+    private Result<bool> Op_PrintRet()
+    {
+        Output(_text.Decode(PC, out var end));
+        PC = end;
+        _io.PrintLine();
+        return DoReturn(1);
+    }
+
+    private Result<bool> Op_Save()
+    {
+        if (_mem.Header.Version <= 4)
+        {
+            // @save is a branch instruction in v3/v4.
+            // Quetzal §IFhd: saved PC = address of instruction executed AFTER save completes.
+            // For a successful save (branch taken) that is the BRANCH TARGET — NOT the
+            // branch-byte address that PC currently points to.
+            // Pre-read branch bytes so CaptureSnapshot() sees the correct PC.
+            var (branchIfTrue, offset) = _decoder.ReadBranch(ref PC);
+            var pcFallThrough = PC;                              // PC after branch bytes
+            int pcTaken = offset < 2 ? pcFallThrough : PC + offset - 2;
+
+            // Point PC at the “save succeeded” path before invoking OnSave
+            PC = branchIfTrue ? pcTaken : pcFallThrough;
+
+            var ok   = OnSave?.Invoke() ?? false;
+            bool taken = (ok == branchIfTrue);
+            if (taken)
+            {
+                if (offset == 0) return DoReturn(0);
+                if (offset == 1) return DoReturn(1);
+                PC = pcTaken;
+            }
+            else
+            {
+                PC = pcFallThrough;
+            }
+            return Continue();
+        }
+
+        // v5+: pre-read store variable byte BEFORE calling OnSave
+        // so the snapshot captures the instruction AFTER the complete @save encoding.
+        {
+            var storeVar = _mem.ReadByte(PC++).OrDefault(0);
+            var ok       = OnSave?.Invoke() ?? false;
+            _decoder.WriteVariable(storeVar, ok ? (ushort)1 : (ushort)0);
+            return Continue();
+        }
+    }
+
+    private Result<bool> Op_Restore()
+    {
+        if (_mem.Header.Version <= 4)
+        {
+            // On failure  : DoBranch reads @restore's branch bytes (PC unchanged).
+            // On success  : RestoreSnapshot already replaced PC with the snapshot PC
+            //               (= @save’s branch target after our Op_Save fix).
+            //               Do NOT read @restore’s branch bytes — we’re no longer there.
+            var ok = OnRestore?.Invoke() ?? false;
+            if (!ok) return DoBranch(false);
+            return Continue();   // PC already replaced by snapshot
+        }
+
+        // v5+: pre-read store variable BEFORE restoring so we don’t accidentally
+        // read from the (post-restore) wrong PC location.
+        {
+            var storeVar = _mem.ReadByte(PC++).OrDefault(0);
+            var ok       = OnRestore?.Invoke() ?? false;
+            // 2 = restored ok, 0 = failed; if ok, PC was already replaced by snapshot
+            _decoder.WriteVariable(storeVar, ok ? (ushort)2 : (ushort)0);
+            return Continue();
+        }
+    }
+
+    private Result<bool> Op_Restart()
+    {
+        throw new ZMachineRestartException();
+    }
+
+    private Result<bool> Op_Pop()
+    {
+        if (_stack.EvalDepth > 0) _stack.Pop();
+        return Continue();
+    }
+
+    private Result<bool> Op_NewLine()    { _io.PrintLine(); return Continue(); }
+    private Result<bool> Op_ShowStatus() { UpdateStatusLine(); return Continue(); }
+
+    private Result<bool> Op_Verify()
+    {
+        ushort sum = 0;
+        for (var i = 64; i < _mem.Size; i++)
+            sum += _mem.ReadByte(i).OrDefault(0);
+        return DoBranch(sum == _mem.Header.Checksum);
+    }
+
+    // ── VAR ───────────────────────────────────────────────────────────────
+
+    private Result<bool> Op_CallVs(ushort[] ops)
+    {
+        if (ops.Length == 0 || ops[0] == 0) { Store(0); return Continue(); }
+        var storeVar = _mem.ReadByte(PC++).OrDefault(0);
+        return EnterRoutine(_mem.ResolveRoutineAddress(ops[0]), ops[1..], storeVar);
+    }
+
+    private Result<bool> Op_CallVn(ushort[] ops)
+    {
+        if (ops.Length == 0 || ops[0] == 0) return Continue();
+        return EnterRoutine(_mem.ResolveRoutineAddress(ops[0]), ops[1..], 0xFF);
+    }
+
+    private Result<bool> Op_Storew(ushort[] ops) { _mem.WriteWord(ops[0] + ops[1] * 2, ops[2]); return Continue(); }
+    private Result<bool> Op_Storeb(ushort[] ops) { _mem.WriteByte(ops[0] + ops[1], (byte)ops[2]); return Continue(); }
+
+    private Result<bool> Op_PutProp(ushort[] ops)
+    {
+        var r = _objects.SetProperty(ops[0], ops[1], ops[2]);
+        return r.IsOk ? Continue() : Result<bool>.Fail(r.Error);
+    }
+
+    private Result<bool> Op_Read(ushort[] ops)
+    {
+        UpdateStatusLine();
+        var textBuf  = ops[0];
+        var parseBuf = ops.Length > 1 ? (int)ops[1] : 0;
+        // v5+: ops[2]=timeout (tenths of second), ops[3]=routine addr (callback)
+        var timeoutTenths = (_mem.Header.Version >= 5 && ops.Length > 2) ? ops[2] : 0;
+        var timeoutMs     = timeoutTenths > 0 ? timeoutTenths * 100 : 0;
+        var maxChars      = _mem.ReadByte(textBuf).OrDefault(80);
+
+        var inputResult = _io.ReadLineAsync(maxChars, timeoutMs).GetAwaiter().GetResult();
+        var input       = (inputResult.IsOk ? inputResult.Value! : string.Empty).ToLowerInvariant();
+
+        // Echo input to screen (TerminalIO already echoes via Console.ReadLine,
+        // but WebSocketIO needs explicit echo for the game output stream)
+        // The IO layer handles echoing internally — no extra Print() call needed here.
+
+        if (_mem.Header.Version <= 4)
+        {
+            // v1–v4: characters start at buf[1], null-terminated, no separate count byte.
+            // (Z-Machine Standard 1.1 §7.1.1: only v5+ has a pre-fill count at buf[1].)
+            for (var i = 0; i < input.Length; i++)
+                _mem.WriteByte(textBuf + 1 + i, (byte)ZsciiEncoder.CharToZscii(input[i]));
+            _mem.WriteByte(textBuf + 1 + input.Length, 0);
+        }
+        else
+        {
+            // v5: buf[1] = pre-filled count; existing chars start at buf[2]
+            var preFilled = _mem.ReadByte(textBuf + 1).OrDefault(0);
+
+            // Display pre-filled text so the player sees it
+            if (preFilled > 0)
+            {
+                var preText = new System.Text.StringBuilder();
+                for (var i = 0; i < preFilled; i++)
+                {
+                    var b = _mem.ReadByte(textBuf + 2 + i).OrDefault(0);
+                    preText.Append(ZsciiEncoder.ZsciiToChar(b));
+                }
+                _io.Print(preText.ToString());
+            }
+
+            for (var i = 0; i < input.Length; i++)
+                _mem.WriteByte(textBuf + 2 + preFilled + i,
+                    (byte)ZsciiEncoder.CharToZscii(input[i]));
+            _mem.WriteByte(textBuf + 2 + preFilled + input.Length, 0);
+            // Spec §7.1.1: after successful read, buf[1] must hold the total
+            // number of characters now in the buffer (pre-filled + newly typed).
+            _mem.WriteByte(textBuf + 1, (byte)(preFilled + input.Length));
+        }
+
+        if (parseBuf != 0)
+            _dict.Tokenise(input, parseBuf, _mem.Header.DictionaryAddr);
+
+        // v5+: store terminating character (13=Enter, 0=timeout)
+        if (_mem.Header.Version >= 5)
+            Store(input.Length == 0 && timeoutMs > 0 ? (ushort)0 : (ushort)13);
+
+        return Continue();
+    }
+
+    private Result<bool> Op_PrintChar(ushort[] ops)
+    {
+        var ch = ZsciiEncoder.ZsciiToChar(ops[0]);
+        if (ch != '\0') Output(ch.ToString());
+        return Continue();
+    }
+    private Result<bool> Op_PrintNum(ushort[] ops)  { Output(((short)ops[0]).ToString()); return Continue(); }
+
+    private Result<bool> Op_Random(ushort[] ops)
+    {
+        var range = (short)ops[0];
+        if (range <= 0)
+        {
+            // range == 0: re-seed from system time ("truly random" mode)
+            // range  < 0: predictable seed equal to |range| (for testing)
+            _rng = range == 0 ? new Random() : new Random(-range);
+            Store(0);
+            return Continue();
+        }
+        Store((ushort)_rng.Next(1, range + 1));
+        return Continue();
+    }
+
+    private Result<bool> Op_Push(ushort[] ops) { _stack.Push(ops[0]); return Continue(); }
+
+    private Result<bool> Op_Pull(ushort[] ops)
+    {
+        _decoder.WriteVariable(ops[0], _stack.Pop());
+        return Continue();
+    }
+
+    private Result<bool> Op_SplitWindow(ushort[] ops)  { _io.SplitWindow(ops[0]); return Continue(); }
+    private Result<bool> Op_SetWindow(ushort[] ops)
+    {
+        _io.SetWindow(ops[0]);
+        Windows?.SetActive(ops[0]);
+        return Continue();
+    }
+    private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); return Continue(); }
+    private Result<bool> Op_SetCursor(ushort[] ops)
+    {
+        _io.SetCursor(ops[0], ops[1]);
+        Windows?.SetCursor(ops[0], ops[1]);
+        return Continue();
+    }
+    private Result<bool> Op_SetTextStyle(ushort[] ops) { _io.SetTextStyle((TextStyle)ops[0]); return Continue(); }
+    private Result<bool> Op_InputStream(ushort[] ops)
+    {
+        // input_stream number (§10.3)
+        // 0 = keyboard, 1 = command playback file
+        var stream = ops[0];
+        if (stream == 0)
+            _io.SetCommandPlayback(null);   // stop playback, back to keyboard
+        // stream 1: caller must open the file; we signal via SetCommandPlayback
+        // For now: no-op for stream 1 (playback not yet wired to a file)
+        return Continue();
+    }
+
+    private Result<bool> Op_BufferMode(ushort[] ops)   { _io.SetBuffering(ops[0] != 0); return Continue(); }
+
+    private Result<bool> Op_OutputStream(ushort[] ops)
+    {
+        var stream = (short)ops[0];
+        switch (stream)
+        {
+            case  1: _outputStreams |=  0x01; break;
+            case -1: _outputStreams &= ~0x01; break;
+            case  2:
+                _outputStreams |=  0x02;
+                // Flags2 bit 0: transcript active (survives @restore)
+                _mem.WriteWordUnchecked(0x10,
+                    (ushort)(_mem.ReadWord(0x10).OrDefault(0) | 0x0001));
+                OnTranscriptToggle?.Invoke(true);
+                break;
+            case -2:
+                _outputStreams &= ~0x02;
+                _mem.WriteWordUnchecked(0x10,
+                    (ushort)(_mem.ReadWord(0x10).OrDefault(0) & ~0x0001));
+                OnTranscriptToggle?.Invoke(false);
+                break;
+            case  3:
+                if (ops.Length > 1 && _stream3.Count < 16)
+                {
+                    var addr = ops[1];
+                    _mem.WriteWord(addr, 0);
+                    _stream3.Push(new Stream3Slot(addr, addr + 2));
+                    _outputStreams |= 0x04;
+                }
+                break;
+            case -3:
+                if (_stream3.Count > 0) _stream3.Pop();
+                if (_stream3.Count == 0) _outputStreams &= ~0x04;
+                break;
+        }
+        return Continue();
+    }
+
+    private Result<bool> Op_SoundEffect(ushort[] ops)
+    {
+        if (ops.Length == 0) { _sound.Play(1, 255, 1); return Continue(); }
+        var num    = ops[0];
+        var effect = ops.Length > 1 ? ops[1] : 2;
+        var vol    = ops.Length > 2 ? (ops[2] & 0xFF) : 255;
+        var rep    = ops.Length > 2 ? ((ops[2] >> 8) & 0xFF) : 0;
+        switch (effect)
+        {
+            case 1: _sound.Prepare(num); break;
+            case 2: _sound.Play(num, vol, rep); break;
+            case 3: _sound.Stop(num); break;
+        }
+        return Continue();
+    }
+
+    private Result<bool> Op_ReadChar(ushort[] ops)
+    {
+        // read_char 1 [timeout routine]  (Z-Machine Standard 1.1 §10.4)
+        // ops[0] = input device (always 1 = keyboard)
+        // ops[1] = timeout in tenths of a second (optional, 0 = no timeout)
+        // ops[2] = routine address called on timeout (optional, not yet executed)
+        var timeoutTenths = ops.Length > 1 ? ops[1] : (ushort)0;
+        var timeoutMs     = timeoutTenths > 0 ? timeoutTenths * 100 : 0;
+        var r     = _io.ReadCharAsync(timeoutMs).GetAwaiter().GetResult();
+        // On timeout ReadCharAsync returns '\0'; CharToZscii('\0') = -1 → store 0
+        var zscii = r.IsOk ? ZsciiEncoder.CharToZscii(r.Value) : 13;
+        Store((ushort)(zscii < 0 ? 0 : zscii));
+        return Continue();
+    }
+
+    private Result<bool> Op_ScanTable(ushort[] ops)
+    {
+        var x      = ops[0];
+        var table  = ops[1];
+        var len    = ops[2];
+        var form   = ops.Length > 3 ? ops[3] : 0x82;  // default: 2-byte entries, word compare
+        var step   = form & 0x7F;                        // bits 0-6: entry size in bytes
+        var isWord = (form & 0x80) != 0;                 // bit 7: compare word (1) or byte (0)
+        if (step == 0) step = isWord ? 2 : 1;            // guard against zero step
+        for (var i = 0; i < len; i++)
+        {
+            var addr = table + i * step;
+            var val  = isWord ? (ushort)_mem.ReadWord(addr).OrDefault(0)
+                               : (ushort)_mem.ReadByte(addr).OrDefault(0);
+            if (val == x) { Store((ushort)addr); return DoBranch(true); }
+        }
+        Store(0);
+        return DoBranch(false);
+    }
+
+    private Result<bool> Op_Tokenise(ushort[] ops)
+    {
+        var textBuf  = ops[0];
+        var parseBuf = ops[1];
+        var dictAddr = ops.Length > 2 && ops[2] != 0 ? (int)ops[2] : _mem.Header.DictionaryAddr;
+        var flag     = ops.Length > 3 && ops[3] != 0;
+        var textStart = _mem.Header.Version <= 4 ? 1 : 2;   // v1-v4: chars at buf[1]; v5+: buf[2]
+        var sb = new System.Text.StringBuilder();
+        for (var i = textStart; ; i++)
+        {
+            var b = _mem.ReadByte(textBuf + i).OrDefault(0);
+            if (b == 0) break;
+            sb.Append(ZsciiEncoder.ZsciiToChar(b));
+        }
+        _dict.Tokenise(sb.ToString(), parseBuf, dictAddr, flag);
+        return Continue();
+    }
+
+    private Result<bool> Op_CopyTable(ushort[] ops)
+    {
+        var src  = ops[0];
+        var dest = ops[1];
+        var size = (short)ops[2];
+        if (dest == 0)
+            // dest=0: zero out the SOURCE table (Spec §2.1)
+            for (var i = 0; i < size; i++) _mem.WriteByte(src + i, 0);
+        else if (size < 0)
+            for (var i = 0; i < -size; i++) _mem.WriteByte(dest + i, _mem.ReadByte(src + i).OrDefault(0));
+        else if (dest > src)
+            for (var i = size - 1; i >= 0; i--) _mem.WriteByte(dest + i, _mem.ReadByte(src + i).OrDefault(0));
+        else
+            for (var i = 0; i < size; i++) _mem.WriteByte(dest + i, _mem.ReadByte(src + i).OrDefault(0));
+        return Continue();
+    }
+
+    private Result<bool> Op_CheckArgCount(ushort[] ops) =>
+        DoBranch(_stack.HasFrames && _stack.CurrentFrame.ArgumentCount >= ops[0]);
+
+    // ── EXT ───────────────────────────────────────────────────────────────
+
+    private Result<bool> Op_SetColour(ushort[] ops)
+    {
+        // set_colour fg bg (2OP 0x1B, v5+)
+        // Colour values 1=default, 2=black ... 9=white
+        var fg = new ZColor((byte)ops[0]);
+        var bg = ops.Length > 1 ? new ZColor((byte)ops[1]) : ZColor.Default;
+        _io.SetColor(fg, bg);
+        return Continue();
+    }
+
+    private Result<bool> Op_EraseLine(ushort[] ops)
+    {
+        // erase_line value: 1=erase from cursor to end of line (§8.7.2)
+        _io.EraseLine();
+        return Continue();
+    }
+
+    private Result<bool> Op_GetCursor(ushort[] ops)
+    {
+        // get_cursor array: writes row(2B) + col(2B) to array
+        // We don't track cursor position yet — write (1,1) as safe default
+        var arr = ops[0];
+        _mem.WriteWord(arr,     1);
+        _mem.WriteWord(arr + 2, 1);
+        return Continue();
+    }
+
+    private Result<bool> Op_EncodeText(ushort[] ops)
+    {
+        // encode_text zscii-text length from coded-text
+        // Encodes a ZSCII string at ops[0]+ops[2] of length ops[1]
+        // into dictionary-encoded format at ops[3]
+        // Used by some v5 games for custom tokenisation
+        if (ops.Length < 4) return Continue();
+        var zsciiTable = ops[0];
+        var length     = ops[1];
+        var from       = ops[2];
+        var dest       = ops[3];
+
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < length; i++)
+        {
+            var b = _mem.ReadByte(zsciiTable + from + i).OrDefault(0);
+            sb.Append(ZsciiEncoder.ZsciiToChar(b));
+        }
+
+        // Encode to 6 z-chars (v3 dict width) packed into 2 words
+        var encoded = _text.EncodeForDictionary(sb.ToString(), 6);
+        for (var i = 0; i < encoded.Length; i++)
+            _mem.WriteWord(dest + i * 2, encoded[i]);
+
+        return Continue();
+    }
+
+    private Result<bool> Op_PrintTable(ushort[] ops)
+    {
+        // print_table zscii-text width [height] [skip]
+        // Prints a ZSCII table in a rectangular block
+        if (ops.Length < 2) return Continue();
+        var table  = ops[0];
+        var width  = ops[1];
+        var height = ops.Length > 2 ? ops[2] : (ushort)1;
+        var skip   = ops.Length > 3 ? ops[3] : (ushort)0;
+        var ptr    = table;
+
+        for (var row = 0; row < height; row++)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (var col = 0; col < width; col++)
+            {
+                var b = _mem.ReadByte(ptr++).OrDefault(0);
+                sb.Append(ZsciiEncoder.ZsciiToChar(b));
+            }
+            Output(sb.ToString());
+            if (row < height - 1)
+            {
+                _io.PrintLine();
+                ptr += skip;
+            }
+        }
+        return Continue();
+    }
+
+    private Result<bool> Op_LogShift(ushort[] ops)
+    {
+        // log_shift number places -> result
+        // Logical shift: positive=left, negative=right (unsigned)
+        var number = ops[0];
+        var places = (short)ops[1];
+        var result = places >= 0
+            ? (ushort)(number << places)
+            : (ushort)(number >> -places);
+        Store(result);
+        return Continue();
+    }
+
+    private Result<bool> Op_ArtShift(ushort[] ops)
+    {
+        // art_shift number places -> result
+        // Arithmetic shift: preserves sign on right shift
+        var number = (short)ops[0];
+        var places = (short)ops[1];
+        var result = places >= 0
+            ? (short)(number << places)
+            : (short)(number >> -places);
+        Store((ushort)result);
+        return Continue();
+    }
+
+    private Result<bool> Op_SetFont(ushort[] ops)
+    {
+        // set_font font -> previous font
+        // Fonts: 1=normal, 2=picture, 3=character-graphics, 4=fixed
+        // We only support 1 (normal) and 4 (fixed) via TextStyle
+        var font = ops[0];
+        var prev = 1;  // always report "normal" as previous
+        if (font == 4)
+            _io.SetTextStyle(TextStyle.Fixed);
+        else if (font == 1)
+            _io.SetTextStyle(TextStyle.Roman);
+        // font 0 = query (just return current, don't change)
+        Store((ushort)prev);
+        return Continue();
+    }
+
+    private Result<bool> Op_PrintUnicode(ushort[] ops)
+    {
+        // print_unicode char-number
+        // Outputs a single Unicode code point
+        var codePoint = ops[0];
+        try
+        {
+            Output(char.ConvertFromUtf32(codePoint));
+        }
+        catch
+        {
+            Output("?");
+        }
+        return Continue();
+    }
+
+    private Result<bool> Op_CheckUnicode(ushort[] ops)
+    {
+        var codePoint = ops[0];
+        ushort flags  = 0;
+        if (codePoint < 0xD800 || (codePoint >= 0xE000 && codePoint <= 0xFFFF))
+            flags |= 0x01;
+        if (codePoint >= 32 && codePoint <= 126)
+            flags |= 0x02;
+        Store(flags);
+        return Continue();
+    }
+
+    private Result<bool> Op_Gestalt(ushort[] ops)
+    {
+        // gestalt selector value -> result  (Standard 1.2 §8)
+        // Returns interpreter capabilities so games can probe features.
+        var sel = ops[0];
+        ushort result = sel switch
+        {
+            0x0001 => 0x0102,  // ZMachineVersion:  1.2 (reported as 0x0102)
+            0x0002 => 0x0001,  // UndoAvailable: 1 (yes)
+            0x0003 => 0x0001,  // ScoreAvailable: 1
+            0x0004 => 0x0001,  // VersionAvailable: 1
+            0x0005 => 0x0001,  // GlulxVersion: not applicable (return 1 = supported)
+            0x0006 => 0x0000,  // ResizeAvailable: 0
+            0x0007 => 0x0001,  // GraphicsAvailable: 1 (basic)
+            0x0008 => 0x0001,  // SoundAvailable: 1 (basic)
+            0x0009 => 0x0001,  // TranscriptAvailable: 1
+            0x000A => 0x0001,  // FixedWidthFont: 1
+            0x000B => 0x0001,  // TimedInputAvailable: 1 (yes — ReadCharAsync supports timeoutMs)
+            0x000C => 0x0000,  // DrawPictureNum: not supported
+            0x000D => 0x0000,  // PictureFileId: not supported
+            _ => 0x0000,
+        };
+        Store(result);
+        return Continue();
+    }
+
+    private Result<bool> Op_SaveUndo()
+    {
+        var ok = OnSaveUndo?.Invoke() ?? false;
+        Store(ok ? (ushort)1 : (ushort)0);
+        return Continue();
+    }
+
+    private Result<bool> Op_RestoreUndo()
+    {
+        // Pre-read the store-variable byte BEFORE calling OnRestoreUndo.
+        // OnRestoreUndo invokes RestoreSnapshot which resets PC to the snapshot's PC
+        // (= the instruction after @save_undo). If we called Store() after the restore
+        // we would read the store byte from the wrong address. Same pattern as Op_Restore v5.
+        var storeVar = _mem.ReadByte(PC++).OrDefault(0);
+        var ok = OnRestoreUndo?.Invoke() ?? false;
+        if (!ok) { _decoder.WriteVariable(storeVar, 0); return Continue(); }
+        _decoder.WriteVariable(storeVar, 2);
+        return Continue();
+    }
+
+    // ── v6 graphic & window opcodes ───────────────────────────────────────
+
+    private void NotifyLayout()
+    {
+        if (Windows is not null && _io is Skald.IO.IGraphicIO g)
+            g.ApplyWindowLayout(Windows.Snapshot());
+    }
+
+    // EXT 0x05 — draw_picture picture y x
+    private Result<bool> Op_DrawPicture(ushort[] ops)
+    {
+        var picNum = (int)ops[0];
+        var y = ops.Length > 1 ? (int)ops[1] : 1;
+        var x = ops.Length > 2 ? (int)ops[2] : 1;
+        if (_io is Skald.IO.IGraphicIO g)
+            g.DrawPicture(picNum, GetPictureData?.Invoke(picNum), x, y);
+        return Continue();
+    }
+
+    // EXT 0x06 — picture_data picture array -> (branch)
+    private Result<bool> Op_PictureData(ushort[] ops)
+    {
+        var picNum = (int)(short)ops[0];
+        var array  = (int)ops[1];
+        if (picNum == 0)
+        {
+            // picNum == 0: query total count + release number.
+            // Cache the count so GetPictureCount is only invoked once.
+            var count = GetPictureCount?.Invoke() ?? 0;
+            _mem.WriteWord(array,     (ushort)count);
+            _mem.WriteWord(array + 2, (ushort)(GetPictureRelease?.Invoke() ?? 0));
+            return DoBranch(count > 0);
+        }
+        var dims = GetPictureDims?.Invoke(picNum);
+        if (dims is null) return DoBranch(false);
+        _mem.WriteWord(array,     (ushort)dims.Value.h);
+        _mem.WriteWord(array + 2, (ushort)dims.Value.w);
+        return DoBranch(true);
+    }
+
+    // EXT 0x07 — erase_picture picture y x
+    private Result<bool> Op_ErasePicture(ushort[] ops)
+    {
+        var picNum = (int)ops[0];
+        var y = ops.Length > 1 ? (int)ops[1] : 1;
+        var x = ops.Length > 2 ? (int)ops[2] : 1;
+        var dims = GetPictureDims?.Invoke(picNum) ?? (0, 0);
+        if (_io is Skald.IO.IGraphicIO g)
+            g.ErasePictureArea(x, y, dims.h, dims.w);
+        return Continue();
+    }
+
+    // EXT 0x08 — set_margins left right window
+    private Result<bool> Op_SetMargins(ushort[] ops)
+    {
+        var left = (int)ops[0];
+        var right = (int)ops[1];
+        var win  = ops.Length > 2 ? (int)ops[2] : (Windows?.ActiveWindow ?? 0);
+        Windows?.SetMargins(win, left, right);
+        NotifyLayout();
+        return Continue();
+    }
+
+    // EXT 0x10 — move_window window y x
+    private Result<bool> Op_MoveWindow(ushort[] ops)
+    {
+        Windows?.SetPosition((int)ops[0], (int)ops[1], (int)ops[2]);
+        NotifyLayout();
+        return Continue();
+    }
+
+    // EXT 0x11 — window_size window y x
+    private Result<bool> Op_WindowSize(ushort[] ops)
+    {
+        Windows?.SetSize((int)ops[0], (int)ops[1], (int)ops[2]);
+        NotifyLayout();
+        return Continue();
+    }
+
+    // EXT 0x12 — window_style window flags operation
+    private Result<bool> Op_WindowStyle(ushort[] ops)
+    {
+        var op = ops.Length > 2 ? (int)ops[2] : 0;
+        Windows?.ApplyStyle((int)ops[0], (int)ops[1], op);
+        return Continue();
+    }
+
+    // EXT 0x13 — get_wind_prop window property -> result
+    private Result<bool> Op_GetWindProp(ushort[] ops)
+    {
+        Store((ushort)(Windows?.Get((int)ops[0], (int)ops[1]) ?? 0));
+        return Continue();
+    }
+
+    // EXT 0x14 — scroll_window window pixels
+    private Result<bool> Op_ScrollWindow(ushort[] ops)
+    {
+        if (_io is Skald.IO.IGraphicIO g)
+            g.ScrollWindowPixels((int)ops[0], (short)ops[1]);
+        return Continue();
+    }
+
+    // EXT 0x15 — pop_stack items stack
+    private Result<bool> Op_PopStack(ushort[] ops)
+    {
+        var count = (int)ops[0];
+        var stackAddr = ops.Length > 1 ? (int)ops[1] : 0;
+        if (stackAddr == 0)
+            for (var i = 0; i < count; i++) _stack.Pop();
+        else
+        {
+            var cur = (int)_mem.ReadWord(stackAddr).OrDefault(0);
+            _mem.WriteWord(stackAddr, (ushort)Math.Max(0, cur - count));
+        }
+        return Continue();
+    }
+
+    // EXT 0x16 — read_mouse array (no mouse: write zeros)
+    private Result<bool> Op_ReadMouse(ushort[] ops)
+    {
+        var a = (int)ops[0];
+        _mem.WriteWord(a,     0);
+        _mem.WriteWord(a + 2, 0);
+        _mem.WriteWord(a + 4, 0);
+        _mem.WriteWord(a + 6, 0);
+        return Continue();
+    }
+
+    // EXT 0x17 — mouse_window window (no mouse: ignore)
+    private Result<bool> Op_MouseWindow(ushort[] ops) => Continue();
+
+    // EXT 0x18 — push_stack value stack -> (branch on success)
+    private Result<bool> Op_PushStack(ushort[] ops)
+    {
+        var value = ops[0];
+        var stackAddr = ops.Length > 1 ? (int)ops[1] : 0;
+        if (stackAddr == 0) { _stack.Push(value); return DoBranch(true); }
+        var count = (int)_mem.ReadWord(stackAddr).OrDefault(0);
+        var cap   = (int)_mem.ReadWord(stackAddr + 2).OrDefault(0);
+        if (count >= cap) return DoBranch(false);
+        _mem.WriteWord(stackAddr + 4 + count * 2, value);
+        _mem.WriteWord(stackAddr, (ushort)(count + 1));
+        return DoBranch(true);
+    }
+
+    // EXT 0x19 — put_wind_prop window property value
+    private Result<bool> Op_PutWindProp(ushort[] ops)
+    {
+        Windows?.Set((int)ops[0], (int)ops[1], (int)(short)ops[2]);
+        NotifyLayout();
+        return Continue();
+    }
+
+    // EXT 0x1A — print_form table (formatted table; simplified: print as Z-string)
+    private Result<bool> Op_PrintForm(ushort[] ops)
+    {
+        Output(_text.Decode(ops[0]));
+        return Continue();
+    }
+
+    // EXT 0x1B — make_menu number table -> (branch)  (menus: not supported)
+    private Result<bool> Op_MakeMenu(ushort[] ops) => DoBranch(false);
+
+    private Result<bool> HandleUnknownOpcode(Instruction instr)
+    {
+        var msg = $"Unknown opcode: class={instr.Class} op=0x{instr.Opcode:X2} at PC=0x{PC:X}";
+        if (OnRuntimeError is not null)
+        {
+            var r = OnRuntimeError(msg);
+            if (!r.IsOk) return Result<bool>.Fail(r.Error);
+            return Continue();  // non-fatal: skip and continue
+        }
+        return Result<bool>.Fail(msg);
+    }
+
+    // ── Core helpers ──────────────────────────────────────────────────────
+
+    private void Store(ushort value) =>
+        _decoder.WriteVariable(_mem.ReadByte(PC++).OrDefault(0), value);
+
+    private Result<bool> DoBranch(bool condition)
+    {
+        var (branchIfTrue, offset) = _decoder.ReadBranch(ref PC);
+        if (condition != branchIfTrue) return Continue();
+        if (offset == 0) return DoReturn(0);
+        if (offset == 1) return DoReturn(1);
+        PC += offset - 2;
+        return Continue();
+    }
+
+    private Result<bool> DoReturn(ushort value)
+    {
+        // Returning from the top-level frame = game over (Z-Machine Spec §6.4).
+        // Do NOT return Fail here — ClassicMachine.Step() would swallow the error
+        // via RuntimeErrorPolicy and let execution continue, which is wrong.
+        if (!_stack.HasFrames)
+            return Result<bool>.Ok(false);
+        var frame = _stack.PopFrame();
+        PC = frame.ReturnPC;
+        if (frame.StoreVariable != 0xFF)
+            _decoder.WriteVariable(frame.StoreVariable, value);
+        return Continue();
+    }
+
+    private static Result<bool> Continue() => Result<bool>.Ok(true);
+
+    private Result<bool> EnterRoutine(int addr, ushort[] args, byte storeVar)
+    {
+        // Save return PC BEFORE we advance addr past the routine header
+        var returnPC   = PC;
+        var localCount = _mem.ReadByte(addr++).OrDefault(0);
+        var locals     = new ushort[localCount];
+        // v3/v4: routine header contains default local values (2 bytes each)
+        // v5+:   locals are zero-initialised; no default values in header
+        if (_mem.Header.Version <= 4)
+            for (var i = 0; i < localCount; i++) { locals[i] = _mem.ReadWord(addr).OrDefault(0); addr += 2; }
+        // Arguments supplied by caller overwrite the defaults
+        for (var i = 0; i < Math.Min(args.Length, localCount); i++)
+            locals[i] = args[i];
+        // addr now points at the first instruction of the routine body
+        _stack.PushFrame(returnPC, storeVar, (byte)args.Length, localCount);
+        for (var i = 0; i < localCount; i++) _stack.SetLocal(i + 1, locals[i]);
+        PC = addr;
+        return Continue();
+    }
+
+    private void Output(string text)
+    {
+        // Stream 3 (memory): suppresses all other streams while active
+        if ((_outputStreams & 0x04) != 0 && _stream3.Count > 0)
+        {
+            var slot = _stream3.Pop();
+            var ptr  = slot.WritePtr;
+            foreach (var c in text)
+            {
+                var zscii = ZsciiEncoder.CharToZscii(c);
+                if (zscii >= 0) _mem.WriteByte(ptr++, (byte)zscii);
+            }
+            _mem.WriteWord(slot.BaseAddr, (ushort)(ptr - slot.BaseAddr - 2));
+            _stream3.Push(slot with { WritePtr = ptr });
+            return;
+        }
+        // Stream 1 (screen)
+        if ((_outputStreams & 0x01) != 0) _io.Print(text);
+        // Stream 2 handled by TerminalIO/WebSocketIO internally via their transcript writer.
+    }
+
+    private void UpdateStatusLine()
+    {
+        if (_mem.Header.Version > 3) return;
+        var g0      = _mem.Header.GlobalsAddr;
+        var roomObj = _mem.ReadWord(g0).OrDefault(0);
+        var score   = (short)_mem.ReadWord(g0 + 2).OrDefault(0);
+        var turns   = _mem.ReadWord(g0 + 4).OrDefault(0);
+        var prop    = _objects.GetPropTableAddr(roomObj);
+        var room    = prop != 0 ? _text.Decode(prop + 1) : string.Empty;
+        var right   = _mem.Header.IsTimeGame
+            ? $"{score}:{turns:D2}"
+            : $"Score: {score}  Moves: {turns}";
+        _io.ShowStatusLine(room, right);
+    }
+}
+
+public sealed class ZMachineRestartException : Exception
+{
+    public ZMachineRestartException() : base("@restart") { }
+}

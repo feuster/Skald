@@ -1,0 +1,240 @@
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Skald.Config;
+using Skald.Localization;
+using Skald.Terminal;
+using Skald.Web;
+using Spectre.Console;
+
+// ── Parse arguments ───────────────────────────────────────────────────────────
+bool   webMode = args.Contains("--web");
+int    port    = 5000;
+string? lang   = null;
+string? theme  = null;
+
+for (var i = 0; i < args.Length; i++)
+{
+    if (args[i] == "--port"  && i + 1 < args.Length && int.TryParse(args[i + 1], out var p)) { port = p; i++; }
+    if (args[i] == "--lang"  && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
+    if (args[i] == "--theme" && i + 1 < args.Length) { theme = args[i + 1]; i++; }
+}
+
+// ── Bootstrap services ────────────────────────────────────────────────────────
+var dirs      = new AppDirectoryService();
+var config    = ConfigLoader.Load(dirs.DataPath);
+// Use LocaleDetector so "system default" actually resolves the OS language
+// rather than falling back to "en" unconditionally.
+var locale    = new LocaleDetector().Detect(lang ?? config.Language);
+var localizer = ResxLocalizer.Create(locale);
+
+// Apply CLI overrides (--lang and --theme take precedence over config.json)
+if (lang  is not null) config.Language = lang;
+if (theme is not null) config.Theme    = theme;
+
+// ── Banner ────────────────────────────────────────────────────────────────────
+// Apply theme before any output so the banner already uses the right colours.
+if (!Console.IsOutputRedirected)
+{
+    var (themeFg, themeBg) = TerminalApp.GetThemeColors(config.Theme);
+    TerminalApp.ApplyThemeAnsi(themeFg, themeBg);
+}
+AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+
+// ── Web mode ──────────────────────────────────────────────────────────────────
+if (webMode)
+{
+    port = FindFreePort(port);
+
+    var builder = WebApplication.CreateBuilder(
+        new WebApplicationOptions { Args = args });
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+    // Ctrl+C should stop quickly even with open WebSocket game sessions.
+    // Kestrel's default ShutdownTimeout (30s) otherwise waits for graceful
+    // close before forcing the abort.
+    // NOTE: ConfigureHostOptions takes Action<HostBuilderContext, HostOptions> --
+    // a single-parameter lambda does not match and fails to compile.
+    builder.Host.ConfigureHostOptions((_, o) => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
+
+    var opts = new WebSocketHandlerOptions
+    {
+        GameDirectory   = dirs.GamePath,
+        SaveDirectory   = dirs.SavePath,
+        AllowGameColors = config.AllowGameColors,
+        Localizer       = localizer,
+    };
+
+    builder.Services.AddSingleton(opts);
+    builder.Services.AddSingleton<WebSocketHandler>();
+    builder.Services.ConfigureHttpJsonOptions(o =>
+        o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+
+    var webApp = builder.Build();
+    webApp.UseWebSockets();
+
+    // Every dynamic response (HTML client, JSON endpoints) must never be cached
+    // by the browser — otherwise a server update (new translations, new client
+    // features, bugfixes) silently keeps showing the OLD cached page/script
+    // with no visible error, which looks exactly like a regression.
+    webApp.Use(async (context, next) =>
+    {
+        // String indexer is always available on IHeaderDictionary and avoids
+        // any doubt about typed-property overloads across ASP.NET Core versions.
+        context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
+        context.Response.Headers["Pragma"]        = "no-cache";
+        context.Response.Headers["Expires"]       = "0";
+        await next();
+    });
+
+    // Print banner only after successful bind
+    webApp.Lifetime.ApplicationStarted.Register(() =>
+    {
+        AnsiConsole.MarkupLine($"[grey]Web mode \u2014 http://localhost:{port}/play[/]");
+        foreach (var ip in Dns.GetHostAddresses(Dns.GetHostName())
+            .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)))
+            AnsiConsole.MarkupLine($"[grey]             http://{ip}:{port}/play  (LAN)[/]");
+        AnsiConsole.MarkupLine($"[grey]Games:   {dirs.GamePath}[/]");
+        AnsiConsole.MarkupLine($"[grey]Press Ctrl+C to stop.[/]");
+        AnsiConsole.WriteLine();
+    });
+
+    // ── Endpoints ─────────────────────────────────────────────────────────
+    webApp.MapGet("/", () => Results.Redirect("/play"));
+
+    webApp.MapGet("/strings", (string? lang) =>
+    {
+        // Allow the web client to request a specific language via ?lang=de.
+        // Falls back to the server's configured language.
+        var loc = lang is not null
+            ? ResxLocalizer.Create(new LocaleDetector().Detect(lang))
+            : localizer;
+        var s = new StringsResponse(
+            Play:          loc.T("Menu.LoadGame"),
+            Save:          loc.T("Menu.SaveGame"),
+            Load:          loc.T("Dialog.SelectSaveFile"),
+            Restart:       loc.T("Menu.Restart"),
+            Settings:      loc.T("Menu.Settings"),
+            About:         loc.T("Menu.About"),
+            SelectGame:    loc.T("Dialog.SelectStoryFile"),
+            StartGame:     loc.T("Menu.LoadGame"),
+            NoGamesFound:  loc.T("Game.NoStoriesFound", "GAME"),
+            Ready:         loc.T("App.Standard"),
+            SaveTitle:     loc.T("Menu.SaveGame"),
+            LoadTitle:     loc.T("Dialog.SelectSaveFile"),
+            SettingsTitle: loc.T("Settings.Header"),
+            AboutTitle:    loc.T("Menu.About"),
+            CloseBtn:      loc.T("Dialog.Close"),
+            CancelBtn:     loc.T("Dialog.Cancel"),
+            SaveBtn:       loc.T("Menu.SaveGame"),
+            LoadBtn:       loc.T("Menu.LoadGame"),
+            FontSize:      loc.T("Settings.FontSize"),
+            Font:          loc.T("Settings.Font"),
+            LineHeight:    loc.T("Settings.LineHeight"),
+            Theme:         loc.T("Settings.ColTheme"),
+            Language:      loc.T("Settings.ColLanguage"),
+            LangSystem:    loc.T("Settings.LangSystem"),
+            SlotName:      loc.T("Dialog.SlotName"),
+            ExistingSlots: loc.T("Dialog.SaveChooseSlot"),
+            NoSavesFound:  loc.T("Dialog.NoSaveFiles"));
+        return Results.Json(s, AppJsonContext.Default.StringsResponse);
+    });
+
+    webApp.MapGet("/about", () =>
+    {
+        var asm = typeof(Skald.Web.WebSocketHandler).Assembly;
+        var ver = asm.GetCustomAttributes(
+                      typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                  is System.Reflection.AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs
+                      ? attrs[0].InformationalVersion.Split('+')[0]
+                      : "1.0.0";
+        // Use the same localizer as the terminal UI so all About texts are
+        // identical and maintained in a single place (Strings.resx / Strings.de.resx).
+        var about = new AboutResponse(
+            Name:        "Skald",
+            Version:     localizer.T("App.Version", ver),
+            Standard:    localizer.T("App.Standard"),
+            Description: localizer.T("About.NameExplain"));
+        return Results.Json(about, AppJsonContext.Default.AboutResponse);
+    });
+
+    webApp.MapGet("/play", () => Results.Content(ClientHtml.Page, "text/html; charset=utf-8"));
+
+    webApp.MapGet("/games", () =>
+    {
+        if (!Directory.Exists(dirs.GamePath))
+            return Results.Ok(Array.Empty<string>());
+
+        var supported = new HashSet<string>{ ".z3",".z4",".z5",".z6",".z8" };
+        var games = Directory
+            .GetFiles(dirs.GamePath, "*.z?")
+            .Where(f => supported.Contains(
+                Path.GetExtension(f).ToLowerInvariant()))
+            .Select(f => Path.GetFileNameWithoutExtension(f)!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return Results.Ok(games);
+    });
+
+    webApp.MapGet("/saves/{gameId}", (string gameId) =>
+    {
+        if (!Directory.Exists(dirs.SavePath))
+            return Results.Ok(Array.Empty<string>());
+
+        var prefix = $"{gameId}_";
+        var slots  = Directory
+            .GetFiles(dirs.SavePath, $"{gameId}_*.qzl")
+            .Select(f =>
+            {
+                var stem = Path.GetFileNameWithoutExtension(f);
+                return stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    ? stem[prefix.Length..] : stem;
+            })
+            .OrderByDescending(n => n)
+            .ToArray();
+        return Results.Ok(slots);
+    });
+
+    webApp.MapGet("/ws", async context =>
+    {
+        if (!context.WebSockets.IsWebSocketRequest) { context.Response.StatusCode = 400; return; }
+        var ws      = await context.WebSockets.AcceptWebSocketAsync();
+        var handler = context.RequestServices.GetRequiredService<WebSocketHandler>();
+        await handler.HandleAsync(ws, context.RequestAborted);
+    });
+
+    try
+    {
+        await webApp.RunAsync();
+    }
+    catch (IOException ex) when (ex.Message.Contains("address already in use") ||
+                                  ex.Message.Contains("already in use"))
+    {
+        AnsiConsole.MarkupLine($"[red]Port {port} is already in use. Try --port <number>.[/]");
+    }
+    return;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+static int FindFreePort(int preferred)
+{
+    try
+    {
+        using var probe = new TcpListener(IPAddress.Any, preferred);
+        probe.Start(); probe.Stop();
+        return preferred;
+    }
+    catch
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var free = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        return free;
+    }
+}
+
+// ── Terminal mode (default) ───────────────────────────────────────────────────
+var termApp = new TerminalApp(dirs, config, localizer);
+await termApp.RunAsync();

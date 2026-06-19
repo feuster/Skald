@@ -1,0 +1,73 @@
+namespace Skald.IO;
+
+/// <summary>
+/// Abstraction over all I/O that the Z-Machine requires from the host environment.
+/// Phase 1: Print, ReadLine, StatusLine, SetStyle, SetColor.
+/// Phase 2: SplitWindow, SetWindow, EraseWindow, Transcript, Recording.
+/// </summary>
+public interface IZMachineIO
+{
+    void Print(string text);
+    void PrintLine();
+    void SetTextStyle(TextStyle style);
+    void SetColor(ZColor foreground, ZColor background);
+
+    void ShowStatusLine(string left, string right);
+
+    void SplitWindow(int lines);
+    void SetWindow(int window);
+    void EraseWindow(int window);
+    void SetCursor(int row, int column);
+
+    /// <summary>Erases from the current cursor position to the end of the current line.</summary>
+    void EraseLine() { }   // default no-op — override in IO implementations
+
+    Task<Result<string>> ReadLineAsync(int maxChars, int timeoutMs = 0, CancellationToken ct = default);
+    Task<Result<char>>   ReadCharAsync(int timeoutMs = 0, CancellationToken ct = default);
+
+    void SetTranscript(TextWriter? writer);
+    void SetCommandRecording(TextWriter? writer);
+    void SetCommandPlayback(TextReader? reader);
+
+    void SetBuffering(bool buffered);
+
+    int  ScreenWidth   { get; }
+    int  ScreenHeight  { get; }
+    bool SupportsColor { get; }
+    bool GameOwnsColors { get; set; }
+}
+
+/// <summary>Z-Machine text style flags (§15, combinable).</summary>
+[Flags]
+public enum TextStyle
+{
+    Roman   = 0,
+    Reverse = 1,
+    Bold    = 2,
+    Italic  = 4,
+    Fixed   = 8,
+}
+
+/// <summary>Z-Machine colour values (§8.3).</summary>
+public readonly record struct ZColor(byte Index, string? Hex = null)
+{
+    public static ZColor Default  => new(1);
+    public static ZColor Black    => new(2);
+    public static ZColor Red      => new(3);
+    public static ZColor Green    => new(4);
+    public static ZColor Yellow   => new(5);
+    public static ZColor Blue     => new(6);
+    public static ZColor Magenta  => new(7);
+    public static ZColor Cyan     => new(8);
+    public static ZColor White    => new(9);
+
+    public static ZColor FromHex(string hex) => new(0, hex);
+
+    public string ToCss() =>
+        Hex is not null ? Hex : Index switch
+        {
+            2 => "#000000", 3 => "#ff0000", 4 => "#00aa00",
+            5 => "#ffff00", 6 => "#0000ff", 7 => "#ff00ff",
+            8 => "#00aaaa", 9 => "#ffffff", _ => "inherit",
+        };
+}

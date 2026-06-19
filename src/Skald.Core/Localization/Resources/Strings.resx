@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter</value></resheader>
+
+  <data name="App.Title"    xml:space="preserve"><value>Skald - Z-Machine Interpreter</value></data>
+  <data name="App.Version"  xml:space="preserve"><value>Version {0}</value></data>
+  <data name="App.Standard" xml:space="preserve"><value>Z-Machine Standard 1.1 - .NET 10</value></data>
+
+  <data name="About.NameExplain" xml:space="preserve">
+    <value>In the Viking Age, a skald was a court poet and storyteller who kept sagas, heroic deeds, and history alive through oral tradition - long before any of it was written down. Like its namesake, Skald reads stories crafted by others and brings them to life on screen. The name also pays quiet tribute to Infocom's interactive text adventures, works of craft that deserve to be heard again.</value>
+  </data>
+
+  <data name="Menu.LoadGame"  xml:space="preserve"><value>Load game</value></data>
+  <data name="Menu.SaveGame"  xml:space="preserve"><value>Save game</value></data>
+  <data name="Menu.Settings"  xml:space="preserve"><value>Settings</value></data>
+  <data name="Menu.About"     xml:space="preserve"><value>About</value></data>
+  <data name="Menu.Quit"      xml:space="preserve"><value>Quit</value></data>
+  <data name="Menu.Restart"   xml:space="preserve"><value>Restart</value></data>
+
+  <data name="Dialog.SelectStoryFile"  xml:space="preserve"><value>Select a story file</value></data>
+  <data name="Dialog.SelectSaveFile"   xml:space="preserve"><value>Select a save file</value></data>
+  <data name="Dialog.SaveFileName"     xml:space="preserve"><value>Save file name</value></data>
+  <data name="Dialog.Confirm.Quit"     xml:space="preserve"><value>Quit Skald? Unsaved progress will be lost.</value></data>
+  <data name="Dialog.Confirm.Restart"  xml:space="preserve"><value>Restart the game? Unsaved progress will be lost.</value></data>
+  <data name="Dialog.Yes"              xml:space="preserve"><value>Yes</value></data>
+  <data name="Dialog.No"               xml:space="preserve"><value>No</value></data>
+  <data name="Dialog.Cancel"           xml:space="preserve"><value>Cancel</value></data>
+  <data name="Dialog.Close"            xml:space="preserve"><value>Close</value></data>
+  <data name="Dialog.NewSlot"          xml:space="preserve"><value>New save slot...</value></data>
+  <data name="Dialog.SlotName"         xml:space="preserve"><value>Slot name:</value></data>
+  <data name="Dialog.Overwrite"        xml:space="preserve"><value>Overwrite "{0}"?</value></data>
+  <data name="Dialog.SaveChooseSlot"   xml:space="preserve"><value>Save game - choose slot:</value></data>
+  <data name="Dialog.RestoreChooseSlot" xml:space="preserve"><value>Restore game - choose save:</value></data>
+  <data name="Dialog.NoSaveFiles"      xml:space="preserve"><value>No save files found.</value></data>
+
+  <data name="Error.FileNotFound"     xml:space="preserve"><value>File not found: {0}</value></data>
+  <data name="Error.InvalidVersion"   xml:space="preserve"><value>Unsupported Z-Machine version: {0}</value></data>
+  <data name="Error.SaveFailed"       xml:space="preserve"><value>Could not save game: {0}</value></data>
+  <data name="Error.LoadFailed"       xml:space="preserve"><value>Could not load save file: {0}</value></data>
+  <data name="Error.CorruptStoryFile" xml:space="preserve"><value>Story file appears to be corrupt.</value></data>
+  <data name="Error.DirectoryCreate"  xml:space="preserve"><value>Could not create directory {0}: {1}</value></data>
+  <data name="Error.ConfigParse"      xml:space="preserve"><value>Config error (using defaults): {0}</value></data>
+
+  <data name="Status.Score" xml:space="preserve"><value>Score: {0}</value></data>
+  <data name="Status.Moves" xml:space="preserve"><value>Moves: {0}</value></data>
+  <data name="Status.Time"  xml:space="preserve"><value>{0}:{1}</value></data>
+
+  <data name="Game.Loading"          xml:space="preserve"><value>Loading {0}...</value></data>
+  <data name="Game.GraphicsNotFound" xml:space="preserve"><value>No graphics file found for {0}. Playing in text-only mode.</value></data>
+  <data name="Game.SoundNotFound"    xml:space="preserve"><value>No sound file found for {0}. Playing without sound.</value></data>
+  <data name="Game.SoundDisabled"    xml:space="preserve"><value>Sound disabled in settings.</value></data>
+  <data name="Game.Ended"            xml:space="preserve"><value>--- Game ended. Press any key to return to menu. ---</value></data>
+  <data name="Game.PressAnyKey"      xml:space="preserve"><value>Press any key to continue...</value></data>
+  <data name="Game.NoStoriesFound"   xml:space="preserve"><value>No story files found in {0}</value></data>
+  <data name="Game.V1V2Unsupported"  xml:space="preserve"><value>(Z-Machine v1/v2 not supported - use a v3 or later story file)</value></data>
+
+  <data name="Settings.Language"       xml:space="preserve"><value>Language</value></data>
+  <data name="Settings.Theme"          xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings.Font"           xml:space="preserve"><value>Font</value></data>
+  <data name="Settings.FontSize"       xml:space="preserve"><value>Font size</value></data>
+  <data name="Settings.Sound"          xml:space="preserve"><value>Sound</value></data>
+  <data name="Settings.Volume"         xml:space="preserve"><value>Volume</value></data>
+  <data name="Settings.ToggleSound"    xml:space="preserve"><value>Toggle sound</value></data>
+  <data name="Settings.SetVolume"      xml:space="preserve"><value>Sound volume</value></data>
+  <data name="Settings.SetUndoSlots"   xml:space="preserve"><value>Undo slots</value></data>
+  <data name="Settings.ToggleColors"   xml:space="preserve"><value>Toggle game colors</value></data>
+  <data name="Settings.SetTheme"       xml:space="preserve"><value>Change theme</value></data>
+  <data name="Settings.SetErrorLevel"  xml:space="preserve"><value>Error level</value></data>
+  <data name="Settings.SetLanguage"    xml:space="preserve"><value>Language</value></data>
+  <data name="Settings.LineHeight"     xml:space="preserve"><value>Line height</value></data>
+  <data name="Settings.Back"           xml:space="preserve"><value>&lt;- Back</value></data>
+  <data name="Settings.ChangeTheme"    xml:space="preserve"><value>Theme:</value></data>
+  <data name="Settings.ChangeSetting"  xml:space="preserve"><value>Change setting:</value></data>
+  <data name="Settings.Header"         xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings.ColSound"       xml:space="preserve"><value>Sound</value></data>
+  <data name="Settings.ColVolume"      xml:space="preserve"><value>Volume</value></data>
+  <data name="Settings.ColUndoSlots"   xml:space="preserve"><value>Undo slots</value></data>
+  <data name="Settings.ColGameColors"  xml:space="preserve"><value>Game colors</value></data>
+  <data name="Settings.ColErrorLevel"  xml:space="preserve"><value>Error level</value></data>
+  <data name="Settings.ColLanguage"    xml:space="preserve"><value>Language</value></data>
+  <data name="Settings.ColTheme"       xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings.ColSetting"     xml:space="preserve"><value>Setting</value></data>
+  <data name="Settings.ColValue"       xml:space="preserve"><value>Value</value></data>
+  <data name="Settings.On"             xml:space="preserve"><value>on</value></data>
+  <data name="Settings.Off"            xml:space="preserve"><value>off</value></data>
+  <data name="Settings.System"         xml:space="preserve"><value>(system)</value></data>
+  <data name="Settings.VolumePrompt"   xml:space="preserve"><value>Volume [0-255]:</value></data>
+  <data name="Settings.UndoPrompt"     xml:space="preserve"><value>Undo slots [0-200]:</value></data>
+  <data name="Settings.LangSystem"     xml:space="preserve"><value>(system default)</value></data>
+  <data name="Settings.ErrorPrompt"    xml:space="preserve"><value>Error level:</value></data>
+  <data name="Settings.LangPrompt"     xml:space="preserve"><value>Language:</value></data>
+  <data name="Settings.Saved"          xml:space="preserve"><value>Settings saved.</value></data>
+</root>

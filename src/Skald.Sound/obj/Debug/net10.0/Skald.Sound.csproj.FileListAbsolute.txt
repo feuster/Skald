@@ -1,0 +1,17 @@
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Sound.deps.json
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Sound.dll
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Sound.pdb
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Core.dll
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Core.pdb
+C:\ai\Skald\src\Skald.Sound\bin\Debug\net10.0\de\Skald.Core.resources.dll
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.csproj.AssemblyReference.cache
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.GeneratedMSBuildEditorConfig.editorconfig
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.AssemblyInfoInputs.cache
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.AssemblyInfo.cs
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.csproj.CoreCompileInputs.cache
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.sourcelink.json
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.So.3E45C282.Up2Date
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.dll
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\refint\Skald.Sound.dll
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\Skald.Sound.pdb
+C:\ai\Skald\src\Skald.Sound\obj\Debug\net10.0\ref\Skald.Sound.dll

@@ -1,0 +1,188 @@
+using Skald.IO;
+
+namespace Skald.Graphics;
+
+/// <summary>
+/// Manages the state of all 8 Z-Machine v6 windows.
+/// Tracks pixel positions, sizes, cursor positions and the 18 window properties
+/// defined in Z-Machine Standard 1.1 section 8.3.
+/// </summary>
+public sealed class WindowManager
+{
+    public const int WindowCount   = 8;
+    public const int PropertyCount = 18;
+
+    // Property indices (Z-Machine spec §8.3.1)
+    public const int P_Y            = 0;   // y coordinate (top-left pixel)
+    public const int P_X            = 1;   // x coordinate
+    public const int P_HEIGHT       = 2;   // height in pixels
+    public const int P_WIDTH        = 3;   // width in pixels
+    public const int P_CURSOR_Y     = 4;   // cursor y (relative to window top)
+    public const int P_CURSOR_X     = 5;   // cursor x (relative to window left)
+    public const int P_LEFT_MARGIN  = 6;   // left margin in pixels
+    public const int P_RIGHT_MARGIN = 7;   // right margin in pixels
+    public const int P_NL_ROUTINE   = 8;   // newline interrupt routine (packed addr)
+    public const int P_INTERRUPT    = 9;   // interrupt countdown
+    public const int P_TEXT_STYLE   = 10;  // current text style flags
+    public const int P_COLOUR       = 11;  // low=fg ZColor index, high=bg ZColor index
+    public const int P_FONT_NUM     = 12;  // font number
+    public const int P_FONT_SIZE    = 13;  // high=y-pixels, low=x-pixels per cell
+    public const int P_ATTRIBUTES   = 14;  // attribute flags (see ATTR_* below)
+    public const int P_LINE_COUNT   = 15;  // lines since last reset
+    public const int P_TRUE_FG      = 16;  // true foreground colour (15-bit)
+    public const int P_TRUE_BG      = 17;  // true background colour (15-bit)
+
+    // Attribute flag bits (Property 14)
+    public const int ATTR_SCROLLING = 0x01;  // text scrolling enabled
+    public const int ATTR_FORCED_NL = 0x02;  // forced newline at end of each line
+    public const int ATTR_TRANSCRIPT= 0x08;  // transcript enabled for this window
+    public const int ATTR_BUFFERING = 0x10;  // output buffering enabled
+    public const int ATTR_LINE_CNT  = 0x20;  // line count enabled
+
+    private readonly int[][] _props;
+    private int _active = 0;
+
+    public int ActiveWindow => _active;
+
+    public WindowManager()
+    {
+        _props = new int[WindowCount][];
+        for (var i = 0; i < WindowCount; i++)
+            _props[i] = new int[PropertyCount];
+    }
+
+    // ── Initialisation ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Resets all windows to their boot defaults.
+    /// Pass fontPxW=1, fontPxH=1 for character-cell (terminal) hosts.
+    /// </summary>
+    public void Initialise(int screenPxW, int screenPxH,
+                           int fontPxW = 1, int fontPxH = 1)
+    {
+        for (var i = 0; i < WindowCount; i++)
+            _props[i] = new int[PropertyCount];
+
+        // Window 0: lower text window — fills entire screen
+        _props[0][P_Y]          = 1;
+        _props[0][P_X]          = 1;
+        _props[0][P_HEIGHT]     = screenPxH;
+        _props[0][P_WIDTH]      = screenPxW;
+        _props[0][P_CURSOR_Y]   = 1;
+        _props[0][P_CURSOR_X]   = 1;
+        _props[0][P_COLOUR]     = (1 << 8) | 1;   // default/default
+        _props[0][P_FONT_SIZE]  = (fontPxH << 8) | fontPxW;
+        _props[0][P_ATTRIBUTES] = ATTR_SCROLLING | ATTR_BUFFERING;
+
+        // Window 1: upper graphics/status window — initially zero height
+        _props[1][P_Y]         = 1;
+        _props[1][P_X]         = 1;
+        _props[1][P_WIDTH]     = screenPxW;
+        _props[1][P_FONT_SIZE] = (fontPxH << 8) | fontPxW;
+
+        // Windows 2-7: inactive
+        for (var i = 2; i < WindowCount; i++)
+            _props[i][P_FONT_SIZE] = (fontPxH << 8) | fontPxW;
+
+        _active = 0;
+    }
+
+    // ── Property access ───────────────────────────────────────────────────
+
+    public int Get(int window, int prop)
+    {
+        if ((uint)window >= WindowCount || (uint)prop >= PropertyCount) return 0;
+        return _props[window][prop];
+    }
+
+    public void Set(int window, int prop, int value)
+    {
+        if ((uint)window >= WindowCount || (uint)prop >= PropertyCount) return;
+        _props[window][prop] = value;
+    }
+
+    // ── Active window ─────────────────────────────────────────────────────
+
+    public void SetActive(int window)
+    {
+        if ((uint)window < WindowCount) _active = window;
+    }
+
+    // ── Cursor ────────────────────────────────────────────────────────────
+
+    public (int y, int x) GetCursor() =>
+        (_props[_active][P_CURSOR_Y], _props[_active][P_CURSOR_X]);
+
+    public void SetCursor(int y, int x)
+    {
+        _props[_active][P_CURSOR_Y] = y;
+        _props[_active][P_CURSOR_X] = x;
+    }
+
+    // ── Geometry ──────────────────────────────────────────────────────────
+
+    public void SetPosition(int window, int y, int x)
+    {
+        if ((uint)window >= WindowCount) return;
+        _props[window][P_Y] = y;
+        _props[window][P_X] = x;
+    }
+
+    public void SetSize(int window, int height, int width)
+    {
+        if ((uint)window >= WindowCount) return;
+        _props[window][P_HEIGHT] = height;
+        _props[window][P_WIDTH]  = width;
+    }
+
+    public void SetMargins(int window, int left, int right)
+    {
+        if ((uint)window >= WindowCount) return;
+        _props[window][P_LEFT_MARGIN]  = left;
+        _props[window][P_RIGHT_MARGIN] = right;
+    }
+
+    // ── Style ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Applies a style operation to window attribute flags.
+    /// operation: 0=set, 1=OR, 2=AND, 3=XOR.
+    /// </summary>
+    public void ApplyStyle(int window, int flagBits, int operation)
+    {
+        if ((uint)window >= WindowCount) return;
+        ref var attr = ref _props[window][P_ATTRIBUTES];
+        attr = operation switch
+        {
+            0 => flagBits,
+            1 => attr | flagBits,
+            2 => attr & flagBits,
+            3 => attr ^ flagBits,
+            _ => attr,
+        };
+    }
+
+    // ── Snapshot for host rendering ───────────────────────────────────────
+
+    public WindowLayout[] Snapshot()
+    {
+        var result = new WindowLayout[WindowCount];
+        for (var i = 0; i < WindowCount; i++)
+        {
+            var p   = _props[i];
+            var col = p[P_COLOUR];
+            result[i] = new WindowLayout(
+                Window:      i,
+                Y:           p[P_Y],           X:           p[P_X],
+                Height:      p[P_HEIGHT],       Width:       p[P_WIDTH],
+                CursorY:     p[P_CURSOR_Y],     CursorX:     p[P_CURSOR_X],
+                LeftMargin:  p[P_LEFT_MARGIN],  RightMargin: p[P_RIGHT_MARGIN],
+                TextStyle:   p[P_TEXT_STYLE],
+                Foreground:  new ZColor((byte)(col & 0xFF)),
+                Background:  new ZColor((byte)((col >> 8) & 0xFF)),
+                Wrapping:    (p[P_ATTRIBUTES] & ATTR_FORCED_NL) == 0,
+                Active:      i == _active);
+        }
+        return result;
+    }
+}

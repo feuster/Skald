@@ -1,0 +1,95 @@
+# Changelog
+
+All notable changes to Skald are documented here.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+
+---
+
+## [1.0.0] — Unreleased
+
+### Added
+
+**Core Engine**
+- Z-Machine versions 3, 4, 5 fully implemented (`ClassicMachine`)
+- Z-Machine version 8 support (`LargeMachine`, max 512 KB story files)
+- Z-Machine version 6 boot and execution (`GraphicMachine`, text-only, Phase 4)
+- Complete opcode set: all 2OP, 1OP, 0OP, VAR and common EXT opcodes
+- Correct `EnterRoutine` return address (critical bugfix)
+
+**Memory & Addressing**
+- Dynamic/Static/High memory regions with write protection
+- Packed address resolution for all versions (v3×2, v4/v5×4, v6/v7×4+offset, v8×8)
+- Delta snapshots (XOR against story original, trailing-zero trimmed)
+
+**Z-Machine CPU**
+- `ZStack`: evaluation stack + call frames, Quetzal serialisation/deserialisation
+- `OpcodeDispatcher`: all four instruction forms (LONG/SHORT/VAR/EXT)
+- `ExecutionLoop`: stream 3 (memory output), output streams, status line
+
+**Text**
+- `ZsciiEncoder`: alphabets A0/A1/A2, abbreviations (recursive), 10-bit ZSCII literals
+- ZSCII–Unicode mapping including Appendix C extra characters (ZSCII 155–251)
+- `DictionaryParser`: tokeniser with binary search, v3/v4+ word lengths
+
+**Object Tree**
+- v3 (255 objects, 32 attrs) and v4+ (65535 objects, 48 attrs) dual-mode
+- Full property read/write, tree manipulation (insert/remove), null-object safety
+
+**Save/Restore**
+- Quetzal 1.4 IFF FORM/IFZS save/load
+- CMem (XOR-delta RLE compressed) write; CMem + UMem read
+- Call stack serialisation via `ZStack.SerialiseFrames` / `DeserialiseFrames`
+- Configurable undo slots (default 50) with `@save_undo` / `@restore_undo`
+
+**Sound**
+- Blorb 2.0 IFF FORM/IFRS parser (RIdx, AIFF, PNG, Reso chunks)
+- Windows: NAudio `AiffFileReader` + `WaveOutEvent`
+- Linux: `aplay` process wrapper
+- macOS: `afplay` process wrapper
+- `NullSoundPlayer` singleton (no-op, used when no Blorb present)
+
+**Terminal UI** (`Skald.Terminal`)
+- Spectre.Console TUI: game picker, about screen, main menu
+- `TerminalIO`: word-wrap buffer, ANSI colours, bold/italic/fixed/reverse styles
+- Status line (cursor-repositioned), split window (basic), erase window
+- Transcript writer (stream 2), command recording/playback (stream 4)
+- `ReadLineAsync` / `ReadCharAsync` with timeout support
+
+**Web Interface** (`Skald.Web`, Phase 3)
+- ASP.NET Core WebSocket game host
+- `WebSocketIO`: full `IZMachineIO` adapter over WebSocket
+- JSON message protocol (`ServerMessage` / `ClientMessage`, polymorphic)
+- Routes: `GET /` (status), `GET /games` (story list), `GET /ws` (WebSocket), `GET /play` (browser client)
+- Embedded single-page browser client (HTML/CSS/JS, no external assets)
+
+**Configuration**
+- `DATA/config.json` with all options (language, theme, font, sound, undo slots, etc.)
+- Language auto-detection from OS culture; English and German strings
+- 7 colour themes
+
+**Testing (205+ Tests)**
+- `ResultTests` (10), `LocaleDetectorTests` (5), `RuntimeErrorPolicyTests` (5)
+- `NullSoundPlayerTests` (5), `QuetzalServiceTests` (8)
+- `ZHeaderTests` (8), `MemoryManagerTests` (16), `ZStackTests` (19)
+- `BlorbResourceMapTests` (8), `LargeMachineTests` (7)
+- `ObjectTreeTests` (12), `DictionaryParserTests` (10), `ZsciiEncoderTests` (12)
+- `ClassicMachineIntegrationTests` (7), `TerminalIOTests` (10)
+- `PrintOpcodeTests` (6), `SpecComplianceTests` (10)
+- `FullPipelineTests` (8), `GameLoopTests` (4)
+- `ExecutionLoopTests` (20), `VariableAccessTests` (9)
+
+**Packaging** (Phase 5)
+- Windows: self-contained `.exe`, WiX 5 `.msi` installer
+- Linux: self-contained binary, AppImage
+- GitHub Actions CI: build+test (Windows+Linux matrix), release publishing
+
+### Known Limitations
+
+- v6 (GraphicMachine): boots and executes but graphic rendering is not yet implemented
+- `@save` / `@restore` use a single "save" slot (no interactive slot picker yet)
+- Transcript-bit restore after `@restore` relies on memory snapshot (correct)
+- Sound timing for The Lurking Horror (TLH) not yet tuned to Amiga rhythm
+
+---
+
+*See `CLAUDE.md` for full architecture documentation and development notes.*

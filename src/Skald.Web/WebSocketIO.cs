@@ -1,0 +1,201 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Skald.IO;
+
+namespace Skald.Web;
+
+/// <summary>
+/// IZMachineIO adapter that routes all Z-Machine output to a WebSocket client
+/// and reads all input from the WebSocket.
+/// </summary>
+public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
+{
+    private readonly WebSocket       _ws;
+    private readonly SemaphoreSlim   _sendLock = new(1, 1);
+    private readonly Channel<string> _inputChannel;
+    private          TextStyle       _style = TextStyle.Roman;
+    private          ZColor          _fg    = ZColor.Default;
+    private          ZColor          _bg    = ZColor.Default;
+    private          TextWriter?     _transcript;
+    private          TextWriter?     _commandRecord;
+
+    // ── Dialog support ────────────────────────────────────────────────────
+    // RunLoop calls RequestDialogAsync via GetAwaiter().GetResult() (sync-over-async
+    // on a thread-pool thread is safe here — no SynchronizationContext in Task.Run).
+    // ReceiveLoop calls CompleteDialog from a different thread, so we use Volatile.
+    private TaskCompletionSource<string?>? _dialogTcs;
+
+    private static Channel<string> MakeChannel() =>
+        Channel.CreateUnbounded<string>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+    public WebSocketIO(WebSocket ws)
+    {
+        _ws           = ws;
+        _inputChannel = MakeChannel();
+    }
+
+    // ── IZMachineIO ───────────────────────────────────────────────────────
+
+    public int  ScreenWidth    { get; set; } = 80;
+    public int  ScreenHeight   { get; set; } = 25;
+    public bool SupportsColor  => true;
+    public bool GameOwnsColors { get; set; }
+    /// <summary>
+    /// When false the game's @set_colour calls are silently ignored and the
+    /// client renders with its default / theme palette (accessibility mode).
+    /// Mirrors InterpreterConfig.AllowGameColors. Defaults to true.
+    /// </summary>
+    public bool AllowGameColors { get; set; } = true;
+
+    public void Print(string text)
+    {
+        _transcript?.Write(text);
+        SendMessage(new GameOutputMessage(
+            Text:    text,
+            Style:   (int)_style,
+            FgColor: _style != TextStyle.Roman || _fg.Index != 1 ? _fg.ToCss() : "",
+            BgColor: _bg.Index != 1 ? _bg.ToCss() : "")).GetAwaiter().GetResult();
+    }
+
+    public void PrintLine()
+    {
+        _transcript?.WriteLine();
+        SendMessage(new GameOutputMessage(Text: "\n")).GetAwaiter().GetResult();
+    }
+
+    public void SetTextStyle(TextStyle style) => _style = style;
+
+    public void SetColor(ZColor fg, ZColor bg)
+    {
+        if (!AllowGameColors) return;
+        _fg = fg; _bg = bg;
+        GameOwnsColors = true;
+    }
+
+    public void ShowStatusLine(string left, string right) =>
+        SendMessage(new StatusLineMessage(left, right)).GetAwaiter().GetResult();
+
+    public void SplitWindow(int lines)  { }
+    public void SetWindow(int window)   { }
+    public void EraseWindow(int window) =>
+        SendMessage(new GameOutputMessage(Text: "", Clear: true)).GetAwaiter().GetResult();
+    public void SetCursor(int r, int c) { }
+    public void EraseLine() { }
+    public void SetBuffering(bool b)    { }
+
+    public void SetTranscript(TextWriter? w)       => _transcript    = w;
+    public void SetCommandRecording(TextWriter? w) => _commandRecord = w;
+    public void SetCommandPlayback(TextReader? r)  { }
+
+    public async Task<Result<string>> ReadLineAsync(
+        int maxChars, int timeoutMs = 0, CancellationToken ct = default)
+    {
+        await SendMessage(new InputRequestMessage("line", timeoutMs), ct);
+        try
+        {
+            using var linked = timeoutMs > 0
+                ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+            if (linked != null) linked.CancelAfter(timeoutMs);
+            var token = linked?.Token ?? ct;
+
+            var input = await _inputChannel.Reader.ReadAsync(token);
+            if (input.Length > maxChars) input = input[..maxChars];
+            _transcript?.WriteLine(input);
+            _commandRecord?.WriteLine(input);
+            return Result<string>.Ok(input);
+        }
+        catch (OperationCanceledException) { return Result<string>.Ok(string.Empty); }
+    }
+
+    public async Task<Result<char>> ReadCharAsync(
+        int timeoutMs = 0, CancellationToken ct = default)
+    {
+        await SendMessage(new InputRequestMessage("char", timeoutMs), ct);
+        try
+        {
+            using var linked = timeoutMs > 0
+                ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+            if (linked != null) linked.CancelAfter(timeoutMs);
+            var token = linked?.Token ?? ct;
+
+            var s = await _inputChannel.Reader.ReadAsync(token);
+            var c = s.Length > 0 ? s[0] : '\0';
+            // Single-char input also belongs in transcript / command record.
+            if (c != '\0')
+            {
+                _transcript?.Write(c);
+                _commandRecord?.Write(c);
+            }
+            return Result<char>.Ok(c);
+        }
+        catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
+    }
+
+    // ── Input feed ────────────────────────────────────────────────────────
+
+    /// <summary>Feeds a line of input into the machine's input channel.</summary>
+    public void FeedInput(string text) => _inputChannel.Writer.TryWrite(text);
+
+    // ── Dialog ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Sends a dialog-request to the client and waits for the user's response.
+    /// Returns the selected slot name/path, or null if the user cancelled.
+    /// Called synchronously (via GetAwaiter().GetResult()) from game callbacks.
+    /// </summary>
+    public async Task<string?> RequestDialogAsync(
+        string    kind,
+        string    defaultName,
+        string[]  slots,
+        CancellationToken ct = default)
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _dialogTcs, tcs);
+        try
+        {
+            await SendMessage(new DialogRequestMessage(kind, defaultName, slots), ct);
+            return await tcs.Task.WaitAsync(ct);
+        }
+        catch (OperationCanceledException) { return null; }
+        finally { Volatile.Write(ref _dialogTcs, null); }
+    }
+
+    /// <summary>Called from ReceiveLoop when a dialog-response arrives.</summary>
+    public void CompleteDialog(string? value) =>
+        Volatile.Read(ref _dialogTcs)?.TrySetResult(value);
+
+    // ── Send helpers ──────────────────────────────────────────────────────
+
+    private static readonly JsonSerializerOptions _jsonOpts = WsJsonContext.Default.Options;
+
+    public async Task SendMessage(ServerMessage msg, CancellationToken ct = default)
+    {
+        if (_ws.State != WebSocketState.Open) return;
+
+        var json  = JsonSerializer.Serialize<ServerMessage>(msg, _jsonOpts);
+        var bytes = Encoding.UTF8.GetBytes(json);
+
+        await _sendLock.WaitAsync(ct);
+        try
+        {
+            await _ws.SendAsync(
+                new ArraySegment<byte>(bytes),
+                WebSocketMessageType.Text,
+                endOfMessage: true, ct);
+        }
+        finally { _sendLock.Release(); }
+    }
+
+    public async Task SendError(string text, CancellationToken ct = default) =>
+        await SendMessage(new ErrorMessage(text), ct);
+
+    public async ValueTask DisposeAsync()
+    {
+        _inputChannel.Writer.TryComplete();
+        _sendLock.Dispose();
+        await Task.CompletedTask;
+    }
+}
