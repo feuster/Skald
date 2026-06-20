@@ -66,6 +66,12 @@ Stop-Process -Id $p.Id -Force
 ```
 
 **Bekannte Tool-Eigenheiten:**
+- **NIEMALS `&&` zum Verketten von PowerShell-Befehlen verwenden — das ist Bash-Syntax und in
+  PowerShell ein Syntaxfehler.** Befehle IMMER mit `;` verketten (oder einfach mehrzeilig ohne
+  Trenner). Falsch: `git add CLAUDE.md && git commit -m "..."`. Richtig:
+  `git add CLAUDE.md ; git commit -m "..."` oder zwei separate Zeilen. Dieser Fehler ist bereits
+  mehrfach passiert (auch in reinem Vorschlagstext ohne Tool-Ausführung) — vor jedem
+  PowerShell-Befehl kurz auf `&&` prüfen, bevor er ausgegeben/ausgeführt wird.
 - `Windows-MCP:PowerShell` kann gelegentlich mit "No result received... lokaler MCP-Server
   unresponsive" timeouten — meist transient, einfacher Befehl (`Get-Date`) zur Diagnose erneut
   versuchen. Wenn es wiederholt hängt, dem Benutzer einen Neustart des lokalen MCP-Servers
@@ -108,8 +114,9 @@ git show --stat HEAD    # zeigt, was im letzten Commit enthalten war
 **Repo-Fakten (zuletzt geprüft):**
 - Remote: `https://github.com/feuster/Skald.git` (origin)
 - Branch: `main`, up to date with `origin/main`
-- Inzwischen DREI Commits: `"First commit"` (kompletter Anfangsstand) → `6507075`
-  (`.gitignore` hinzugefügt) → `2040399` (CLAUDE.md aktualisiert)
+- Sechs Commits: `"First commit"` → `6507075` (`.gitignore` hinzugefügt) → `2040399`
+  (CLAUDE.md aktualisiert) → `a7b7815` → `e4f3bf1` (CLAUDE.md-Korrekturen) → `97ce655`
+  (Alt-Artefakte/`sdk/` aus Tracking entfernt)
 
 **`.gitignore` existiert jetzt (Commit `6507075`, gepusht):** Deckt Standard-.NET/VS/Rider-
 Müll, `SAVE/`, `DATA/`, `*.qzl`-Spielstände, `testfiles/`, MSI-/WiX-Artefakte und
@@ -118,14 +125,26 @@ Wunsch des Benutzers werden die Story-/Blorb-Dateien dort versioniert, da sie au
 Testdaten dienen. Ein Folge-Commit (`2040399`) hat CLAUDE.md entsprechend aktualisiert.
 Beide Commits sind nach `origin/main` gepusht (verifiziert: `git status` → "up to date").
 
-**Weiterhin offen — Alt-Artefakte aus dem ersten Commit:** Die `.gitignore` wirkt nur auf NEUE
-Dateien. Die **~2593 Build-Artefakt-Dateien** aus dem allerersten Commit (`publish/`,
-`dist/win-x64/`, `bin/`/`obj/` aller Projekte, `.msi`/`.wixpdb`, alte Debug-Logs) sind weiterhin
-in der Git-Historie/im aktuellen Tracking-Stand vorhanden (verifiziert via
-`git ls-files | Select-String ...` → 2593 Treffer). Eine Bereinigung (`git rm -r --cached` für
-`bin/`, `obj/`, `publish/`, `dist/`, `*.msi`, `*.pdb`, `*.wixpdb`, `*.log`, gefolgt von Commit)
-wurde noch NICHT durchgeführt — erfordert weiterhin explizite Zustimmung des Benutzers vor
-Ausführung, da es bestehende Repo-Inhalte entfernt.
+**Cleanup completed (Commit `97ce655`, pushed):** `git rm -r --cached .` + re-`git add .` wurde
+ausgeführt, um den Tracking-Stand retroaktiv an die `.gitignore` anzupassen. Dabei wurden
+**8341 Dateien aus dem Tracking entfernt** (1.84 Mio. Zeilen Diff), u.a.:
+- `bin/`/`obj/` aller Projekte, `publish/`, `dist/win-x64/`
+- `SAVE/`, `DATA/config.json`, `src/Skald.Tests/testfiles/*` (Test-Storyfiles, wie in Abschnitt 13
+  dokumentiert nicht im Repo vorgesehen)
+- **`sdk/`** — ein bisher unbemerkter, lokal vendorter kompletter .NET-SDK-Ordner (ursprünglich
+  5738 Dateien!). Die generischen `*.dll`/`*.exe`/`*.pdb`-Patterns fingen davon nur 3912 ab; die
+  restlichen 1826 (`.json`, `.props`, `.targets`, `.xml`, `.globalconfig`, `.nupkg` etc.) wurden
+  erst nach explizitem `sdk/`-Eintrag in der `.gitignore` + gezieltem `git rm -r --cached sdk`
+  entfernt. Dieser Fund war vorher nicht dokumentiert.
+
+Verifiziert vor dem Commit: `GAME/` (Root-Ebene, 10 Story-Dateien), alle `*.cs`/`*.csproj`,
+`CLAUDE.md`, `README.md`, `.gitignore`, `Skald.sln`, `global.json` etc. blieben unangetastet
+getrackt (102 Dateien final). Working Tree unverändert (nur Index-Operation, keine Dateien
+von der Platte gelöscht).
+
+**Hinweis:** Die Historie selbst (frühere Commits) enthält die Alt-Artefakte weiterhin — nur
+der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
+(`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
 ---
 
@@ -808,14 +827,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 - **MCP-Filesystem-Roots:** `C:\AI\` und `C:\AI\Skald\` (NICHT `C:\Git\` — dieser Pfad existiert
   auf dem System nicht, frühere Notiz war falsch)
 - **`git` verfügbar** (Version 2.54.0) — Remote `https://github.com/feuster/Skald.git`,
-  Branch `main`, drei Commits. Nutzbar für präzise Diagnose (`git status`, `git diff`, `git log`)
+  Branch `main`, sechs Commits. Nutzbar für präzise Diagnose (`git status`, `git diff`, `git log`)
   statt reiner Dateizeitstempel-Vergleiche. **`.gitignore` existiert seit Commit `6507075`** —
   `GAME/` ist bewusst NICHT ausgeschlossen (versioniert, dient als Testdaten), `SAVE/`/`DATA/`
-  bleiben ignoriert. Die ~2593 bereits im ersten Commit getrackten Build-Artefakte sind dadurch
-  NICHT rückwirkend entfernt (`.gitignore` wirkt nur auf neue Dateien) — eine
-  Historie-Bereinigung via `git rm -r --cached` für `bin/`, `obj/`, `publish/`, `dist/`, `*.msi`,
-  `*.pdb`, `*.wixpdb`, `*.log` steht noch aus und erfordert vorab explizite Zustimmung des
-  Benutzers.
+  bleiben ignoriert. Die ursprünglich getrackten Alt-Artefakte (Build-Output + ein bisher
+  unbemerkter, kompletter vendorter .NET-SDK-Ordner `sdk/` mit 5738 Dateien) wurden in Commit
+  `97ce655` per `git rm -r --cached` aus dem Tracking entfernt (8341 Dateien, 1.84 Mio. Zeilen) —
+  siehe Abschnitt 0.2 für Details. Die frühere Git-Historie selbst enthält sie weiterhin, nur der
+  aktuelle Stand (HEAD) ist bereinigt.
 - **Container:** Isolierter Linux-Docker für `bash_tool`/bash-artige Operationen — kein
   Windows-Build-Zugriff darüber; Windows-Build/Run läuft ausschließlich über
   `Windows-MCP:PowerShell` und `Windows-MCP:FileSystem`
