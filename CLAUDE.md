@@ -84,6 +84,42 @@ Stop-Process -Id $p.Id -Force
   in allen .NET-Versionen — den garantiert kompilierenden String-Indexer `Headers["Cache-Control"]`
   verwenden statt spekulativer typisierter Properties.
 
+### 0.2 Git ist jetzt verfügbar — bessere Diagnose möglich
+
+**Seit Kurzem ist `git` über die Kommandozeile verfügbar** (Version 2.54.0, verifiziert via
+`Windows-MCP:PowerShell`). Das eröffnet einen deutlich zuverlässigeren Diagnoseweg als reine
+Dateizeitstempel-Vergleiche:
+
+```powershell
+cd C:\AI\Skald
+git status              # zeigt unkommittierte Änderungen seit letztem Commit
+git log --oneline -10   # zeigt Commit-Historie
+git diff HEAD -- src/   # zeigt exakt, was sich im Quellcode seit letztem Commit geändert hat
+git show --stat HEAD    # zeigt, was im letzten Commit enthalten war
+```
+
+**Repo-Fakten (zuletzt geprüft):**
+- Remote: `https://github.com/feuster/Skald.git` (origin)
+- Branch: `main`, up to date with `origin/main`
+- Bisher genau EIN Commit: `"First commit"` (enthält den kompletten Stand inkl. aller bis dahin
+  gemachten Fixes)
+
+**KRITISCHER BEFUND — kein `.gitignore` vorhanden:** Der erste Commit hat **~2593 Build-Artefakt-
+Dateien** mit eingecheckt, darunter:
+- Den kompletten `publish/`-Ordner (inkl. fremder CodeCoverage-Tooling-DLLs, nativer Binaries)
+- `dist/win-x64/` (inkl. `skald.exe`, `.pdb`-Dateien)
+- Vermutlich `bin/`, `obj/` aller Projekte
+- Die erzeugte `.msi`/`.wixpdb`
+- Sogar von Claude während der Diagnose erzeugte temporäre Debug-Logs (`build.log`,
+  `web-out.log`, `web-err.log`)
+
+Das bedeutet: **die exakten veralteten Binaries, die für die "Fix wirkt nicht"-Verwirrung
+verantwortlich waren, sind jetzt dauerhaft in der Git-Historie verewigt.** Eine Bereinigung
+(`.gitignore` anlegen + `git rm -r --cached` für `bin/`, `obj/`, `publish/`, `dist/`, `*.msi`,
+`*.pdb`, `*.wixpdb`, `*.log`) wurde noch NICHT durchgeführt — dies erfordert explizite Zustimmung
+des Benutzers, da es eine Repo-Strukturveränderung ist, die nicht implizit angefragt wurde. Bei
+Gelegenheit ansprechen.
+
 ---
 
 ## 1. Projektübersicht
@@ -116,8 +152,9 @@ Einzige vorhandene Kopie auf der Maschine (verifiziert via Volltextsuche nach `S
 Der in einer früheren Doku-Version erwähnte Pfad `C:\Git\Skald\` existiert NICHT auf diesem
 System — falls in alten Notizen erwähnt, ignorieren.
 
-`git` ist auf der Maschine **nicht installiert** (kein Git-CLI im PATH). Ein `.git`-Ordner
-existiert zwar im Repo, wird aber praktisch nicht über die Kommandozeile genutzt.
+`git` ist jetzt über die Kommandozeile verfügbar (Version 2.54.0) — Remote `origin` zeigt auf
+`https://github.com/feuster/Skald.git`, Branch `main`. Details und ein kritischer Befund zu
+ungetrackten Build-Artefakten in Abschnitt 0.2.
 
 ---
 
@@ -763,7 +800,11 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
   zu werden (siehe Abschnitt 0.1 für den vollständigen Workflow inkl. bekannter Fallstricke).
 - **MCP-Filesystem-Roots:** `C:\AI\` und `C:\AI\Skald\` (NICHT `C:\Git\` — dieser Pfad existiert
   auf dem System nicht, frühere Notiz war falsch)
-- **`git` ist nicht installiert** auf der Maschine (kein CLI im PATH)
+- **`git` ist jetzt verfügbar** (Version 2.54.0) — Remote `https://github.com/feuster/Skald.git`,
+  Branch `main`. Nutzbar für präzise Diagnose (`git status`, `git diff`, `git log`) statt reiner
+  Dateizeitstempel-Vergleiche. **Kein `.gitignore` vorhanden** — ~2593 Build-Artefakte sind
+  mitgetrackt (siehe Abschnitt 0.2). Vor eigenständigen `git`-Schreibaktionen (commit, rm --cached)
+  IMMER explizite Zustimmung einholen.
 - **Container:** Isolierter Linux-Docker für `bash_tool`/bash-artige Operationen — kein
   Windows-Build-Zugriff darüber; Windows-Build/Run läuft ausschließlich über
   `Windows-MCP:PowerShell` und `Windows-MCP:FileSystem`
@@ -789,6 +830,11 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 - **Lang laufende Prozesse (Web-Server) immer mit Output-Redirect in Dateien starten**
   (`-RedirectStandardOutput`/`-RedirectStandardError`), nie synchron blockierend — sonst
   Tool-Timeout
+- **Werkzeug-Verwechslung vermeiden:** Das generische `str_replace`-Werkzeug (ohne `Filesystem:`-
+  oder `Windows-MCP:`-Präfix) operiert auf Claudes EIGENEM Linux-Sandbox-Container
+  (`/home/claude`, `/mnt/...`), NICHT auf der Windows-Maschine. Für Dateien unter `C:\AI\Skald\`
+  IMMER `Filesystem:edit_file` (MCP-Filesystem) oder `Windows-MCP:FileSystem` mit `mode=write`
+  verwenden — sonst `File not found`-Fehler trotz existierender Datei.
 
 ---
 
@@ -800,7 +846,8 @@ VERSION                              ✅ "1.1.0"
 CHANGELOG.md                         ⚠️ veraltet (Stand v1.0.0)
 global.json                          (net10.0 SDK-Pin)
 README.md
-.gitignore / .gitattributes
+.gitignore / .gitattributes        ⚠️ `.gitignore` existiert NICHT (verifiziert) — trotz Eintrag hier aus
+                                     früherer Doku-Version; `.gitattributes` existiert.
 .github/workflows/ci.yml             ✅ Build + Test + Publish + MSI + AppImage
 
 src/Skald.Core/
