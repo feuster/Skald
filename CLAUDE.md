@@ -101,24 +101,24 @@ git show --stat HEAD    # zeigt, was im letzten Commit enthalten war
 **Repo-Fakten (zuletzt geprüft):**
 - Remote: `https://github.com/feuster/Skald.git` (origin)
 - Branch: `main`, up to date with `origin/main`
-- Bisher genau EIN Commit: `"First commit"` (enthält den kompletten Stand inkl. aller bis dahin
-  gemachten Fixes)
+- Inzwischen DREI Commits: `"First commit"` (kompletter Anfangsstand) → `6507075`
+  (`.gitignore` hinzugefügt) → `2040399` (CLAUDE.md aktualisiert)
 
-**KRITISCHER BEFUND — kein `.gitignore` vorhanden:** Der erste Commit hat **~2593 Build-Artefakt-
-Dateien** mit eingecheckt, darunter:
-- Den kompletten `publish/`-Ordner (inkl. fremder CodeCoverage-Tooling-DLLs, nativer Binaries)
-- `dist/win-x64/` (inkl. `skald.exe`, `.pdb`-Dateien)
-- Vermutlich `bin/`, `obj/` aller Projekte
-- Die erzeugte `.msi`/`.wixpdb`
-- Sogar von Claude während der Diagnose erzeugte temporäre Debug-Logs (`build.log`,
-  `web-out.log`, `web-err.log`)
+**`.gitignore` existiert jetzt (Commit `6507075`, gepusht):** Deckt Standard-.NET/VS/Rider-
+Müll, `SAVE/`, `DATA/`, `*.qzl`-Spielstände, `testfiles/`, MSI-/WiX-Artefakte und
+`dist/win-x64/`+`publish/` ab. **`GAME/` ist bewusst NICHT ausgeschlossen** — auf expliziten
+Wunsch des Benutzers werden die Story-/Blorb-Dateien dort versioniert, da sie auch als
+Testdaten dienen. Ein Folge-Commit (`2040399`) hat CLAUDE.md entsprechend aktualisiert.
+Beide Commits sind nach `origin/main` gepusht (verifiziert: `git status` → "up to date").
 
-Das bedeutet: **die exakten veralteten Binaries, die für die "Fix wirkt nicht"-Verwirrung
-verantwortlich waren, sind jetzt dauerhaft in der Git-Historie verewigt.** Eine Bereinigung
-(`.gitignore` anlegen + `git rm -r --cached` für `bin/`, `obj/`, `publish/`, `dist/`, `*.msi`,
-`*.pdb`, `*.wixpdb`, `*.log`) wurde noch NICHT durchgeführt — dies erfordert explizite Zustimmung
-des Benutzers, da es eine Repo-Strukturveränderung ist, die nicht implizit angefragt wurde. Bei
-Gelegenheit ansprechen.
+**Weiterhin offen — Alt-Artefakte aus dem ersten Commit:** Die `.gitignore` wirkt nur auf NEUE
+Dateien. Die **~2593 Build-Artefakt-Dateien** aus dem allerersten Commit (`publish/`,
+`dist/win-x64/`, `bin/`/`obj/` aller Projekte, `.msi`/`.wixpdb`, alte Debug-Logs) sind weiterhin
+in der Git-Historie/im aktuellen Tracking-Stand vorhanden (verifiziert via
+`git ls-files | Select-String ...` → 2593 Treffer). Eine Bereinigung (`git rm -r --cached` für
+`bin/`, `obj/`, `publish/`, `dist/`, `*.msi`, `*.pdb`, `*.wixpdb`, `*.log`, gefolgt von Commit)
+wurde noch NICHT durchgeführt — erfordert weiterhin explizite Zustimmung des Benutzers vor
+Ausführung, da es bestehende Repo-Inhalte entfernt.
 
 ---
 
@@ -800,11 +800,15 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
   zu werden (siehe Abschnitt 0.1 für den vollständigen Workflow inkl. bekannter Fallstricke).
 - **MCP-Filesystem-Roots:** `C:\AI\` und `C:\AI\Skald\` (NICHT `C:\Git\` — dieser Pfad existiert
   auf dem System nicht, frühere Notiz war falsch)
-- **`git` ist jetzt verfügbar** (Version 2.54.0) — Remote `https://github.com/feuster/Skald.git`,
-  Branch `main`. Nutzbar für präzise Diagnose (`git status`, `git diff`, `git log`) statt reiner
-  Dateizeitstempel-Vergleiche. **Kein `.gitignore` vorhanden** — ~2593 Build-Artefakte sind
-  mitgetrackt (siehe Abschnitt 0.2). Vor eigenständigen `git`-Schreibaktionen (commit, rm --cached)
-  IMMER explizite Zustimmung einholen.
+- **`git` verfügbar** (Version 2.54.0) — Remote `https://github.com/feuster/Skald.git`,
+  Branch `main`, drei Commits. Nutzbar für präzise Diagnose (`git status`, `git diff`, `git log`)
+  statt reiner Dateizeitstempel-Vergleiche. **`.gitignore` existiert seit Commit `6507075`** —
+  `GAME/` ist bewusst NICHT ausgeschlossen (versioniert, dient als Testdaten), `SAVE/`/`DATA/`
+  bleiben ignoriert. Die ~2593 bereits im ersten Commit getrackten Build-Artefakte sind dadurch
+  NICHT rückwirkend entfernt (`.gitignore` wirkt nur auf neue Dateien) — eine
+  Historie-Bereinigung via `git rm -r --cached` für `bin/`, `obj/`, `publish/`, `dist/`, `*.msi`,
+  `*.pdb`, `*.wixpdb`, `*.log` steht noch aus und erfordert vorab explizite Zustimmung des
+  Benutzers.
 - **Container:** Isolierter Linux-Docker für `bash_tool`/bash-artige Operationen — kein
   Windows-Build-Zugriff darüber; Windows-Build/Run läuft ausschließlich über
   `Windows-MCP:PowerShell` und `Windows-MCP:FileSystem`
@@ -846,8 +850,9 @@ VERSION                              ✅ "1.1.0"
 CHANGELOG.md                         ⚠️ veraltet (Stand v1.0.0)
 global.json                          (net10.0 SDK-Pin)
 README.md
-.gitignore / .gitattributes        ⚠️ `.gitignore` existiert NICHT (verifiziert) — trotz Eintrag hier aus
-                                     früherer Doku-Version; `.gitattributes` existiert.
+.gitignore / .gitattributes        ✅ `.gitignore` existiert (Commit `6507075`) — `GAME/`
+                                     bewusst versioniert (Testdaten), `SAVE/`/`DATA/` und
+                                     Build-Artefakte ausgeschlossen; `.gitattributes` existiert.
 .github/workflows/ci.yml             ✅ Build + Test + Publish + MSI + AppImage
 
 src/Skald.Core/
