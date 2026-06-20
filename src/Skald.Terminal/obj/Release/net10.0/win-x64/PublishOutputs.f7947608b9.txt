@@ -1,2 +1,0 @@
-C:\AI\Skald\publish\msi-stage\Skald.pdb
-C:\AI\Skald\publish\msi-stage\Skald.exe

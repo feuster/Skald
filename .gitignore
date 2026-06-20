@@ -92,3 +92,7 @@ Thumbs.db
 
 # WiX Tool-Cache (Tool selbst wird via .config/dotnet-tools.json + restore geholt)
 .config/.tools/
+
+# Lokal vendorter .NET SDK-Ordner (~5700 Dateien, eigenes Redistributable, gehoert nicht ins Repo;
+# SDK-Version wird bereits ueber global.json gepinnt und regulaer installiert)
+sdk/
