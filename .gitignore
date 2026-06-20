@@ -1,0 +1,94 @@
+﻿## ---------------------------------------------------------------------------
+## .NET / Visual Studio / Rider / VS Code
+## ---------------------------------------------------------------------------
+
+# Build-Ausgaben
+[Bb]in/
+[Oo]bj/
+out/
+publish/
+dist/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Rider
+.idea/
+*.sln.iml
+
+# VS Code
+.vscode/
+
+# NuGet
+*.nupkg
+*.snupkg
+**/packages/*
+!**/packages/build/
+.nuget/
+
+# Build-Logs & Diagnose-Dateien
+*.log
+*.binlog
+build.log
+*.tlog
+
+# Testergebnisse
+[Tt]est[Rr]esult*/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+
+# Rider/VS Lokale Einstellungen
+*.DotSettings.user
+
+# MSBuild-Zwischenartefakte
+*.dll
+*.pdb
+*.exe
+!assets/**/*.dll
+
+# .NET Tool-Restore (lokale Tool-Manifeste bleiben, Cache nicht)
+.dotnet/
+
+## ---------------------------------------------------------------------------
+## Skald-spezifisch
+## ---------------------------------------------------------------------------
+
+# Laufzeitverzeichnisse (werden bei erstem Start automatisch erzeugt)
+# GAME/ wird versioniert (Story-/Blorb-Dateien dienen auch als Testdaten)
+SAVE/
+DATA/
+
+# Spielstaende (lokale Laufzeitdaten, kein Versionierungsbedarf)
+*.qzl
+
+# Test-Storyfiles (laut CLAUDE.md bewusst nicht im Repo, siehe testfiles/README.md)
+src/Skald.Tests/testfiles/*
+!src/Skald.Tests/testfiles/README.md
+
+# Installer-Ausgaben (MSI, WiX-Zwischenartefakte)
+*.msi
+*.wixobj
+*.wixpdb
+bin/Release/**/*.msi
+
+# Self-contained / Single-File Publish-Ausgaben
+dist/win-x64/
+dist/linux-x64/
+dist/osx-x64/
+
+# Lokale Konfiguration mit ggf. persoenlichen Einstellungen
+DATA/config.json
+
+# OS-spezifischer Muell
+Thumbs.db
+.DS_Store
+
+# WiX Tool-Cache (Tool selbst wird via .config/dotnet-tools.json + restore geholt)
+.config/.tools/
