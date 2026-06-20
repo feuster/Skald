@@ -83,6 +83,13 @@ Stop-Process -Id $p.Id -Force
 - `IHeaderDictionary` hat keine zuverlässig dokumentierten typisierten Properties wie `.CacheControl`
   in allen .NET-Versionen — den garantiert kompilierenden String-Indexer `Headers["Cache-Control"]`
   verwenden statt spekulativer typisierter Properties.
+- **`git push` kann (besonders direkt nach Einrichtung/Änderung der Authentifizierung,
+  z.B. Credential-Helper) im `Windows-MCP:PowerShell`-Tool timeouten, OHNE dass der Push
+  fehlschlägt** — der Push lief server-seitig trotzdem durch, nur die Tool-Antwort kam nicht
+  rechtzeitig zurück. NICHT den Push wiederholt blind erneut versuchen (Gefahr von Duplikat-
+  Verwirrung), sondern erst mit `git fetch origin; git log origin/main --oneline -5` bzw.
+  `git status` verifizieren, ob `origin/main` bereits den erwarteten Commit-Hash hat, bevor man
+  `git push` erneut ausführt.
 
 ### 0.2 Git ist jetzt verfügbar — bessere Diagnose möglich
 
