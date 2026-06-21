@@ -154,7 +154,11 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, ~230 Tests).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 258 Tests).
+
+**Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
+(`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
+CLI-Flag `--graphics`) — Details in Abschnitt 6 (GraphicMachine) und 5.5 (InterpreterConfig).
 
 ### Name & About-Text
 
@@ -197,12 +201,12 @@ src/
   Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
   Skald.Classic/    ClassicMachine — v3, v4, v5
   Skald.Large/      LargeMachine   — v8, erbt ClassicMachine (PackingFactor=8)
-  Skald.Graphic/    GraphicMachine — v6 (8 Windows, Pixel-Cursor, Blorb, PNG-Halbblock-Rendering)
-  Skald.Sound/      BlorbResourceMap, SoundPlayerFactory, plattformspezifische Player
+  Skald.Graphic/    GraphicMachine — v6 (8 Windows, Pixel-Cursor, Blorb, PNG-Rendering via Sixel/Halbblock)
+  Skald.Sound/      BlorbResourceMap, SoundPlayerFactory, plattformspezifische Player, SixelEncoder
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (~230)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (258)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -365,9 +369,14 @@ Geladen aus `DATA/config.json`.
   "undoSlots": 50,
   "expandAbbreviations": false,
   "allowGameColors": true,
-  "sound": { "enabled": true, "volume": 80 }
+  "sound": { "enabled": true, "volume": 80 },
+  "graphics": { "mode": "auto", "sixelColorLevels": 6 }
 }
 ```
+
+`Graphics.Mode` (Enum `Auto`/`Sixel`/`HalfBlock`) steuert, wie `TerminalGraphicIO.DrawPicture`
+v6-Bilder rendert — siehe Abschnitt 6 (GraphicMachine) für Details und `SixelCapability` für
+die Auto-Erkennung.
 
 `ErrorLevel`-Enum nutzt `[JsonConverter(typeof(JsonStringEnumConverter))]` (NICHT die generische
 `JsonStringEnumConverter<T>`-Variante — wurde zwischenzeitlich wegen AOT/Trim-Versuchen umgestellt,
@@ -477,6 +486,44 @@ Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=
   `_loop`, das erst während `Boot()` initialisiert wird)
 - `OnSavePrompt`: `Func<string?>?` (ohne SaveSlotInfo-Parameter — v6-spezifisch)
 - `OnRestorePrompt`: `Func<IEnumerable<SaveSlotInfo>, string?>?`
+
+#### Bildrendering (Terminal): Sixel vs. Halbblock
+
+`draw_picture` ruft `IGraphicIO.DrawPicture(picNum, pngData, x, y)` auf. `TerminalGraphicIO`
+(Skald.Terminal) entscheidet pro Aufruf zwischen zwei Renderpfaden:
+
+| Modus | Wie | Qualität |
+|---|---|---|
+| **Sixel** (`Skald.Sound.SixelEncoder`) | Echte Pixelgrafik via DEC-Sixel-Escape-Sequenzen | Hoch — aber nur auf Sixel-fähigen Terminals sichtbar (sonst Zeichensalat) |
+| **Halbblock** (bestehend, `RenderHalfBlock`) | Unicode `▄` + 24-Bit-ANSI-Farbe, zwei Pixelreihen pro Zeichenzelle | Niedriger, aber auf jedem ANSI-fähigen Terminal sichtbar |
+
+**Modus-Auswahl** (`TerminalGraphicIO.ShouldUseSixel()`), Priorität:
+1. `config.json` `"graphics":{"mode":...}` bzw. CLI `--graphics auto|sixel|halfBlock`
+2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über `TERM`/`TERM_PROGRAM`
+   Env-Variablen (bekannte Sixel-Terminals: xterm mit `sixel` in `TERM`, `mlterm`, `WezTerm`,
+   `mintty`, `foot`, `contour`, `MobaXterm`). Liefert standardmäßig `false` für unbekannte/
+   nicht zweifelsfrei Sixel-fähige Terminals (u.a. Windows Terminal — Sixel-Support dort
+   versionsabhängig und nicht zuverlässig per Env-Var erkennbar).
+3. **Override jederzeit möglich** via Env-Var `SKALD_SIXEL=1` (zwingt Sixel) bzw. `=0` (zwingt
+   Halbblock) — nützlich wenn die Auto-Erkennung beim Tester falsch liegt.
+
+**`SixelEncoder.Encode(PngImage, levelsPerChannel=6)`** (Skald.Sound, konsolenfrei & vollständig
+unit-testbar — siehe `SixelEncoderTests.cs`):
+- Quantisiert Pixel auf einen `levels³`-RGB-Farbwürfel (Default 6³=216 Farben); nur tatsächlich
+  genutzte Register werden in der Palette ausgegeben (hält die Escape-Sequenz klein)
+- Pixel mit Alpha < `AlphaThreshold` (128) werden in JEDEM Farbdurchlauf übersprungen
+  (transparent — Terminal-Hintergrund bleibt sichtbar)
+- RLE-Komprimierung pro 6-Pixel-Band (`!{count}{char}` ab Lauflänge 4)
+- `TerminalGraphicIO.RenderSixel()` skaliert das Bild vorher runter (Box-Downscale via
+  `AveragePixels`, wiederverwendet vom Halbblock-Pfad), damit die Escape-Sequenz auf die
+  sichtbare Terminalgröße passt (Schätzung: ~8×16px pro Zeichenzelle)
+
+**Noch offen / nicht abschließend verifiziert:** Echtes Sixel-Rendering wurde noch NICHT an
+einem tatsächlich Sixel-fähigen Terminal (z.B. WezTerm, mintty) visuell gegengeprüft — nur der
+Encoder-Algorithmus selbst ist unit-getestet (Palette, Transparenz, RLE, Band-Trennzeichen).
+Falls beim Testen Darstellungsfehler auftreten, zuerst die rohe Escape-Sequenz inspizieren
+(`SixelEncoder.Encode(...)` Ergebnis in eine Datei schreiben, mit `cat datei.sixel` in einem
+bekannt Sixel-fähigen Terminal ausgeben) statt im Renderpfad zu suchen.
 
 ---
 
@@ -753,13 +800,17 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 PNG-Rendering-Qualität: Half-Block-Renderer (`▄`) funktioniert, höhere Auflösung optional
+- v6 Bildrendering: Sixel-Encoder implementiert und unit-getestet (s. Abschnitt 6), aber noch
+  NICHT an einem echten Sixel-Terminal visuell verifiziert — nächster sinnvoller Schritt vor
+  Release. Halbblock-Renderer (`▄`) bleibt als Auto-Fallback aktiv.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
 - `CHANGELOG.md` seit v1.0.0 nicht aktualisiert — bei Bedarf nachziehen
 - Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
+- VERSION (`1.1.0`) noch nicht auf das Sixel-Feature hochgezogen — Release-Entscheidung liegt
+  beim Benutzer
 
 ---
 
@@ -819,7 +870,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (~230 Tests)
+- **Tests:** `dotnet test Skald.sln` (258 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -891,9 +942,9 @@ src/Skald.Core/
     ZStack.cs                        ✅
   Config/
     AppDirectoryService.cs           ✅
-    InterpreterConfig.cs             ✅ (JsonStringEnumConverter, nicht generisch)
+    InterpreterConfig.cs             ✅ (JsonStringEnumConverter, nicht generisch; GraphicsConfig/GraphicsMode)
     RuntimeErrorPolicy.cs            ✅
-    config.default.json
+    config.default.json              ✅ inkl. "graphics":{"mode":"auto","sixelColorLevels":6}
   IO/
     IZMachineIO.cs                   ✅
     ISoundPlayer.cs                  ✅
@@ -930,6 +981,7 @@ src/Skald.Sound/
   BlorbResourceMap.cs                ✅
   SoundPlayerFactory.cs              ✅
   SoundPlayers.cs                    ✅
+  SixelEncoder.cs                    ✅ 6x6x6-Farbwuerfel-Quantisierung, RLE, Alpha-Schwelle (siehe Abschnitt 6)
 
 src/Skald.Persistence/
   Skald.Persistence.csproj
@@ -938,10 +990,11 @@ src/Skald.Persistence/
 
 src/Skald.Terminal/
   Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
-  Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings,
+  Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix
   TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl
+  SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
   ResxLocalizer.cs                   ✅
 
@@ -970,7 +1023,9 @@ src/Skald.Tests/
   ExecutionLoopTests.cs              ✅
   ClassicMachineIntegrationTests.cs  ✅
   TerminalIOTests.cs                 ✅
-  ... (weitere Testdateien, ~230 Tests gesamt)
+  SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
+  SixelCapabilityTests.cs             ✅ 8 Tests (Env-Var-Heuristik, Override)
+  ... (weitere Testdateien, 258 Tests gesamt)
   testfiles/README.md
 
 installer/
