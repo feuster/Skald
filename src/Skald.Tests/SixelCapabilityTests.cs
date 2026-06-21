@@ -47,4 +47,12 @@ public sealed class SixelCapabilityTests
     [Fact]
     public void Detect_KnownNonSixelTermProgram_ReturnsFalse() =>
         Assert.False(SixelCapability.Detect(Env(("TERM_PROGRAM", "iTerm.app"))));
+
+    [Fact]
+    public void Detect_WindowsTerminal_WtSessionPresent_ReturnsTrue() =>
+        Assert.True(SixelCapability.Detect(Env(("WT_SESSION", "3a1b2c3d-0000-0000-0000-000000000000"))));
+
+    [Fact]
+    public void Detect_WindowsTerminal_ForceDisabledOverridesWtSession() =>
+        Assert.False(SixelCapability.Detect(Env(("WT_SESSION", "3a1b2c3d-0000-0000-0000-000000000000"), ("SKALD_SIXEL", "0"))));
 }

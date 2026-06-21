@@ -154,7 +154,7 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 258 Tests).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 260 Tests).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -206,7 +206,7 @@ src/
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (258)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (260)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -499,11 +499,18 @@ Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=
 
 **Modus-Auswahl** (`TerminalGraphicIO.ShouldUseSixel()`), Priorität:
 1. `config.json` `"graphics":{"mode":...}` bzw. CLI `--graphics auto|sixel|halfBlock`
-2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über `TERM`/`TERM_PROGRAM`
-   Env-Variablen (bekannte Sixel-Terminals: xterm mit `sixel` in `TERM`, `mlterm`, `WezTerm`,
-   `mintty`, `foot`, `contour`, `MobaXterm`). Liefert standardmäßig `false` für unbekannte/
-   nicht zweifelsfrei Sixel-fähige Terminals (u.a. Windows Terminal — Sixel-Support dort
-   versionsabhängig und nicht zuverlässig per Env-Var erkennbar).
+2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über Env-Variablen:
+   - **`WT_SESSION` gesetzt → Sixel.** Windows Terminal hat Sixel-Support in Preview 1.22
+     (Aug. 2024) erhalten und in Stable 1.22 übernommen (~Anfang 2025, Quelle:
+     [Preview-1.22-Blogpost](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-22-release/),
+     Bestätigung des Stable-Rollouts im [1.23-Preview-Blogpost](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-23-release/)).
+     Stand Mitte 2026 also seit weit über einem Jahr stabil, mit weiterhin laufender
+     Sixel-Pflege (z.B. Fixes in v1.24.x). `WT_SESSION` wird in JEDER Windows-Terminal-Sitzung
+     gesetzt, daher als positives Signal gewertet — Nutzer mit uralten, nie aktualisierten
+     Installationen (Store-Auto-Update ist Standard) können via `SKALD_SIXEL=0` abwählen.
+   - Weitere bekannte Sixel-Terminals: `TERM` enthält `sixel` oder `mlterm`; `TERM_PROGRAM`
+     ist `WezTerm`, `mintty`, `foot`, `contour` oder `MobaXterm`
+   - Alles andere/Unbekannte → `false` (Fallback Halbblock)
 3. **Override jederzeit möglich** via Env-Var `SKALD_SIXEL=1` (zwingt Sixel) bzw. `=0` (zwingt
    Halbblock) — nützlich wenn die Auto-Erkennung beim Tester falsch liegt.
 
@@ -800,9 +807,12 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 Bildrendering: Sixel-Encoder implementiert und unit-getestet (s. Abschnitt 6), aber noch
-  NICHT an einem echten Sixel-Terminal visuell verifiziert — nächster sinnvoller Schritt vor
-  Release. Halbblock-Renderer (`▄`) bleibt als Auto-Fallback aktiv.
+- v6 Bildrendering: Sixel-Encoder implementiert und unit-getestet (s. Abschnitt 6); Auto-Erkennung
+  erkennt Windows Terminal jetzt korrekt via `WT_SESSION` (Sixel seit Stable 1.22, ~Anfang 2025).
+  Noch NICHT an einem echten Terminal visuell verifiziert (Claude hat nur Text-/PowerShell-Zugriff,
+  kein Rendering-Sichtkontakt) — nächster sinnvoller Schritt: Alexander testet `--graphics sixel`
+  live in seinem Windows Terminal und bestätigt die Darstellung. Halbblock-Renderer (`▄`) bleibt
+  als Fallback für `--graphics halfBlock` aktiv.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -870,7 +880,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (258 Tests)
+- **Tests:** `dotnet test Skald.sln` (260 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1024,8 +1034,8 @@ src/Skald.Tests/
   ClassicMachineIntegrationTests.cs  ✅
   TerminalIOTests.cs                 ✅
   SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
-  SixelCapabilityTests.cs             ✅ 8 Tests (Env-Var-Heuristik, Override)
-  ... (weitere Testdateien, 258 Tests gesamt)
+  SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
+  ... (weitere Testdateien, 260 Tests gesamt)
   testfiles/README.md
 
 installer/

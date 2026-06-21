@@ -11,12 +11,20 @@ namespace Skald.Terminal;
 /// relies on well-known environment-variable signatures used by terminal
 /// emulators that ship with Sixel support.
 ///
-/// This intentionally errs on the side of NOT auto-enabling Sixel for
-/// terminals where support is inconsistent across versions/builds (e.g.
-/// Windows Terminal). Users can always force the decision via
-/// <c>config.json</c> ("graphics": { "mode": "sixel" | "halfBlock" }) or the
-/// SKALD_SIXEL=1 / SKALD_SIXEL=0 environment variable, which always takes
-/// precedence over auto-detection.
+/// **Windows Terminal**: Sixel support landed in Preview 1.22 (Aug 2024) and
+/// was promoted to the STABLE channel in Windows Terminal 1.22 (~early 2025,
+/// see https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-23-release/
+/// and https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-22-release/).
+/// As of mid-2026 that is well over a year in stable, with ongoing Sixel-related
+/// fixes still landing (e.g. terminal release v1.24.x). Windows Terminal sets
+/// the `WT_SESSION` environment variable for every session, so its presence is
+/// treated as a positive Sixel signal. Users on a very old, never-updated
+/// pre-1.22 Windows Terminal (auto-update is on by default via the Microsoft
+/// Store) can opt out via `SKALD_SIXEL=0`.
+///
+/// Users can always force the decision via <c>config.json</c> ("graphics":
+/// { "mode": "sixel" | "halfBlock" }) or the SKALD_SIXEL=1 / SKALD_SIXEL=0
+/// environment variable, which always takes precedence over auto-detection.
 /// </summary>
 public static class SixelCapability
 {
@@ -41,16 +49,15 @@ public static class SixelCapability
 
         var term        = Get("TERM") ?? "";
         var termProgram = Get("TERM_PROGRAM") ?? "";
+        var wtSession    = Get("WT_SESSION");
 
+        if (!string.IsNullOrEmpty(wtSession)) return true; // Windows Terminal (stable Sixel support since 1.22)
         if (term.Contains("sixel", StringComparison.OrdinalIgnoreCase)) return true;
         if (term.Contains("mlterm", StringComparison.OrdinalIgnoreCase)) return true;
 
         foreach (var known in KnownSixelTermPrograms)
             if (termProgram.Contains(known, StringComparison.OrdinalIgnoreCase)) return true;
 
-        // Windows Terminal: Sixel support is behind inconsistent feature
-        // flags across builds and not reliably signalled via env vars —
-        // default to false there; users can opt in via config/SKALD_SIXEL.
         return false;
     }
 }
