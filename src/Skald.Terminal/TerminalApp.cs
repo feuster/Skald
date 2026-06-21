@@ -497,7 +497,7 @@ public sealed class TerminalApp
 /// </summary>
 public class TerminalIO : IZMachineIO
 {
-    private readonly InterpreterConfig _config;
+    protected readonly InterpreterConfig _config;
 
     private int  _upperLines   = 0;
     private int  _activeWindow = 0;

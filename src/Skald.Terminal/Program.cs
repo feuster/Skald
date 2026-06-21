@@ -13,12 +13,14 @@ bool   webMode = args.Contains("--web");
 int    port    = 5000;
 string? lang   = null;
 string? theme  = null;
+string? graphicsMode = null;
 
 for (var i = 0; i < args.Length; i++)
 {
-    if (args[i] == "--port"  && i + 1 < args.Length && int.TryParse(args[i + 1], out var p)) { port = p; i++; }
-    if (args[i] == "--lang"  && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
-    if (args[i] == "--theme" && i + 1 < args.Length) { theme = args[i + 1]; i++; }
+    if (args[i] == "--port"     && i + 1 < args.Length && int.TryParse(args[i + 1], out var p)) { port = p; i++; }
+    if (args[i] == "--lang"     && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
+    if (args[i] == "--theme"    && i + 1 < args.Length) { theme = args[i + 1]; i++; }
+    if (args[i] == "--graphics" && i + 1 < args.Length) { graphicsMode = args[i + 1]; i++; }
 }
 
 // ── Bootstrap services ────────────────────────────────────────────────────────
@@ -29,9 +31,12 @@ var config    = ConfigLoader.Load(dirs.DataPath);
 var locale    = new LocaleDetector().Detect(lang ?? config.Language);
 var localizer = ResxLocalizer.Create(locale);
 
-// Apply CLI overrides (--lang and --theme take precedence over config.json)
+// Apply CLI overrides (--lang, --theme and --graphics take precedence over config.json)
 if (lang  is not null) config.Language = lang;
 if (theme is not null) config.Theme    = theme;
+if (graphicsMode is not null &&
+    Enum.TryParse<GraphicsMode>(graphicsMode, ignoreCase: true, out var gm))
+    config.Graphics.Mode = gm;
 
 // ── Banner ────────────────────────────────────────────────────────────────────
 // Apply theme before any output so the banner already uses the right colours.

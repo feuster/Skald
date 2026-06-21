@@ -9,15 +9,16 @@ namespace Skald.Terminal;
 ///
 /// Pixel rendering in a character-cell terminal is inherently approximate.
 /// Strategy:
-///   - draw_picture: renders a labelled placeholder using Spectre.Console
-///     panels; if the terminal is wide enough it shows picture dimensions.
+///   - draw_picture: renders PNG data either as real DEC Sixel graphics
+///     (Skald.Sound.SixelEncoder) when the terminal supports it, or as
+///     Unicode half-block characters with 24-bit ANSI colour otherwise.
+///     Which path is used is controlled by config.json "graphics.mode"
+///     ("auto" | "sixel" | "halfBlock") — see SixelCapability for the
+///     auto-detection heuristic.
 ///   - erase_picture: fills the area with background-coloured spaces
 ///     (approximated as blank lines).
 ///   - scroll_window / apply_layout: tracked but not visually acted upon;
 ///     text output continues to flow through the existing TerminalIO.
-///
-/// A future upgrade could render PNG data via Sixel or half-block Unicode
-/// characters when the terminal supports them.
 /// </summary>
 internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 {
@@ -33,7 +34,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var img = Skald.Sound.PngDecoder.Decode(pngData);
             if (img is not null)
             {
-                RenderHalfBlock(img);
+                if (ShouldUseSixel())
+                    RenderSixel(img);
+                else
+                    RenderHalfBlock(img);
                 return;
             }
         }
@@ -53,6 +57,58 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     .Padding(0, 0));
         }
         catch { Console.WriteLine($"[Picture {picNum}{sizeInfo}]"); }
+    }
+
+    /// <summary>
+    /// Decides whether to render via Sixel for the current picture, based on
+    /// config.json "graphics.mode" and (in "auto" mode) SixelCapability.Detect().
+    /// </summary>
+    private bool ShouldUseSixel() => _config.Graphics.Mode switch
+    {
+        GraphicsMode.Sixel     => true,
+        GraphicsMode.HalfBlock => false,
+        _                      => SixelCapability.Detect(),
+    };
+
+    /// <summary>
+    /// Renders a PngImage as a DEC Sixel escape sequence via Skald.Sound.SixelEncoder.
+    /// The image is downscaled first so the escape sequence stays a reasonable
+    /// size and the picture fits the visible terminal area (approximated from
+    /// the character-cell window size, assuming a roughly 8×16px monospace font).
+    /// </summary>
+    private void RenderSixel(Skald.Sound.PngDecoder.PngImage img)
+    {
+        var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  - 2 : 78);
+        var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight - 2 : 22);
+        var maxPxWidth  = maxCols * 8;
+        var maxPxHeight = maxRows * 16;
+        var scale = Math.Max(1, Math.Max(
+            (img.Width  + maxPxWidth  - 1) / maxPxWidth,
+            (img.Height + maxPxHeight - 1) / maxPxHeight));
+
+        var src = scale > 1 ? Downscale(img, scale) : img;
+        var sixel = Skald.Sound.SixelEncoder.Encode(src, _config.Graphics.SixelColorLevels);
+        Console.Write(sixel);
+        Console.WriteLine();
+    }
+
+    /// <summary>Box-downscales an image by averaging scale×scale pixel blocks.</summary>
+    private static Skald.Sound.PngDecoder.PngImage Downscale(Skald.Sound.PngDecoder.PngImage img, int scale)
+    {
+        var w = Math.Max(1, (img.Width  + scale - 1) / scale);
+        var h = Math.Max(1, (img.Height + scale - 1) / scale);
+        var pixels = new byte[w * h * 4];
+        for (var dy = 0; dy < h; dy++)
+        for (var dx = 0; dx < w; dx++)
+        {
+            var (r, g, b, a) = AveragePixels(img, dx * scale, dy * scale, scale);
+            var dst = (dy * w + dx) * 4;
+            pixels[dst]     = r;
+            pixels[dst + 1] = g;
+            pixels[dst + 2] = b;
+            pixels[dst + 3] = a;
+        }
+        return new Skald.Sound.PngDecoder.PngImage(w, h, pixels);
     }
 
     /// <summary>

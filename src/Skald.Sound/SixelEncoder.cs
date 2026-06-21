@@ -1,0 +1,187 @@
+using System.Text;
+
+namespace Skald.Sound;
+
+/// <summary>
+/// Encodes RGBA images (as decoded by <see cref="PngDecoder"/>) into DEC Sixel
+/// escape sequences for terminals that support the Sixel graphics protocol
+/// (xterm -ti vt340, mlterm, WezTerm, foot, contour, mintty, recent Windows
+/// Terminal builds, etc.).
+///
+/// Colour handling: pixels are quantised onto a uniform RGB colour cube
+/// (<paramref name="levelsPerChannel"/> levels per channel, default 6×6×6 =
+/// 216 colours) so the number of Sixel colour registers stays bounded. Only
+/// registers that are actually used by the image are emitted, keeping the
+/// escape sequence as small as possible. Pixels whose alpha channel is below
+/// <see cref="AlphaThreshold"/> are treated as fully transparent and are
+/// skipped in every colour pass, so the terminal's own background colour
+/// shows through instead of being painted over.
+///
+/// This class has no Console/terminal dependency and is therefore fully
+/// unit-testable; the actual "is this terminal Sixel-capable" decision and
+/// the Console.Write() call live in Skald.Terminal (SixelCapability /
+/// TerminalGraphicIO).
+/// </summary>
+public static class SixelEncoder
+{
+    /// <summary>Pixels with alpha below this value are treated as transparent.</summary>
+    public const byte AlphaThreshold = 128;
+
+    /// <summary>Default number of quantisation levels per RGB channel (6×6×6 = 216 colours).</summary>
+    public const int DefaultLevelsPerChannel = 6;
+
+    /// <summary>
+    /// Encodes <paramref name="img"/> as a complete Sixel escape sequence
+    /// (DCS introducer ... raster attributes ... palette ... pixel data ... ST).
+    /// </summary>
+    public static string Encode(PngDecoder.PngImage img, int levelsPerChannel = DefaultLevelsPerChannel)
+    {
+        if (img is null) throw new ArgumentNullException(nameof(img));
+        levelsPerChannel = Math.Clamp(levelsPerChannel, 2, 16);
+
+        var width  = img.Width;
+        var height = img.Height;
+
+        // 1. Quantise every pixel onto the colour cube. -1 = transparent.
+        var cubeIndex   = new int[width * height];
+        var registerOf  = new Dictionary<int, int>();   // cube index -> register number
+        var usedCubes   = new List<int>();              // in first-seen order
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var i = y * width + x;
+                var (r, g, b, a) = img.GetPixel(x, y);
+                if (a < AlphaThreshold) { cubeIndex[i] = -1; continue; }
+
+                var cube = ToCubeIndex(r, g, b, levelsPerChannel);
+                cubeIndex[i] = cube;
+                if (!registerOf.ContainsKey(cube))
+                {
+                    registerOf[cube] = registerOf.Count;
+                    usedCubes.Add(cube);
+                }
+            }
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("\x1bPq");
+        sb.Append($"\"1;1;{width};{height}");
+
+        // 2. Palette definitions (only colours actually used by the image).
+        foreach (var cube in usedCubes)
+        {
+            var (rl, gl, bl) = FromCubeIndex(cube, levelsPerChannel);
+            var rPct = LevelToPercent(rl, levelsPerChannel);
+            var gPct = LevelToPercent(gl, levelsPerChannel);
+            var bPct = LevelToPercent(bl, levelsPerChannel);
+            sb.Append($"#{registerOf[cube]};2;{rPct};{gPct};{bPct}");
+        }
+
+        // 3. Pixel data, one 6-pixel-tall band at a time.
+        for (var bandTop = 0; bandTop < height; bandTop += 6)
+        {
+            var bandHeight = Math.Min(6, height - bandTop);
+            var colorsInBand = ColoursInBand(cubeIndex, width, bandTop, bandHeight);
+
+            for (var ci = 0; ci < colorsInBand.Count; ci++)
+            {
+                var cube = colorsInBand[ci];
+                sb.Append('#').Append(registerOf[cube]);
+                AppendSixelRow(sb, cubeIndex, cube, width, bandTop, bandHeight);
+                if (ci < colorsInBand.Count - 1) sb.Append('$');
+            }
+            if (bandTop + 6 < height) sb.Append('-');
+        }
+
+        sb.Append("\x1b\\");
+        return sb.ToString();
+    }
+
+    // ── Colour cube quantisation ────────────────────────────────────────────
+
+    private static int ToCubeIndex(byte r, byte g, byte b, int levels)
+    {
+        var rl = QuantizeChannel(r, levels);
+        var gl = QuantizeChannel(g, levels);
+        var bl = QuantizeChannel(b, levels);
+        return (rl * levels + gl) * levels + bl;
+    }
+
+    private static (int r, int g, int b) FromCubeIndex(int cube, int levels)
+    {
+        var bl = cube % levels;
+        var rest = cube / levels;
+        var gl = rest % levels;
+        var rl = rest / levels;
+        return (rl, gl, bl);
+    }
+
+    private static int QuantizeChannel(byte value, int levels) =>
+        Math.Min(levels - 1, value * levels / 256);
+
+    /// <summary>Bucket level (0..levels-1) -> representative colour, as 0-100% (Sixel colour spec mode 2 = RGB).</summary>
+    private static int LevelToPercent(int level, int levels)
+    {
+        var midpoint = (level + 0.5) * 256.0 / levels;          // 0..256
+        var pct = midpoint / 255.0 * 100.0;
+        return (int)Math.Round(Math.Clamp(pct, 0, 100));
+    }
+
+    // ── Band/row helpers ─────────────────────────────────────────────────────
+
+    /// <summary>Distinct colour-cube indices that appear anywhere in the given band, in first-seen order.</summary>
+    private static List<int> ColoursInBand(int[] cubeIndex, int width, int bandTop, int bandHeight)
+    {
+        var seen = new HashSet<int>();
+        var order = new List<int>();
+        for (var dy = 0; dy < bandHeight; dy++)
+        {
+            var rowBase = (bandTop + dy) * width;
+            for (var x = 0; x < width; x++)
+            {
+                var cube = cubeIndex[rowBase + x];
+                if (cube >= 0 && seen.Add(cube)) order.Add(cube);
+            }
+        }
+        return order;
+    }
+
+    /// <summary>
+    /// Appends one colour's Sixel-encoded row for the given band (RLE-compressed).
+    /// Each output character encodes up to 6 vertical pixels via bits 0..5
+    /// (bit set = pixel belongs to <paramref name="targetCube"/>), offset by 0x3F.
+    /// </summary>
+    private static void AppendSixelRow(
+        StringBuilder sb, int[] cubeIndex, int targetCube, int width, int bandTop, int bandHeight)
+    {
+        var x = 0;
+        while (x < width)
+        {
+            var value = SixelValueAt(cubeIndex, targetCube, width, bandTop, bandHeight, x);
+            var run = 1;
+            while (x + run < width &&
+                   SixelValueAt(cubeIndex, targetCube, width, bandTop, bandHeight, x + run) == value)
+                run++;
+
+            var ch = (char)(0x3F + value);
+            if (run >= 4)
+                sb.Append('!').Append(run).Append(ch);
+            else
+                sb.Append(ch, run);
+
+            x += run;
+        }
+    }
+
+    private static int SixelValueAt(
+        int[] cubeIndex, int targetCube, int width, int bandTop, int bandHeight, int x)
+    {
+        var v = 0;
+        for (var dy = 0; dy < bandHeight; dy++)
+            if (cubeIndex[(bandTop + dy) * width + x] == targetCube)
+                v |= 1 << dy;
+        return v;
+    }
+}

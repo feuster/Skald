@@ -16,5 +16,9 @@
   "sound": {
     "enabled": true,
     "volume": 80
+  },
+  "graphics": {
+    "mode": "auto",
+    "sixelColorLevels": 6
   }
 }

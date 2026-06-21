@@ -41,6 +41,31 @@ public sealed class InterpreterConfig
 
     [JsonPropertyName("sound")]
     public SoundConfig Sound { get; set; } = new();
+
+    [JsonPropertyName("graphics")]
+    public GraphicsConfig Graphics { get; set; } = new();
+}
+
+/// <summary>Rendering strategy for Z-Machine v6 pixel graphics in the terminal host.</summary>
+public enum GraphicsMode
+{
+    /// <summary>Auto-detect Sixel support via <c>SixelCapability.Detect()</c>; falls back to half-block rendering.</summary>
+    Auto,
+    /// <summary>Always render pictures as DEC Sixel graphics (see <c>Skald.Sound.SixelEncoder</c>).</summary>
+    Sixel,
+    /// <summary>Always render pictures as Unicode half-block characters (▄) with 24-bit ANSI colour.</summary>
+    HalfBlock
+}
+
+public sealed class GraphicsConfig
+{
+    [JsonPropertyName("mode")]
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public GraphicsMode Mode { get; set; } = GraphicsMode.Auto;
+
+    /// <summary>Quantisation levels per RGB channel for Sixel output (2–16). Default 6 (6³=216 colours).</summary>
+    [JsonPropertyName("sixelColorLevels")]
+    public int SixelColorLevels { get; set; } = 6;
 }
 
 public sealed class FontConfig
