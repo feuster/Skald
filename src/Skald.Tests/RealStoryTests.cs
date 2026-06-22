@@ -1,5 +1,7 @@
 using Skald.Classic;
+using Skald.Graphic;
 using Skald.Large;
+using Skald.Sound;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -20,16 +22,25 @@ public sealed class RealStoryTests
 
     private static string? FindStory(string name)
     {
-        // Search order: project GAME/, test testfiles/, current dir
-        var candidates = new[]
+        // Walk up from the test assembly's output directory looking for a
+        // GAME/ folder containing the file. This is robust against changes
+        // in build-output depth (bin/obj structure, RID subfolders, etc.) —
+        // a previous hardcoded "go up exactly 6 levels" approach silently
+        // overshot by one directory (landed one level above the repo root),
+        // which meant every RealStoryTests test was unknowingly skipping.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
         {
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..",
-                "GAME", name),
-            Path.Combine(AppContext.BaseDirectory, "testfiles", name),
-            Path.Combine("GAME", name),
-        };
-        return candidates.Select(Path.GetFullPath)
-                         .FirstOrDefault(File.Exists);
+            var candidate = Path.Combine(dir.FullName, "GAME", name);
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+
+        var testfilesCandidate = Path.Combine(AppContext.BaseDirectory, "testfiles", name);
+        if (File.Exists(testfilesCandidate)) return testfilesCandidate;
+
+        var cwdCandidate = Path.GetFullPath(Path.Combine("GAME", name));
+        return File.Exists(cwdCandidate) ? cwdCandidate : null;
     }
 
     // ── Helper ────────────────────────────────────────────────────────────
@@ -151,5 +162,55 @@ public sealed class RealStoryTests
 
         Assert.True(ok, error ?? "Trinity failed");
         Assert.True(output.Length > 20);
+    }
+
+    // ── v6 (GraphicMachine) helper ────────────────────────────────────
+
+    private static (bool ok, string output, string? error) RunGraphicSteps(
+        string storyPath, string? blorbPath, int maxSteps = 2000)
+    {
+        var data = File.ReadAllBytes(storyPath);
+        var io   = new MockIO();
+        for (var i = 0; i < 20; i++) io.EnqueueLine("");
+
+        var machine = new GraphicMachine();
+        machine.SetIO(io);
+        if (blorbPath is not null && File.Exists(blorbPath))
+        {
+            var blorb = BlorbResourceMap.Load(blorbPath);
+            if (blorb.IsOk) machine.SetBlorbResources(blorb.Value!);
+        }
+
+        var bootResult = machine.Boot(data);
+        if (!bootResult.IsOk)
+            return (false, io.Output, bootResult.Error);
+
+        for (var i = 0; i < maxSteps; i++)
+        {
+            var step = machine.Step();
+            if (!step.IsOk)  return (false, io.Output, step.Error);
+            if (!step.Value) break;   // @quit
+        }
+
+        return (true, io.Output, null);
+    }
+
+    // ── Zork Zero (v6) ─────────────────────────────────────────────────
+
+    [Fact]
+    public void ZorkZero_V6_BootsAndProducesOutput()
+    {
+        var storyPath = FindStory("ZorkZero.z6");
+        if (storyPath is null) { _out.WriteLine("SKIP: ZorkZero.z6 not found"); return; }
+        var blorbPath = FindStory("ZorkZero.blb");
+
+        var (ok, output, error) = RunGraphicSteps(storyPath, blorbPath, 50000);
+
+        _out.WriteLine($"Output ({output.Length} chars):");
+        _out.WriteLine(output.Length > 4000 ? output[..2000] + "…[gekürzt]…" + output[^2000..] : output);
+        if (error != null) _out.WriteLine($"Error: {error}");
+
+        Assert.True(ok, error ?? "ZorkZero failed");
+        Assert.True(output.Length > 0, "Expected non-empty output");
     }
 }

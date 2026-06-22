@@ -91,7 +91,13 @@ public sealed class GraphicMachine : MachinePluginBase
                                         _text, _dict, _io, _sound);
         // v6: InitialPC in the header is a PACKED routine address, not a byte
         // address (Z-Machine Standard 1.1 §5.2). Must be resolved before use.
-        _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC);
+        // ResolveRoutineAddress() yields the routine's HEADER address (the
+        // 1-byte locals-count prefix per Spec §5.2/§6.3.1), not its first
+        // instruction — same as every CALL elsewhere (see ExecutionLoop.EnterRoutine,
+        // which does `_mem.ReadByte(addr++)` to skip that byte). v6 has no
+        // default-value words after the count byte (those only exist in v3/v4),
+        // so the first real instruction is exactly routineAddr + 1.
+        _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;
 
         // ── v6 window model ────────────────────────────────────────────
         _windows = new Skald.Graphics.WindowManager();
@@ -172,7 +178,7 @@ public sealed class GraphicMachine : MachinePluginBase
         _mem.Reset();
         _stack.Reset();
         WriteInterpreterHeader(_mem);
-        _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC);
+        _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
         _windows?.Initialise(_io.ScreenWidth, _io.ScreenHeight);
         return Result.Ok();
     }
@@ -190,7 +196,7 @@ public sealed class GraphicMachine : MachinePluginBase
 
     // ── Private ───────────────────────────────────────────────────────────
 
-    private static void WriteInterpreterHeader(MemoryManager mem)
+    private void WriteInterpreterHeader(MemoryManager mem)
     {
         // Interpreter number 6 = Apple Macintosh (most common for v6 games)
         _ = mem.WriteByte(0x1E, 6);
@@ -199,6 +205,36 @@ public sealed class GraphicMachine : MachinePluginBase
         // Standard revision 1.1
         _ = mem.WriteByte(0x32, 1);
         _ = mem.WriteByte(0x33, 1);
+
+        // Screen/font size header fields (Z-Machine Standard 1.1 §8.4, §11.1).
+        // v6 games compute pixel-based layouts (window sizes, margins, centring)
+        // directly from these fields during early startup; if they're left at
+        // the story file's shipped defaults (typically 0) the very first such
+        // calculation divides by zero. ClassicMachine writes the same fields for
+        // v5 — mirrored here. We model "1 pixel unit = 1 character cell" since
+        // our IZMachineIO surface is character-cell based, not true-pixel.
+        var screenW = _io.ScreenWidth  > 0 ? _io.ScreenWidth  : 80;
+        var screenH = _io.ScreenHeight > 0 ? _io.ScreenHeight : 24;
+
+        mem.WriteByteUnchecked(0x20, (byte)Math.Min(255, screenH));   // screen height (lines)
+        mem.WriteByteUnchecked(0x21, (byte)Math.Min(255, screenW));   // screen width (chars)
+        mem.WriteWordUnchecked(0x22, (ushort)screenW);                 // screen width in units (px)
+        mem.WriteWordUnchecked(0x24, (ushort)screenH);                 // screen height in units (px)
+        mem.WriteByteUnchecked(0x26, 1);                               // font width in units
+        mem.WriteByteUnchecked(0x27, 1);                               // font height in units
+
+        // Flags1: advertise colour/sound/style/timed-input support (mirrors
+        // ClassicMachine's v>=4 branch — v6 games gate features on these bits).
+        var flags1 = mem.ReadByte(0x01).OrDefault(0);
+        var colourBit = (byte)(_io.SupportsColor  ? 0x01 : 0x00);
+        var soundBit  = (byte)(_sound.IsAvailable ? 0x20 : 0x00);
+        // Bit 0: colours; bits 2–4: bold/italic/fixed; bit 5: sound; bit 7: timed input.
+        flags1 = (byte)((flags1 & 0x40) | colourBit | 0x1C | soundBit | 0x80);
+        mem.WriteByteUnchecked(0x01, flags1);
+
+        if (!_sound.IsAvailable)
+            mem.WriteWordUnchecked(0x10,
+                (ushort)(mem.ReadWord(0x10).OrDefault(0) & ~0x0080));
     }
 }
 

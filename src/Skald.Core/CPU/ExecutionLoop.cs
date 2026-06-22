@@ -74,6 +74,28 @@ public sealed class ExecutionLoop
     // PC is a plain field so it can be passed by ref to Decode / ReadBranch
     public int PC;
 
+    // Ring buffer of the last few decoded instructions (PC *before* decode,
+    // opcode class, opcode number) — included in "Unknown opcode"/execution
+    // error messages to make PC-desync bugs (a preceding instruction that
+    // consumed the wrong number of operand/store/branch bytes) diagnosable
+    // without external tooling.
+    private const int TraceSize = 12;
+    private readonly (int pc, OpcodeClass cls, int op, ushort[] ops)[] _trace = new (int, OpcodeClass, int, ushort[])[TraceSize];
+    private int _traceIdx;
+
+    private string DumpTrace()
+    {
+        var parts = new List<string>(TraceSize);
+        for (var i = 0; i < TraceSize; i++)
+        {
+            var slot = _trace[(_traceIdx + i) % TraceSize];
+            if (slot.ops is null) continue;
+            var opsStr = string.Join(",", slot.ops);
+            parts.Add($"0x{slot.pc:X}:{slot.cls}/0x{slot.op:X2}({opsStr})");
+        }
+        return string.Join(" -> ", parts);
+    }
+
     // Output stream 3 stack (memory output, max 16 — Spec §7.1.2.1)
     private readonly record struct Stream3Slot(int BaseAddr, int WritePtr);
     private readonly Stack<Stream3Slot> _stream3       = new();
@@ -105,9 +127,12 @@ public sealed class ExecutionLoop
 
     public Result<bool> Step()
     {
+        var pcBefore = PC;
         try
         {
             var instr = _decoder.Decode(ref PC);
+            _trace[_traceIdx] = (pcBefore, instr.Class, instr.Opcode, instr.Operands);
+            _traceIdx = (_traceIdx + 1) % TraceSize;
             return Execute(instr);
         }
         catch (ZMachineRestartException)
@@ -116,7 +141,7 @@ public sealed class ExecutionLoop
         }
         catch (Exception ex)
         {
-            return Result<bool>.Fail($"Execution error at PC=0x{PC:X}: {ex.Message}");
+            return Result<bool>.Fail($"Execution error at PC=0x{PC:X}: {ex.Message} | trace: {DumpTrace()}");
         }
     }
 
@@ -317,14 +342,14 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_Div(ushort[] ops)
     {
-        if (ops[1] == 0) return Result<bool>.Fail("Division by zero (@div).");
+        if (ops[1] == 0) return Result<bool>.Fail($"Division by zero (@div) at PC=0x{PC:X} | trace: {DumpTrace()}");
         Store((ushort)((short)ops[0] / (short)ops[1]));
         return Continue();
     }
 
     private Result<bool> Op_Mod(ushort[] ops)
     {
-        if (ops[1] == 0) return Result<bool>.Fail("Division by zero (@mod).");
+        if (ops[1] == 0) return Result<bool>.Fail($"Division by zero (@mod) at PC=0x{PC:X} | trace: {DumpTrace()}");
         Store((ushort)((short)ops[0] % (short)ops[1]));
         return Continue();
     }
@@ -1120,7 +1145,7 @@ public sealed class ExecutionLoop
 
     private Result<bool> HandleUnknownOpcode(Instruction instr)
     {
-        var msg = $"Unknown opcode: class={instr.Class} op=0x{instr.Opcode:X2} at PC=0x{PC:X}";
+        var msg = $"Unknown opcode: class={instr.Class} op=0x{instr.Opcode:X2} at PC=0x{PC:X} | trace: {DumpTrace()}";
         if (OnRuntimeError is not null)
         {
             var r = OnRuntimeError(msg);
