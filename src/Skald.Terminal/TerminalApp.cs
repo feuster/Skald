@@ -623,7 +623,17 @@ public class TerminalIO : IZMachineIO
             parts.Append($"on #{_currentBg.ToCss().TrimStart('#')} ");
 
         var markup = parts.ToString().TrimEnd() + "]";
-        AnsiConsole.Markup($"{markup}{Markup.Escape(text)}[/]");
+        try
+        {
+            AnsiConsole.Markup($"{markup}{Markup.Escape(text)}[/]");
+        }
+        catch (Exception)
+        {
+            // Defensive fallback: an unexpected colour/markup value must never crash
+            // the whole game loop (see Bug #34 — true-colour "inherit" sentinel).
+            // Print the plain text so the game keeps running even if styling fails.
+            Console.Write(text);
+        }
     }
 
     public void SetTextStyle(TextStyle style) => _currentStyle = style;

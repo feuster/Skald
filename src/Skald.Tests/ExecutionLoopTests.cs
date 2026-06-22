@@ -267,6 +267,64 @@ public sealed class ExecutionLoopTests
         Assert.Contains("zero", r.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    // ── set_colour (Bug #34: true-colour "inherit" sentinel crashed the renderer) ────────
+    // VAR-encoded 2OP set_colour: opcode byte 0xDB (0xC0 | 0x1B), type byte 0x0F
+    // (2 large-const operands), so 16-bit values like 0xFFFF can be expressed.
+
+    [Fact]
+    public void Op_SetColour_InheritValue_FallsBackToDefault()
+    {
+        // fg=2 (black), bg=0xFFFF (-1 = "the colour it would have inherited")
+        var (loop, io, _) = MakeLoop(
+            0xDB, 0x0F,
+            0x00, 0x02,
+            0xFF, 0xFF,
+            0xBA);
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.Equal(ZColor.Default, io.LastBg);
+    }
+
+    [Fact]
+    public void Op_SetColour_ZeroValue_FallsBackToDefault()
+    {
+        // fg=0 ("stays the same as it currently is")
+        var (loop, io, _) = MakeLoop(
+            0xDB, 0x0F,
+            0x00, 0x00,
+            0x00, 0x01,
+            0xBA);
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.Equal(ZColor.Default, io.LastFg);
+    }
+
+    [Fact]
+    public void Op_SetColour_TrueColourValue_DecodesToHex()
+    {
+        // raw=31 (0x001F): r5=31,g5=0,b5=0 -> pure red, decodes to #FF0000
+        var (loop, io, _) = MakeLoop(
+            0xDB, 0x0F,
+            0x00, 0x1F,
+            0x00, 0x01,
+            0xBA);
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.Equal("#FF0000", io.LastFg.Hex);
+    }
+
+    [Fact]
+    public void Op_SetColour_NamedColour_PassesThrough()
+    {
+        var (loop, io, _) = MakeLoop(
+            0xDB, 0x0F,
+            0x00, 0x03,   // fg = 3 (red)
+            0x00, 0x01,
+            0xBA);
+        loop.Step();
+        Assert.Equal((byte)3, io.LastFg.Index);
+    }
+
     [Fact]
     public void UnknownOpcode_WithRuntimeErrorDelegate_Continues()
     {

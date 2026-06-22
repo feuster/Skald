@@ -783,12 +783,41 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_SetColour(ushort[] ops)
     {
-        // set_colour fg bg (2OP 0x1B, v5+)
-        // Colour values 1=default, 2=black ... 9=white
-        var fg = new ZColor((byte)ops[0]);
-        var bg = ops.Length > 1 ? new ZColor((byte)ops[1]) : ZColor.Default;
+        // set_colour fg bg (2OP 0x1B, v5+; window operand in v6 ignored — we have no
+        // independent per-window foreground/background tracking yet)
+        //
+        // Colour value semantics (Z-Machine Standard 1.1 §8.3.1 + True Colour amendment):
+        //   0       = "stays the same as it currently is"   -> safe fallback: Default
+        //   1       = "default colour for this kind of element"
+        //   2-9     = the 8 named colours (ZColor.Index)
+        //   16-65534= true-colour, 15-bit RGB (5 bits/channel, bbbbb ggggg rrrrr)
+        //   65535   = -1 = "the colour it would have inherited" (transparent) -> Default
+        // Values 10-15 are reserved/unused; also map to Default rather than an
+        // out-of-range ZColor index (which previously crashed the renderer, see Bug #34).
+        var fg = ResolveSetColourValue(ops[0]);
+        var bg = ops.Length > 1 ? ResolveSetColourValue(ops[1]) : ZColor.Default;
         _io.SetColor(fg, bg);
         return Continue();
+    }
+
+    private static ZColor ResolveSetColourValue(ushort raw) => raw switch
+    {
+        0      => ZColor.Default,
+        1      => ZColor.Default,
+        >= 2 and <= 9 => new ZColor((byte)raw),
+        0xFFFF => ZColor.Default,
+        _ when raw is < 16 => ZColor.Default,   // reserved 10-15
+        _ => DecodeTrueColour(raw),
+    };
+
+    /// <summary>Decodes a Z-Machine true-colour 15-bit RGB value (5 bits/channel) to a hex ZColor.</summary>
+    private static ZColor DecodeTrueColour(ushort raw)
+    {
+        static byte Scale5(int v5) => (byte)Math.Round(v5 * 255.0 / 31.0);
+        var r = Scale5(raw & 0x1F);
+        var g = Scale5((raw >> 5) & 0x1F);
+        var b = Scale5((raw >> 10) & 0x1F);
+        return ZColor.FromHex($"#{r:X2}{g:X2}{b:X2}");
     }
 
     private Result<bool> Op_EraseLine(ushort[] ops)

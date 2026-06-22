@@ -26,7 +26,9 @@ public sealed class MockIO : IZMachineIO
     public void Print(string text)                     => PrintedLines.Add(text);
     public void PrintLine()                            => PrintedLines.Add("\n");
     public void SetTextStyle(TextStyle style)          { }
-    public void SetColor(ZColor fg, ZColor bg)         { }
+    public ZColor LastFg { get; private set; } = ZColor.Default;
+    public ZColor LastBg { get; private set; } = ZColor.Default;
+    public void SetColor(ZColor fg, ZColor bg)         { LastFg = fg; LastBg = bg; }
     public void ShowStatusLine(string l, string r)     => StatusHistory.Add($"{l}|{r}");
     public void SplitWindow(int lines)                 { }
     public void SetWindow(int window)                  { }
