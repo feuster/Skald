@@ -154,7 +154,7 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 260 Tests).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 261/261 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -206,7 +206,7 @@ src/
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (260)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (261)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -835,6 +835,7 @@ Byte-Adresse.
 | `unicode.z5` | Unicode-Input/Output |
 | `curses.z5` | Real-World-Test für `@read_char`-Modus (Intro-Skip mit Leertaste) |
 | `zork1.z1` + `zork1.z3` | Testet korrekte Story-Datei-Priorisierung (z3 vor z1) |
+| `ZorkZero.z6` (+ `.blb`) | v6 `GraphicMachine` Boot-Test — deckte Bugs #31/#32 auf |
 
 Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der Build-Ausgabe.
 
@@ -874,13 +875,16 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 28 | `ConfigureHostOptions(o => ...)` mit falscher Lambda-Arität (`Action<HostOptions>` statt `Action<HostBuilderContext,HostOptions>`) → Compile-Fehler | `(_, o) => o.ShutdownTimeout = ...` |
 | 29 | `Headers.CacheControl`-Property unsicher bzgl. Kompatibilität | String-Indexer `Headers["Cache-Control"]` verwendet |
 | 30 | Mehrfache "Fix wirkt nicht"-Meldungen trotz grünem Build — Ursache: veraltete Build-Artefakte (`publish\skald.exe` >1 Monat alt, `dist\win-x64\skald.exe` ebenfalls veraltet) wurden möglicherweise statt frisch gebautem Code ausgeführt | Kein Code-Fix — als Umgebungs-Fallstrick in Abschnitt 0 dokumentiert; PowerShell-MCP-Zugriff etabliert um Server-Verhalten direkt zu verifizieren statt zu spekulieren |
+| 31 | **`GraphicMachine.Boot()`/`Restart()` setzten `_loop.PC` direkt auf `ResolveRoutineAddress(InitialPC)`** — das ist die Routinen-HEADER-Adresse (1-Byte Locals-Zähler), nicht die erste Instruktion. Jedes v6-Spiel crashte sofort bei der ALLERERSTEN Instruktion mit `Unknown opcode: class=Op2 op=0x00` (das Locals-Byte wurde als Opcode dekodiert) | `+ 1` ergänzt (analog zu `ExecutionLoop.EnterRoutine`s `_mem.ReadByte(addr++)`); v6 hat wie v5 keine Default-Value-Wörter nach dem Zähler-Byte |
+| 32 | **`GraphicMachine.WriteInterpreterHeader` schrieb NUR Interpreter-Nummer/-Version/Std-Revision** — die Screen-/Font-Size-Header-Felder (`0x20`–`0x27`) und Flags1 blieben auf den Story-Datei-Defaults (meist 0). v6-Spiele berechnen Fenster-Layouts direkt aus diesen Feldern → erste Division durch die ungesetzte Font-Breite crasht mit `Division by zero (@div)`, bevor irgendein Spieltext ausgegeben wird | Felder analog zu `ClassicMachine`s v≥5-Zweig ergänzt (Screen-Breite/Höhe in Zeichen UND Pixel-Einheiten, Font-Breite/-Höhe=1, Flags1 Farbe/Sound/Stil/Timed-Input-Bits) — Modell "1 Pixel-Einheit = 1 Zeichenzelle" passend zur zeichenbasierten `IZMachineIO` |
+| 33 | **`RealStoryTests.FindStory()` ging exakt 6 Verzeichnisebenen vom Test-Output-Ordner hoch** (`bin/Debug/net10.0/..×6/GAME/`) — landete dadurch EINE Ebene zu hoch (`C:\AI\GAME` statt `C:\AI\Skald\GAME`). Alle `RealStoryTests` (Zork1, Praxix, Trinity, Jigsaw, Czech, ZorkZero) liefen seitdem unbemerkt als No-Op-Skip durch (Test "bestand", weil er nie wirklich lief) — keine dieser Story-Dateien wurde je tatsächlich gegen den Interpreter getestet | Robuste Verzeichnis-Aufwärtssuche (`DirectoryInfo.Parent`-Schleife bis `GAME/{name}` gefunden) statt fixer `..`-Anzahl; deckte beim ersten echten Lauf sofort Bug #31 und #32 auf |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (260 Tests)
+- **Tests:** `dotnet test Skald.sln` (261 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -947,7 +951,8 @@ src/Skald.Core/
   Result.cs                          ✅
   CPU/
     MachinePluginBase.cs             ✅
-    ExecutionLoop.cs                 ✅ (ReadChar-Timeout, buf[1]-Fix)
+    ExecutionLoop.cs                 ✅ (ReadChar-Timeout, buf[1]-Fix; Instruktions-Trace-Ringpuffer
+                                        für "Unknown opcode"/Div-durch-Null-Diagnose, s. unten)
     OpcodeDispatcher.cs              ✅
     ZStack.cs                        ✅
   Config/
@@ -984,7 +989,8 @@ src/Skald.Large/
 
 src/Skald.Graphic/
   Skald.Graphic.csproj
-  GraphicMachine.cs                  ✅
+  GraphicMachine.cs                  ✅ (PC+1 nach Routinen-Resolve, Screen-/Font-Size-Header,
+                                        s. Bug #31/#32)
 
 src/Skald.Sound/
   Skald.Sound.csproj
@@ -1033,9 +1039,11 @@ src/Skald.Tests/
   ExecutionLoopTests.cs              ✅
   ClassicMachineIntegrationTests.cs  ✅
   TerminalIOTests.cs                 ✅
+  RealStoryTests.cs                   ✅ `FindStory()` robuste Aufwärtssuche (Bug #33);
+                                        ZorkZero_V6_BootsAndProducesOutput neu
   SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
-  ... (weitere Testdateien, 260 Tests gesamt)
+  ... (weitere Testdateien, 261 Tests gesamt)
   testfiles/README.md
 
 installer/
