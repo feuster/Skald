@@ -512,7 +512,7 @@ public class TerminalIO : IZMachineIO
     private TextReader?  _commandPlayback;
 
     private readonly System.Text.StringBuilder _wordBuf = new();
-    private int _column = 0;
+    protected int _column = 0;
 
     public TerminalIO(InterpreterConfig? config = null)
     {
@@ -729,6 +729,13 @@ public class TerminalIO : IZMachineIO
         {
             var windowBase = _activeWindow == 1 ? Console.WindowTop : 0;
             Console.SetCursorPosition(column - 1, windowBase + row - 1);
+            // Keep the word-wrap column tracker (used by Print()/WriteStyledTracked)
+            // in sync with the REAL cursor position. Without this, _column kept
+            // whatever stale value was left over from a PREVIOUS Print() call in a
+            // different window, causing the next Print() to insert a spurious wrap
+            // newline (moving the cursor away from the position we just set) before
+            // it even started writing the new text (see Bug #38).
+            _column = Math.Max(0, column - 1);
         }
         catch { }
     }

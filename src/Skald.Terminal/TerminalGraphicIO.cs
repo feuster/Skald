@@ -86,6 +86,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             Console.SetCursorPosition(
                 Math.Max(0, colOrigin + column - 1),
                 Math.Max(0, ScreenTopRow() + rowOrigin + row - 1));
+            // See Bug #38: keep the shared word-wrap column tracker in sync with
+            // the real cursor position so the next Print() doesn't insert a
+            // spurious wrap newline based on stale state from a different window.
+            _column = Math.Max(0, colOrigin + column - 1);
         }
         catch { }
     }
