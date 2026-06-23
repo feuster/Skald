@@ -1,0 +1,103 @@
+using Skald.Graphics;
+using Xunit;
+
+namespace Skald.Tests;
+
+public sealed class WindowManagerTests
+{
+    private static WindowManager Make(int screenW = 80, int screenH = 24)
+    {
+        var w = new WindowManager();
+        w.Initialise(screenW, screenH);
+        return w;
+    }
+
+    [Fact]
+    public void Initialise_Window0_FillsWholeScreen()
+    {
+        var w = Make(80, 24);
+        Assert.Equal(1,  w.Get(0, WindowManager.P_Y));
+        Assert.Equal(1,  w.Get(0, WindowManager.P_X));
+        Assert.Equal(24, w.Get(0, WindowManager.P_HEIGHT));
+        Assert.Equal(80, w.Get(0, WindowManager.P_WIDTH));
+    }
+
+    [Fact]
+    public void Initialise_Window1_HasZeroHeight()
+    {
+        var w = Make(80, 24);
+        Assert.Equal(0, w.Get(1, WindowManager.P_HEIGHT));
+    }
+
+    [Fact]
+    public void TileSplit_Window1_GetsTopLeftWithGivenHeight()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(4);
+        Assert.Equal(1, w.Get(1, WindowManager.P_Y));
+        Assert.Equal(1, w.Get(1, WindowManager.P_X));
+        Assert.Equal(4, w.Get(1, WindowManager.P_HEIGHT));
+        Assert.Equal(80, w.Get(1, WindowManager.P_WIDTH));
+    }
+
+    [Fact]
+    public void TileSplit_Window0_IsPlacedJustBelowWindow1()
+    {
+        // Z-Machine Standard 1.1 §8.6.2 commentary on split_window under v6:
+        // window 0 is tiled just below window 1, with its height shortened.
+        var w = Make(80, 24);
+        w.TileSplit(4);
+        Assert.Equal(5,  w.Get(0, WindowManager.P_Y));      // 1 + 4
+        Assert.Equal(20, w.Get(0, WindowManager.P_HEIGHT)); // 24 - 4
+    }
+
+    [Fact]
+    public void TileSplit_FullScreen_Window0Disappears()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(24);
+        Assert.Equal(0, w.Get(0, WindowManager.P_HEIGHT));
+    }
+
+    [Fact]
+    public void TileSplit_ZeroLines_UnsplitsScreen()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(4);
+        w.TileSplit(0);
+        Assert.Equal(0,  w.Get(1, WindowManager.P_HEIGHT));
+        Assert.Equal(24, w.Get(0, WindowManager.P_HEIGHT));
+        Assert.Equal(1,  w.Get(0, WindowManager.P_Y));
+    }
+
+    [Fact]
+    public void TileSplit_ClampsToScreenHeight()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(100);
+        Assert.Equal(24, w.Get(1, WindowManager.P_HEIGHT));
+        Assert.Equal(0,  w.Get(0, WindowManager.P_HEIGHT));
+    }
+
+    [Fact]
+    public void TileSplit_NegativeLines_ClampsToZero()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(-5);
+        Assert.Equal(0,  w.Get(1, WindowManager.P_HEIGHT));
+        Assert.Equal(24, w.Get(0, WindowManager.P_HEIGHT));
+    }
+
+    [Fact]
+    public void Snapshot_ReflectsTileSplitForBothWindows()
+    {
+        var w = Make(80, 24);
+        w.TileSplit(3);
+        var snap = w.Snapshot();
+        var win0 = Array.Find(snap, s => s.Window == 0)!;
+        var win1 = Array.Find(snap, s => s.Window == 1)!;
+        Assert.Equal(3, win1.Height);
+        Assert.Equal(4, win0.Y);
+        Assert.Equal(21, win0.Height);
+    }
+}

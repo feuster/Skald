@@ -103,6 +103,7 @@ public sealed class GraphicMachine : MachinePluginBase
         _windows = new Skald.Graphics.WindowManager();
         _windows.Initialise(_io.ScreenWidth, _io.ScreenHeight);
         _loop.Windows = _windows;
+        if (_io is IGraphicIO g0) g0.ApplyWindowLayout(_windows.Snapshot());
 
         // ── Blorb picture callbacks ────────────────────────────────────
         if (_blorb is not null)
@@ -180,6 +181,7 @@ public sealed class GraphicMachine : MachinePluginBase
         WriteInterpreterHeader(_mem);
         _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
         _windows?.Initialise(_io.ScreenWidth, _io.ScreenHeight);
+        if (_windows is not null && _io is IGraphicIO g1) g1.ApplyWindowLayout(_windows.Snapshot());
         return Result.Ok();
     }
 

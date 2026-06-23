@@ -500,7 +500,7 @@ public class TerminalIO : IZMachineIO
     protected readonly InterpreterConfig _config;
 
     private int  _upperLines   = 0;
-    private int  _activeWindow = 0;
+    protected int  _activeWindow = 0;
     private bool _buffering    = true;
 
     private TextStyle _currentStyle = TextStyle.Roman;
@@ -556,7 +556,7 @@ public class TerminalIO : IZMachineIO
         _transcript?.WriteLine();
     }
 
-    private void FlushWordBuffer()
+    protected void FlushWordBuffer()
     {
         if (_wordBuf.Length == 0) return;
         var text = _wordBuf.ToString();
@@ -723,7 +723,7 @@ public class TerminalIO : IZMachineIO
         }
     }
 
-    public void SetCursor(int row, int column)
+    public virtual void SetCursor(int row, int column)
     {
         try
         {

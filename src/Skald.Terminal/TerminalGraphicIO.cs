@@ -22,10 +22,51 @@ namespace Skald.Terminal;
 /// </summary>
 internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 {
+    private WindowLayout[]? _layout;
+
     public TerminalGraphicIO(InterpreterConfig? config = null)
         : base(config) { }
 
+    /// <summary>
+    /// Resolves the on-screen origin (0-based row/col, before the
+    /// Console.WindowTop scroll offset) of the given v6 window from the
+    /// layout snapshot last pushed via ApplyWindowLayout. Falls back to
+    /// (0,0) if no layout has been received yet (shouldn't normally happen
+    /// — GraphicMachine.Boot() pushes an initial snapshot immediately).
+    /// </summary>
+    private (int row, int col) GetWindowOrigin(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window)
+                    return (w.Y - 1, w.X - 1);
+        return (0, 0);
+    }
+
+    // ── IZMachineIO override ───────────────────────────────────────
+
+    /// <summary>
+    /// Overrides TerminalIO's simple v3-5 two-window cursor model (which only
+    /// knows "window 0" and "window 1 = top N lines") with the real v6 window
+    /// origin from the latest ApplyWindowLayout snapshot. Without this, @set_cursor
+    /// calls into any v6 window other than the implicit upper/lower split land at
+    /// the wrong screen position (see Bug #35/#36).
+    /// </summary>
+    public override void SetCursor(int row, int column)
+    {
+        try
+        {
+            var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
+            Console.SetCursorPosition(
+                Math.Max(0, colOrigin + column - 1),
+                Math.Max(0, Console.WindowTop + rowOrigin + row - 1));
+        }
+        catch { }
+    }
+
     // ── IGraphicIO ────────────────────────────────────────────────────────
+
+    public void ApplyWindowLayout(WindowLayout[] windows) => _layout = windows;
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
@@ -34,6 +75,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var img = Skald.Sound.PngDecoder.Decode(pngData);
             if (img is not null)
             {
+                PositionCursor(x, y);
                 if (ShouldUseSixel())
                     RenderSixel(img);
                 else
@@ -43,6 +85,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         }
 
         // Fallback: placeholder panel
+        PositionCursor(x, y);
         var sizeInfo = "";
         if (pngData is not null)
         {
@@ -57,6 +100,29 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     .Padding(0, 0));
         }
         catch { Console.WriteLine($"[Picture {picNum}{sizeInfo}]"); }
+    }
+
+    /// <summary>
+    /// Moves the console cursor to the (x, y) pixel position the game asked the
+    /// picture/erase to be drawn at. We model "1 pixel unit = 1 character cell"
+    /// (see GraphicMachine.WriteInterpreterHeader), so x/y map directly onto
+    /// column/row. Coordinates are 1-based and window-relative, same convention
+    /// as @set_cursor (TerminalIO.SetCursor) — without this, every draw_picture
+    /// call just prints at whatever the current cursor position happens to be,
+    /// which stacks unrelated picture tiles vertically in column 0 instead of
+    /// composing them into the banner/border the game intends (see Bug #35).
+    /// </summary>
+    private void PositionCursor(int x, int y)
+    {
+        FlushWordBuffer();
+        try
+        {
+            var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
+            Console.SetCursorPosition(
+                Math.Max(0, colOrigin + x - 1),
+                Math.Max(0, Console.WindowTop + rowOrigin + y - 1));
+        }
+        catch { }
     }
 
     /// <summary>
@@ -168,12 +234,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     public void ErasePictureArea(int x, int y, int height, int width)
     {
-        // Approximate: output blank lines proportional to pixel height.
-        // In a character-cell terminal 1 line ≈ font-height pixels.
-        // We use a conservative 1-line-per-16-pixels estimate.
-        var lines = Math.Max(1, height / 16);
+        // Position at the picture's top-left, then blank out its footprint
+        // row by row (proportional to pixel height/width — 1 unit = 1 cell).
+        PositionCursor(x, y);
+        var lines = Math.Max(1, height);
+        var cols  = Math.Max(1, width);
+        var blank = new string(' ', cols);
+        var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
         for (var i = 0; i < lines; i++)
-            Console.WriteLine();
+        {
+            try
+            {
+                Console.SetCursorPosition(
+                    Math.Max(0, colOrigin + x - 1),
+                    Math.Max(0, Console.WindowTop + rowOrigin + y - 1 + i));
+                Console.Write(blank);
+            }
+            catch { }
+        }
     }
 
     public void ScrollWindowPixels(int window, int pixels)
@@ -185,12 +263,5 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             for (var i = 0; i < lines; i++)
                 Console.WriteLine();
         }
-    }
-
-    public void ApplyWindowLayout(WindowLayout[] windows)
-    {
-        // No visual repaint needed for terminal — the active window
-        // change is already handled via SetWindow/SetCursor from IO.
-        // We could in future reposition the Spectre live-display here.
     }
 }

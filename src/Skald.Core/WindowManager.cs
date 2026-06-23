@@ -41,6 +41,8 @@ public sealed class WindowManager
 
     private readonly int[][] _props;
     private int _active = 0;
+    private int _screenW;
+    private int _screenH;
 
     public int ActiveWindow => _active;
 
@@ -62,6 +64,9 @@ public sealed class WindowManager
     {
         for (var i = 0; i < WindowCount; i++)
             _props[i] = new int[PropertyCount];
+
+        _screenW = screenPxW;
+        _screenH = screenPxH;
 
         // Window 0: lower text window — fills entire screen
         _props[0][P_Y]          = 1;
@@ -140,6 +145,29 @@ public sealed class WindowManager
         if ((uint)window >= WindowCount) return;
         _props[window][P_LEFT_MARGIN]  = left;
         _props[window][P_RIGHT_MARGIN] = right;
+    }
+
+    /// <summary>
+    /// Classic v3-5 split_window backward-compatibility behaviour for v6
+    /// (Z-Machine Standard 1.1 §8.6.2 commentary): windows 0 and 1 are tiled
+    /// to fill the screen — window 1 gets the given height at the top-left,
+    /// window 0 is placed just below it with its height shortened accordingly.
+    /// Several real v6 games (Zork Zero, Journey) use split_window rather than
+    /// the more flexible window_size/move_window for their banner area, so
+    /// without this the WindowManager's window-1 height would silently stay 0.
+    /// </summary>
+    public void TileSplit(int upperLines)
+    {
+        upperLines = Math.Max(0, Math.Min(upperLines, _screenH));
+        _props[1][P_Y]      = 1;
+        _props[1][P_X]      = 1;
+        _props[1][P_HEIGHT] = upperLines;
+        _props[1][P_WIDTH]  = _screenW;
+
+        _props[0][P_Y]      = 1 + upperLines;
+        _props[0][P_X]      = 1;
+        _props[0][P_HEIGHT] = Math.Max(0, _screenH - upperLines);
+        _props[0][P_WIDTH]  = _screenW;
     }
 
     // ── Style ─────────────────────────────────────────────────────────────

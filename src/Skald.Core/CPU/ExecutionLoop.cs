@@ -624,7 +624,13 @@ public sealed class ExecutionLoop
         return Continue();
     }
 
-    private Result<bool> Op_SplitWindow(ushort[] ops)  { _io.SplitWindow(ops[0]); return Continue(); }
+    private Result<bool> Op_SplitWindow(ushort[] ops)
+    {
+        _io.SplitWindow(ops[0]);
+        Windows?.TileSplit((int)ops[0]);
+        NotifyLayout();
+        return Continue();
+    }
     private Result<bool> Op_SetWindow(ushort[] ops)
     {
         _io.SetWindow(ops[0]);
