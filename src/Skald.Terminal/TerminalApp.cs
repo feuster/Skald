@@ -696,7 +696,7 @@ public class TerminalIO : IZMachineIO
             try { Console.SetCursorPosition(0, Math.Max(_upperLines + 1, Console.CursorTop)); } catch { }
     }
 
-    public void EraseWindow(int window)
+    public virtual void EraseWindow(int window)
     {
         FlushWordBuffer();
         switch (window)

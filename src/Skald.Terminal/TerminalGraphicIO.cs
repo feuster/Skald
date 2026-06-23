@@ -24,15 +24,41 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 {
     private WindowLayout[]? _layout;
 
+    /// <summary>
+    /// Cached, FIXED screen-top anchor row. <c>Console.WindowTop</c> tracks the
+    /// scroll position of the VISIBLE viewport within the console's scrollback
+    /// buffer — it keeps increasing as window 0's normal text output scrolls
+    /// the screen. v6 window 1 (the banner/status area) is meant to stay
+    /// VISUALLY PINNED at the physical top of the screen for the whole session,
+    /// the same way a real interpreter renders it. Re-reading Console.WindowTop
+    /// on every SetCursor/DrawPicture call (as this code originally did) made
+    /// each subsequent window-1 write drift further down as window 0 scrolled —
+    /// e.g. a banner drawn early stayed near row 0, but a second window-1 label
+    /// printed after several lines of room-description text had already
+    /// scrolled the screen ended up many rows below, completely disconnected
+    /// from the banner (see Bug #37). Capturing the anchor ONCE and reusing it
+    /// keeps every window-1 write at the same physical screen row for the
+    /// whole session, until an explicit full-screen clear re-anchors it.
+    /// </summary>
+    private int? _screenTopRow;
+
+    private int ScreenTopRow()
+    {
+        _screenTopRow ??= SafeWindowTop();
+        return _screenTopRow.Value;
+    }
+
+    private static int SafeWindowTop() { try { return Console.WindowTop; } catch { return 0; } }
+
     public TerminalGraphicIO(InterpreterConfig? config = null)
         : base(config) { }
 
     /// <summary>
-    /// Resolves the on-screen origin (0-based row/col, before the
-    /// Console.WindowTop scroll offset) of the given v6 window from the
-    /// layout snapshot last pushed via ApplyWindowLayout. Falls back to
-    /// (0,0) if no layout has been received yet (shouldn't normally happen
-    /// — GraphicMachine.Boot() pushes an initial snapshot immediately).
+    /// Resolves the on-screen origin (0-based row/col, before the fixed
+    /// screen-top anchor) of the given v6 window from the layout snapshot
+    /// last pushed via ApplyWindowLayout. Falls back to (0,0) if no layout
+    /// has been received yet (shouldn't normally happen — GraphicMachine.Boot()
+    /// pushes an initial snapshot immediately).
     /// </summary>
     private (int row, int col) GetWindowOrigin(int window)
     {
@@ -48,9 +74,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// <summary>
     /// Overrides TerminalIO's simple v3-5 two-window cursor model (which only
     /// knows "window 0" and "window 1 = top N lines") with the real v6 window
-    /// origin from the latest ApplyWindowLayout snapshot. Without this, @set_cursor
-    /// calls into any v6 window other than the implicit upper/lower split land at
-    /// the wrong screen position (see Bug #35/#36).
+    /// origin from the latest ApplyWindowLayout snapshot, anchored to a FIXED
+    /// screen-top row instead of the constantly-drifting Console.WindowTop
+    /// (see Bug #35/#36/#37).
     /// </summary>
     public override void SetCursor(int row, int column)
     {
@@ -59,9 +85,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             Console.SetCursorPosition(
                 Math.Max(0, colOrigin + column - 1),
-                Math.Max(0, Console.WindowTop + rowOrigin + row - 1));
+                Math.Max(0, ScreenTopRow() + rowOrigin + row - 1));
         }
         catch { }
+    }
+
+    /// <summary>
+    /// A full-screen clear starts a fresh "screen frame" — re-anchor the fixed
+    /// screen-top row on the next window-relative write instead of keeping the
+    /// stale anchor from before the clear.
+    /// </summary>
+    public override void EraseWindow(int window)
+    {
+        if (window is -1 or -2) _screenTopRow = null;
+        base.EraseWindow(window);
     }
 
     // ── IGraphicIO ────────────────────────────────────────────────────────
@@ -120,7 +157,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             Console.SetCursorPosition(
                 Math.Max(0, colOrigin + x - 1),
-                Math.Max(0, Console.WindowTop + rowOrigin + y - 1));
+                Math.Max(0, ScreenTopRow() + rowOrigin + y - 1));
         }
         catch { }
     }
@@ -247,7 +284,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             {
                 Console.SetCursorPosition(
                     Math.Max(0, colOrigin + x - 1),
-                    Math.Max(0, Console.WindowTop + rowOrigin + y - 1 + i));
+                    Math.Max(0, ScreenTopRow() + rowOrigin + y - 1 + i));
                 Console.Write(blank);
             }
             catch { }
