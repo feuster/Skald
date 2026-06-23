@@ -154,7 +154,7 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 265/265 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 274/274 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -206,7 +206,7 @@ src/
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (265)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (274)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -879,13 +879,15 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 32 | **`GraphicMachine.WriteInterpreterHeader` schrieb NUR Interpreter-Nummer/-Version/Std-Revision** — die Screen-/Font-Size-Header-Felder (`0x20`–`0x27`) und Flags1 blieben auf den Story-Datei-Defaults (meist 0). v6-Spiele berechnen Fenster-Layouts direkt aus diesen Feldern → erste Division durch die ungesetzte Font-Breite crasht mit `Division by zero (@div)`, bevor irgendein Spieltext ausgegeben wird | Felder analog zu `ClassicMachine`s v≥5-Zweig ergänzt (Screen-Breite/Höhe in Zeichen UND Pixel-Einheiten, Font-Breite/-Höhe=1, Flags1 Farbe/Sound/Stil/Timed-Input-Bits) — Modell "1 Pixel-Einheit = 1 Zeichenzelle" passend zur zeichenbasierten `IZMachineIO` |
 | 33 | **`RealStoryTests.FindStory()` ging exakt 6 Verzeichnisebenen vom Test-Output-Ordner hoch** (`bin/Debug/net10.0/..×6/GAME/`) — landete dadurch EINE Ebene zu hoch (`C:\AI\GAME` statt `C:\AI\Skald\GAME`). Alle `RealStoryTests` (Zork1, Praxix, Trinity, Jigsaw, Czech, ZorkZero) liefen seitdem unbemerkt als No-Op-Skip durch (Test "bestand", weil er nie wirklich lief) — keine dieser Story-Dateien wurde je tatsächlich gegen den Interpreter getestet | Robuste Verzeichnis-Aufwärtssuche (`DirectoryInfo.Parent`-Schleife bis `GAME/{name}` gefunden) statt fixer `..`-Anzahl; deckte beim ersten echten Lauf sofort Bug #31 und #32 auf |
 | 34 | **`Op_SetColour` warf `(byte)ops[1]` auf 16-Bit-Werte ohne Bereichsprüfung** — der True-Colour-Sonderwert `0xFFFF`/-1 ("die Farbe, die geerbt worden wäre", von ZorkZero beim Menü-Rendering verwendet) wurde zu Index 255 verstümmelt. `ZColor.ToCss()` liefert für unbekannte Indizes den bloßen String `"inherit"` (gedacht für Web/CSS) zurück, der dann in `TerminalIO.WriteStyled` zu Spectre-Markup `[... on #inherit]` zusammengesetzt wurde — Spectre.Console wirft beim Parsen `Invalid hex color '#inherit'`, was den kompletten Step()-Aufruf crashte (`Execution error at PC=...`). Sichtbar erst NACH dem Fix von Bug #31/#32, da ZorkZero vorher gar nicht so weit kam | `Op_SetColour` aufgeteilt in `ResolveSetColourValue`/`DecodeTrueColour`: Werte 0/1/0xFFFF/10–15 → `ZColor.Default` (sicherer Fallback), 16–65534 → echte 15-Bit-RGB-Dekodierung (5 Bit/Kanal) zu Hex-`ZColor`. Zusätzlich `WriteStyled` mit `try/catch`-Fallback auf Klartext abgesichert, damit ein zukünftiger unerwarteter Markup-Fehler nie wieder den ganzen Spiel-Loop crasht. 4 neue Tests (`Op_SetColour_*`) |
+| 35 | **`TerminalGraphicIO.DrawPicture`/`ErasePictureArea` ignorierten ihre `x`/`y`-Parameter komplett** — jedes Bild wurde einfach an der aktuellen Cursor-Position gezeichnet, gefolgt von einem Zeilenumbruch. ZorkZeros Banner/Rahmengrafik besteht aus mehreren `draw_picture`-Aufrufen an UNTERSCHIEDLICHEN Pixel-Positionen (Eckstücke, Bordertexturen etc.), die dadurch alle einfach untereinander in Spalte 0 gestapelt wurden, statt das komponierte Bild zu ergeben — sichtbar als Stapel kleiner Bildfragmente links statt eines zusammenhängenden Rahmens (Vergleich mit WinFrotz bestätigte den visuellen Unterschied) | Neue private `PositionCursor(x,y)`-Methode (gleiche 1-Pixel-Einheit=1-Zeichenzelle-Konvention und Window-Offset-Logik wie `TerminalIO.SetCursor`) wird jetzt vor jedem Render-Aufruf in `DrawPicture` und vor jeder Zeile in `ErasePictureArea` aufgerufen; `_activeWindow` und `FlushWordBuffer()` in `TerminalIO` von `private` auf `protected` angehoben, damit die Subklasse darauf zugreifen kann |
+| 36 | **`ApplyWindowLayout` (IGraphicIO) war in `TerminalGraphicIO` eine reine No-Op-Methode**, obwohl `ExecutionLoop.NotifyLayout()` sie bei jeder Fenster-Änderung korrekt mit `Windows.Snapshot()` aufruft — die echten v6-Fensterpositionen (8 unabhängige Fenster mit eigenem Y/X/Height/Width) erreichten die Terminal-Ausgabe also nie. Zusätzlich aktualisierte `Op_SplitWindow` (klassisches v3-5-Opcode, von ZorkZero/Journey für die Banner-Fläche statt `window_size` genutzt, siehe Standard 1.1 §8.6.2-Kommentar) NIE den `WindowManager`-Zustand — Fenster 1 blieb dort dauerhaft auf Höhe 0, selbst nachdem `_io.SplitWindow(n)` (das alte Zwei-Fenster-Modell) korrekt reagiert hatte. Ergebnis: Status-/Banner-Text und Bilder landeten an falschen Bildschirmpositionen, teils überlappend mit dem Haupttext (sichtbar als verstümmelter Text "he hall…illed" statt "The hall…filled") | Drei Teile: (1) `WindowManager.TileSplit(upperLines)` neu — bildet das v6-Tiling-Verhalten von `split_window` nach (Fenster 1 oben mit gegebener Höhe, Fenster 0 direkt darunter mit gekürzter Höhe), `Op_SplitWindow` ruft das jetzt zusammen mit `NotifyLayout()` auf. (2) `TerminalGraphicIO.ApplyWindowLayout` speichert die Snapshot-Daten jetzt tatsächlich; neue `GetWindowOrigin(window)`-Hilfsmethode liefert den echten Fenster-Ursprung. (3) `TerminalIO.SetCursor` zu `virtual` gemacht und in `TerminalGraphicIO` überschrieben, um `GetWindowOrigin` statt des alten hartcodierten Zwei-Fenster-Modells zu nutzen; `PositionCursor`/`ErasePictureArea` ebenfalls umgestellt. `GraphicMachine.Boot()`/`Restart()` pushen jetzt zusätzlich einen initialen Snapshot, damit auch vor dem ersten `split_window`/`window_size`-Aufruf korrekte Daten vorliegen. 9 neue Tests (`WindowManagerTests`) |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (265 Tests)
+- **Tests:** `dotnet test Skald.sln` (274 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -979,6 +981,7 @@ src/Skald.Core/
   Text/
     ZsciiEncoder.cs                  ✅
     DictionaryParser.cs              ✅
+  WindowManager.cs                   ✅ v6 8-Fenster-Modell; `TileSplit()` neu (Bug #36)
 
 src/Skald.Classic/
   Skald.Classic.csproj
@@ -1009,8 +1012,8 @@ src/Skald.Terminal/
   Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix
-  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl
+  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
   ResxLocalizer.cs                   ✅
@@ -1044,7 +1047,8 @@ src/Skald.Tests/
                                         ZorkZero_V6_BootsAndProducesOutput neu
   SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
-  ... (weitere Testdateien, 265 Tests gesamt)
+  WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
+  ... (weitere Testdateien, 274 Tests gesamt)
   testfiles/README.md
 
 installer/
