@@ -69,6 +69,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         return (0, 0);
     }
 
+    /// <summary>Width (in units/cells) of the given window from the latest layout snapshot. Falls back to the full screen width.</summary>
+    private int GetWindowWidth(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window)
+                    return w.Width > 0 ? w.Width : Math.Max(1, Console.WindowWidth);
+        return Math.Max(1, Console.WindowWidth);
+    }
+
     // ── IZMachineIO override ───────────────────────────────────────
 
     /// <summary>
@@ -82,6 +92,27 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         try
         {
+            // Per spec: in V6, row=-1 turns the cursor off; row=-2 (column
+            // usually 0) turns it back on. Neither is a position request.
+            if (row == -1) { Console.CursorVisible = false; return; }
+            if (row == -2) { Console.CursorVisible = true; return; }
+
+            // Undocumented-but-real V6 convention (not in the written Standard,
+            // but used by Zork Zero's status line, and Windows Frotz has had to
+            // add special-case handling for this game's window opcodes before):
+            // a NEGATIVE column means "this many units in from the RIGHT edge of
+            // the window", for right-justifying text such as a score display.
+            // Without this, the raw signed value (e.g. -9) was being treated as
+            // an absolute column, producing a huge out-of-range request that
+            // threw and left the cursor stuck at its previous position (see
+            // Bug #39).
+            if (column < 0)
+            {
+                var width = GetWindowWidth(_activeWindow);
+                column = Math.Max(1, width + column + 1);
+                if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) negative column resolved: width={width} -> column={column}");
+            }
+
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = Math.Max(0, colOrigin + column - 1);
             var targetRow = Math.Max(0, ScreenTopRow() + rowOrigin + row - 1);

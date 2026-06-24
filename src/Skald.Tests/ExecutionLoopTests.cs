@@ -325,6 +325,39 @@ public sealed class ExecutionLoopTests
         Assert.Equal((byte)3, io.LastFg.Index);
     }
 
+    // ── set_cursor (Bug #39: negative column was passed through as a huge
+    // unsigned value instead of being interpreted as signed 16-bit) ──────────
+
+    [Fact]
+    public void Op_SetCursor_NegativeColumn_PassedAsSignedValue()
+    {
+        // VAR-class set_cursor (0xEF = 0xC0 | 0x20 | 0x0F: VAR-class flag set,
+        // opcode number 0x0F), 2 large-const operands (type byte 0x0F):
+        // row=2, col=0xFFF7 (-9 as signed 16-bit).
+        var (loop, io, _) = MakeLoop(
+            0xEF, 0x0F,
+            0x00, 0x02,
+            0xFF, 0xF7,
+            0xBA);
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.Equal(2, io.LastCursorRow);
+        Assert.Equal(-9, io.LastCursorCol);
+    }
+
+    [Fact]
+    public void Op_SetCursor_PositiveColumn_Unaffected()
+    {
+        var (loop, io, _) = MakeLoop(
+            0xEF, 0x0F,
+            0x00, 0x01,
+            0x00, 0x05,
+            0xBA);
+        loop.Step();
+        Assert.Equal(1, io.LastCursorRow);
+        Assert.Equal(5, io.LastCursorCol);
+    }
+
     [Fact]
     public void UnknownOpcode_WithRuntimeErrorDelegate_Continues()
     {

@@ -640,8 +640,22 @@ public sealed class ExecutionLoop
     private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); return Continue(); }
     private Result<bool> Op_SetCursor(ushort[] ops)
     {
-        _io.SetCursor(ops[0], ops[1]);
-        Windows?.SetCursor(ops[0], ops[1]);
+        if (ops.Length < 1) return Continue();
+        var row = (short)ops[0];
+        var col = ops.Length > 1 ? (short)ops[1] : (short)0;
+        // Column (and, per spec, only the column) may legitimately be negative
+        // in Version 6 — interpreted as a signed 16-bit value. The Standard only
+        // documents row=-1/-2 as a cursor-visibility toggle, but real V6 games
+        // (Zork Zero's status line among them) also pass a negative COLUMN to
+        // mean "N units in from the RIGHT edge of the window", used for
+        // right-justifying text like a score display. Passing the raw unsigned
+        // ushort straight to Console.SetCursorPosition (as this used to do)
+        // produced values like 65527 and threw, leaving the cursor stuck at its
+        // previous position so the next Print() landed in the wrong place
+        // entirely (see Bug #39). The actual right-edge resolution happens in
+        // TerminalGraphicIO.SetCursor, which knows the window's width.
+        _io.SetCursor(row, col);
+        Windows?.SetCursor(row, col);
         return Continue();
     }
     private Result<bool> Op_SetTextStyle(ushort[] ops) { _io.SetTextStyle((TextStyle)ops[0]); return Continue(); }

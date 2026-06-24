@@ -33,7 +33,9 @@ public sealed class MockIO : IZMachineIO
     public void SplitWindow(int lines)                 { }
     public void SetWindow(int window)                  { }
     public void EraseWindow(int window)                { }
-    public void SetCursor(int r, int c)                { }
+    public int LastCursorRow { get; private set; }
+    public int LastCursorCol { get; private set; }
+    public void SetCursor(int r, int c)                { LastCursorRow = r; LastCursorCol = c; }
     public void SetBuffering(bool b)                   { }
     public void SetTranscript(TextWriter? w)           { }
     public void SetCommandRecording(TextWriter? w)     { }
