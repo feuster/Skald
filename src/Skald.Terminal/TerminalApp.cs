@@ -538,6 +538,7 @@ public class TerminalIO : IZMachineIO
 
     public void Print(string text)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"Print win={_activeWindow} col={_column} buffering={_buffering} real={IoTrace.Cursor()} text=\"{IoTrace.Truncate(text)}\"");
         if (_buffering && _activeWindow == 0)
             _wordBuf.Append(text);
         else
@@ -587,6 +588,7 @@ public class TerminalIO : IZMachineIO
 
             if (_column > 0 && _column + (wordEnd - i) > width)
             {
+                if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked WRAP col={_column} width={width} real={IoTrace.Cursor()}");
                 Console.Write('\n');
                 _column = 0;
             }
@@ -687,6 +689,7 @@ public class TerminalIO : IZMachineIO
 
     public void SetWindow(int window)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
         FlushWordBuffer();
         _activeWindow = window;
         _column       = 0;
@@ -694,6 +697,7 @@ public class TerminalIO : IZMachineIO
             try { Console.SetCursorPosition(0, 1); } catch { }
         else if (window == 0)
             try { Console.SetCursorPosition(0, Math.Max(_upperLines + 1, Console.CursorTop)); } catch { }
+        if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
     }
 
     public virtual void EraseWindow(int window)
@@ -728,6 +732,7 @@ public class TerminalIO : IZMachineIO
         try
         {
             var windowBase = _activeWindow == 1 ? Console.WindowTop : 0;
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) win={_activeWindow} row={row} col={column} windowBase={windowBase} -> target=({column-1},{windowBase+row-1}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(column - 1, windowBase + row - 1);
             // Keep the word-wrap column tracker (used by Print()/WriteStyledTracked)
             // in sync with the REAL cursor position. Without this, _column kept
@@ -736,8 +741,9 @@ public class TerminalIO : IZMachineIO
             // newline (moving the cursor away from the position we just set) before
             // it even started writing the new text (see Bug #38).
             _column = Math.Max(0, column - 1);
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) realAfter={IoTrace.Cursor()}");
         }
-        catch { }
+        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) EXCEPTION {ex.Message}"); }
     }
 
     public void EraseLine()

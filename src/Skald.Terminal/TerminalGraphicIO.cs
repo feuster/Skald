@@ -83,15 +83,17 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         try
         {
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-            Console.SetCursorPosition(
-                Math.Max(0, colOrigin + column - 1),
-                Math.Max(0, ScreenTopRow() + rowOrigin + row - 1));
+            var targetCol = Math.Max(0, colOrigin + column - 1);
+            var targetRow = Math.Max(0, ScreenTopRow() + rowOrigin + row - 1);
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={ScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            Console.SetCursorPosition(targetCol, targetRow);
             // See Bug #38: keep the shared word-wrap column tracker in sync with
             // the real cursor position so the next Print() doesn't insert a
             // spurious wrap newline based on stale state from a different window.
-            _column = Math.Max(0, colOrigin + column - 1);
+            _column = targetCol;
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) realAfter={IoTrace.Cursor()}");
         }
-        catch { }
+        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) EXCEPTION {ex.Message}"); }
     }
 
     /// <summary>
@@ -111,11 +113,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} x={x} y={y} win={_activeWindow} pngLen={pngData?.Length ?? -1}");
         if (pngData is not null)
         {
             var img = Skald.Sound.PngDecoder.Decode(pngData);
             if (img is not null)
             {
+                if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 PositionCursor(x, y);
                 if (ShouldUseSixel())
                     RenderSixel(img);
