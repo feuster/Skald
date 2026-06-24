@@ -154,7 +154,7 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 274/274 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 276/276 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -206,7 +206,7 @@ src/
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (274)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (276)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -883,13 +883,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 36 | **`ApplyWindowLayout` (IGraphicIO) war in `TerminalGraphicIO` eine reine No-Op-Methode**, obwohl `ExecutionLoop.NotifyLayout()` sie bei jeder Fenster-Änderung korrekt mit `Windows.Snapshot()` aufruft — die echten v6-Fensterpositionen (8 unabhängige Fenster mit eigenem Y/X/Height/Width) erreichten die Terminal-Ausgabe also nie. Zusätzlich aktualisierte `Op_SplitWindow` (klassisches v3-5-Opcode, von ZorkZero/Journey für die Banner-Fläche statt `window_size` genutzt, siehe Standard 1.1 §8.6.2-Kommentar) NIE den `WindowManager`-Zustand — Fenster 1 blieb dort dauerhaft auf Höhe 0, selbst nachdem `_io.SplitWindow(n)` (das alte Zwei-Fenster-Modell) korrekt reagiert hatte. Ergebnis: Status-/Banner-Text und Bilder landeten an falschen Bildschirmpositionen, teils überlappend mit dem Haupttext (sichtbar als verstümmelter Text "he hall…illed" statt "The hall…filled") | Drei Teile: (1) `WindowManager.TileSplit(upperLines)` neu — bildet das v6-Tiling-Verhalten von `split_window` nach (Fenster 1 oben mit gegebener Höhe, Fenster 0 direkt darunter mit gekürzter Höhe), `Op_SplitWindow` ruft das jetzt zusammen mit `NotifyLayout()` auf. (2) `TerminalGraphicIO.ApplyWindowLayout` speichert die Snapshot-Daten jetzt tatsächlich; neue `GetWindowOrigin(window)`-Hilfsmethode liefert den echten Fenster-Ursprung. (3) `TerminalIO.SetCursor` zu `virtual` gemacht und in `TerminalGraphicIO` überschrieben, um `GetWindowOrigin` statt des alten hartcodierten Zwei-Fenster-Modells zu nutzen; `PositionCursor`/`ErasePictureArea` ebenfalls umgestellt. `GraphicMachine.Boot()`/`Restart()` pushen jetzt zusätzlich einen initialen Snapshot, damit auch vor dem ersten `split_window`/`window_size`-Aufruf korrekte Daten vorliegen. 9 neue Tests (`WindowManagerTests`) |
 | 37 | **Window-1-Positionierung nutzte `Console.WindowTop` direkt als Anker, bei JEDEM `SetCursor`/`DrawPicture`-Aufruf frisch neu abgefragt** — `WindowTop` ist aber kein fester Wert, sondern der aktuelle Scroll-Versatz des sichtbaren Viewports im Scrollback-Puffer und wächst, sobald Fenster-0-Text den Bildschirm weiterscrollt. Sichtbarer Effekt: Ein früh gezeichnetes Banner blieb oben korrekt, aber eine ZWEITE Fenster-1-Beschriftung ("Banquet Hall"-Raumüberschrift), die NACH mehreren Zeilen Raumbeschreibungstext folgte, landete dutzende Zeilen tiefer auf einer zweiten "Seite" — völlig getrennt vom zugehörigen Icon, obwohl beide eigentlich nebeneinander stehen sollten (bestätigt durch Vergleichsscreenshots über den Bildschirm-Scroll-Verlauf hinweg) | Neues `_screenTopRow`-Feld in `TerminalGraphicIO`: `Console.WindowTop` wird nur EINMAL gecacht (`ScreenTopRow()`-Helper) und danach für `SetCursor`/`PositionCursor`/`ErasePictureArea` konsistent wiederverwendet, statt bei jedem Aufruf neu abgefragt zu werden — Fenster 1 bleibt damit für die gesamte Sitzung an der gleichen physischen Bildschirmzeile fixiert, wie es ein echter v6-Interpreter rendert. `TerminalIO.EraseWindow` zu `virtual` gemacht; Override in `TerminalGraphicIO` setzt den Anker bei einem Vollbild-Clear (`-1`/`-2`) zurück, damit ein neuer "Bildschirm-Frame" korrekt neu verankert wird |
 | 38 | **`_column` (Wortumbruch-Tracker für `Print()`/`WriteStyledTracked`) ist ein EINZIGES, fensterUNabhängiges Feld, das von `SetCursor` nie aktualisiert wurde.** Nach Fenster-0-Text blieb `_column` z.B. bei 70 stehen; ein anschließendes `@set_cursor` nach Fenster 1 (z.B. für "Banquet Hall") änderte nur die ECHTE Cursor-Position, nicht `_column` — der nächste `Print()`-Aufruf hielt die Zeile dadurch fälschlich für "fast voll" und schrieb VOR dem eigentlichen Text noch einen Zeilenumbruch (`Console.Write('\n')`), der die echte Cursor-Position wieder von der gerade gesetzten Stelle wegschob — sichtbar als Text, der an einer völlig falschen Stelle (meist eine Zeile zu tief) auftaucht | `_column` von `private` auf `protected` angehoben; sowohl die Basisimplementierung `TerminalIO.SetCursor` als auch der `TerminalGraphicIO`-Override setzen `_column` jetzt direkt nach `Console.SetCursorPosition` auf die neue Spalte, damit der Wortumbruch-Tracker nie mit einer fenster-fremden, veralteten Position rechnet |
+| 39 | **`Op_SetCursor` gab den Spalten-Operanden unsigned weiter** — ZorkZeros Statuszeile nutzt eine in der schriftlichen Standard-Doku nicht dokumentierte, aber real existierende v6-Konvention: eine NEGATIVE Spalte bedeutet "N Einheiten vom RECHTEN Fensterrand", zum Rechtsausrichten von Text (z.B. "Score: 0"). Per Diagnose-Trace (`SKALD_IO_TRACE`) zweifelsfrei nachgewiesen: `SetCursor(v6) ... col=65527` gefolgt von `EXCEPTION The value must be greater than or equal to zero...` — 65527 ist -9 als signed 16-Bit-Wert. Die Exception wurde verschluckt, der Cursor blieb an der alten Position stehen, der nächste `Print()`-Aufruf landete dadurch direkt neben dem vorherigen Text statt rechtsbündig (erklärt "Sc0" direkt nach "Moves:0" und "Flatheadia" zu nah am Banner). Windows-Frotz-Changelog bestätigt unabhängig, dass ZorkZero bekannte Sonderfälle bei Fenster-Opcodes braucht | `Op_SetCursor` konvertiert Zeile UND Spalte jetzt korrekt zu `(short)` vor der Weitergabe; `TerminalGraphicIO.SetCursor` löst negative Spalten über eine neue `GetWindowWidth()`-Hilfsmethode zum rechten Fensterrand auf. Zusätzlich die im Standard explizit dokumentierte Zeilen-Sonderbedeutung ergänzt: `row=-1`/`row=-2` schalten den Cursor aus/ein statt als Position interpretiert zu werden. Defensive Prüfung gegen zu wenige Operanden (1-Operand-Toggle-Form) ergänzt. 2 neue Tests (`Op_SetCursor_*`); `MockIO` um `LastCursorRow`/`LastCursorCol`-Tracking erweitert |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (274 Tests)
+- **Tests:** `dotnet test Skald.sln` (276 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1050,7 +1051,7 @@ src/Skald.Tests/
   SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
-  ... (weitere Testdateien, 274 Tests gesamt)
+  ... (weitere Testdateien, 276 Tests gesamt)
   testfiles/README.md
 
 installer/
