@@ -6,7 +6,7 @@ namespace Skald.Tests;
 /// Test double for IZMachineIO.
 /// Captures all output; feeds scripted input.
 /// </summary>
-public sealed class MockIO : IZMachineIO
+public sealed class MockIO : IGraphicIO
 {
     private readonly Queue<string> _inputLines = new();
     private readonly Queue<char>   _inputChars = new();
@@ -40,6 +40,21 @@ public sealed class MockIO : IZMachineIO
     public void SetTranscript(TextWriter? w)           { }
     public void SetCommandRecording(TextWriter? w)     { }
     public void SetCommandPlayback(TextReader? r)      { }
+
+    public int  LastPicX  { get; private set; } = int.MinValue;
+    public int  LastPicY  { get; private set; } = int.MinValue;
+    public int  LastPicNum{ get; private set; }
+    public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
+    {
+        LastPicNum = picNum; LastPicX = x; LastPicY = y;
+    }
+
+    public int LastEraseX { get; private set; } = int.MinValue;
+    public int LastEraseY { get; private set; } = int.MinValue;
+    public void ErasePictureArea(int x, int y, int height, int width)
+    {
+        LastEraseX = x; LastEraseY = y;
+    }
 
     public Task<Result<string>> ReadLineAsync(
         int maxChars, int timeoutMs = 0, CancellationToken ct = default) =>

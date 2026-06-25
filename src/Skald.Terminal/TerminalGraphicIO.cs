@@ -193,12 +193,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         FlushWordBuffer();
         try
         {
+            // Per spec: a value of 0 for x or y means "use the CURRENT cursor
+            // coordinate on that axis", independently per axis — not "jump to
+            // the window's absolute origin". This matters most for window 0
+            // (the scrolling text window): icons drawn inline with the current
+            // text flow always omit y/x (decoded as 0 by Op_DrawPicture), and
+            // by the time they're drawn the window's literal top-left has long
+            // since scrolled out of view (see Bug #40).
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-            Console.SetCursorPosition(
-                Math.Max(0, colOrigin + x - 1),
-                Math.Max(0, ScreenTopRow() + rowOrigin + y - 1));
+            var targetCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
+            var targetRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
+            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            Console.SetCursorPosition(targetCol, targetRow);
         }
-        catch { }
+        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
     }
 
     /// <summary>
@@ -317,13 +325,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var cols  = Math.Max(1, width);
         var blank = new string(' ', cols);
         var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
+        var startCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
+        var startRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
         for (var i = 0; i < lines; i++)
         {
             try
             {
-                Console.SetCursorPosition(
-                    Math.Max(0, colOrigin + x - 1),
-                    Math.Max(0, ScreenTopRow() + rowOrigin + y - 1 + i));
+                Console.SetCursorPosition(startCol, startRow + i);
                 Console.Write(blank);
             }
             catch { }

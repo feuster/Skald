@@ -41,5 +41,8 @@ internal static class IoTrace
         catch { return "(?,?)"; }
     }
 
+    public static int SafeCursorLeft() { try { return Console.CursorLeft; } catch { return 0; } }
+    public static int SafeCursorTop()  { try { return Console.CursorTop;  } catch { return 0; } }
+
     public static string Truncate(string s) => s.Length > 60 ? s[..60] + "…" : s;
 }

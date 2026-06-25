@@ -358,6 +358,45 @@ public sealed class ExecutionLoopTests
         Assert.Equal(5, io.LastCursorCol);
     }
 
+    // ── draw_picture / erase_picture (Bug #40: omitted y/x defaulted to 1
+    // instead of 0, so every "draw at current position" call — used for
+    // every inline icon Zork Zero draws into the scrolling window 0 — was
+    // wrongly treated as an explicit request for the window's absolute
+    // top-left corner) ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Op_DrawPicture_OmittedYX_DefaultToZero()
+    {
+        // EXT draw_picture, 1 operand only (picNum), type byte 0x7F
+        // (small-const, omitted, omitted, omitted).
+        var (loop, io, _) = MakeLoop(0xBE, 0x05, 0x7F, 0x05, 0xBA);
+        loop.Step();
+        Assert.Equal(5, io.LastPicNum);
+        Assert.Equal(0, io.LastPicX);
+        Assert.Equal(0, io.LastPicY);
+    }
+
+    [Fact]
+    public void Op_DrawPicture_ExplicitYX_PassedThrough()
+    {
+        // EXT draw_picture, 3 small-const operands: picNum=5, y=10, x=20.
+        // Type byte 0x57 (small,small,small,omitted).
+        var (loop, io, _) = MakeLoop(0xBE, 0x05, 0x57, 0x05, 0x0A, 0x14, 0xBA);
+        loop.Step();
+        Assert.Equal(10, io.LastPicY);
+        Assert.Equal(20, io.LastPicX);
+    }
+
+    [Fact]
+    public void Op_ErasePicture_OmittedYX_DefaultToZero()
+    {
+        // EXT erase_picture, 1 operand only (picNum).
+        var (loop, io, _) = MakeLoop(0xBE, 0x07, 0x7F, 0x05, 0xBA);
+        loop.Step();
+        Assert.Equal(0, io.LastEraseX);
+        Assert.Equal(0, io.LastEraseY);
+    }
+
     [Fact]
     public void UnknownOpcode_WithRuntimeErrorDelegate_Continues()
     {

@@ -1041,8 +1041,16 @@ public sealed class ExecutionLoop
     private Result<bool> Op_DrawPicture(ushort[] ops)
     {
         var picNum = (int)ops[0];
-        var y = ops.Length > 1 ? (int)ops[1] : 1;
-        var x = ops.Length > 2 ? (int)ops[2] : 1;
+        // Per spec, an OMITTED y/x operand means "use the current cursor
+        // position", signalled internally as 0 (see PositionCursor in
+        // TerminalGraphicIO). Defaulting to 1 here (the previous behaviour)
+        // wrongly treated every "draw at current position" call — used by
+        // EVERY inline icon Zork Zero draws into the scrolling window 0 — as
+        // an explicit request for the window's absolute top-left corner,
+        // which by the time the icon is drawn has long since scrolled away
+        // (see Bug #40).
+        var y = ops.Length > 1 ? (int)ops[1] : 0;
+        var x = ops.Length > 2 ? (int)ops[2] : 0;
         if (_io is Skald.IO.IGraphicIO g)
             g.DrawPicture(picNum, GetPictureData?.Invoke(picNum), x, y);
         return Continue();
@@ -1073,8 +1081,8 @@ public sealed class ExecutionLoop
     private Result<bool> Op_ErasePicture(ushort[] ops)
     {
         var picNum = (int)ops[0];
-        var y = ops.Length > 1 ? (int)ops[1] : 1;
-        var x = ops.Length > 2 ? (int)ops[2] : 1;
+        var y = ops.Length > 1 ? (int)ops[1] : 0;  // 0 = current cursor (see Bug #40)
+        var x = ops.Length > 2 ? (int)ops[2] : 0;
         var dims = GetPictureDims?.Invoke(picNum) ?? (0, 0);
         if (_io is Skald.IO.IGraphicIO g)
             g.ErasePictureArea(x, y, dims.h, dims.w);
