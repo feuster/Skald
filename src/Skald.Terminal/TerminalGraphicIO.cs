@@ -50,6 +50,23 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     private static int SafeWindowTop() { try { return Console.WindowTop; } catch { return 0; } }
 
+    /// <summary>
+    /// Clamps a (col,row) pair into the console's actual buffer bounds.
+    /// Without this, a computed target outside the real (often quite short,
+    /// e.g. a maximized-but-not-tall window) console buffer threw an
+    /// ArgumentOutOfRangeException that was caught and silently dropped —
+    /// the position update (and whatever was about to be drawn there) simply
+    /// never happened, with no visible sign why. Seen for Zork Zero's tall
+    /// (166px) banner pillar pieces on a short terminal window.
+    /// </summary>
+    private static (int col, int row) ClampToBuffer(int col, int row)
+    {
+        var maxCol = 0; var maxRow = 0;
+        try { maxCol = Math.Max(0, Console.BufferWidth  - 1); } catch { }
+        try { maxRow = Math.Max(0, Console.BufferHeight - 1); } catch { }
+        return (Math.Clamp(col, 0, maxCol), Math.Clamp(row, 0, maxRow));
+    }
+
     public TerminalGraphicIO(InterpreterConfig? config = null)
         : base(config) { }
 
@@ -116,6 +133,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = Math.Max(0, colOrigin + column - 1);
             var targetRow = Math.Max(0, ScreenTopRow() + rowOrigin + row - 1);
+            (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={ScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(targetCol, targetRow);
             // See Bug #38: keep the shared word-wrap column tracker in sync with
@@ -203,6 +221,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
             var targetRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
+            (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(targetCol, targetRow);
         }
@@ -238,8 +257,30 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
         var src = scale > 1 ? Downscale(img, scale) : img;
         var sixel = Skald.Sound.SixelEncoder.Encode(src, _config.Graphics.SixelColorLevels);
+
+        // The terminal positions sixel pixel data starting at the cursor's
+        // CURRENT pixel row, using its own REAL font pixel height — not our
+        // "1 unit = 1 cell" convention. A single trailing newline (the
+        // previous behaviour) only advances ONE terminal row regardless of
+        // how many rows the image actually occupies once rendered at native
+        // pixel size; any image taller than one real font cell then bled
+        // into whatever text followed (see Bug #41 — the actual cause of the
+        // long-running "text overwrites the Sixel graphic" symptom, found
+        // after Bug #40 turned out to be real but insufficient on its own).
+        // We don't know the terminal's exact font pixel height, so we reuse
+        // the same assumed 16px/row used for the downscale budget above and
+        // explicitly position the cursor below the image rather than relying
+        // on a single bare '\n'.
+        var startRow = IoTrace.SafeCursorTop();
+        var rowsOccupied = Math.Max(1, (src.Height + 15) / 16);
+        if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
         Console.Write(sixel);
-        Console.WriteLine();
+        try
+        {
+            var (c, r) = ClampToBuffer(0, startRow + rowsOccupied);
+            Console.SetCursorPosition(c, r);
+        }
+        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"RenderSixel reposition EXCEPTION {ex.Message}"); Console.WriteLine(); }
     }
 
     /// <summary>Box-downscales an image by averaging scale×scale pixel blocks.</summary>
@@ -327,11 +368,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
         var startCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
         var startRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
+        (startCol, startRow) = ClampToBuffer(startCol, startRow);
         for (var i = 0; i < lines; i++)
         {
             try
             {
-                Console.SetCursorPosition(startCol, startRow + i);
+                var (c, r) = ClampToBuffer(startCol, startRow + i);
+                Console.SetCursorPosition(c, r);
                 Console.Write(blank);
             }
             catch { }
