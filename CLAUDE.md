@@ -154,7 +154,7 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 279/279 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 282/282 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -206,7 +206,7 @@ src/
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
-  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (279)
+  Skald.Tests/      xUnit + MockIO, alle Unit-Tests (282)
 assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
@@ -887,13 +887,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 40 | **`Op_DrawPicture`/`Op_ErasePicture` defaulteten WEGGELASSENE y/x-Operanden auf `1` statt `0`.** Per Spec bedeutet `0` für y ODER x "aktuelle Cursor-Position auf dieser Achse verwenden" — ZorkZero lässt y/x bei JEDEM Inline-Icon, das in die scrollende Fenster-0-Textausgabe gezeichnet wird, bewusst weg ("zeichne hier, wo ich gerade bin"). Durch den falschen Default wurde das stattdessen als "absolute Fenster-0-Ursprungsposition (1,1)" interpretiert — die zu diesem Zeitpunkt längst weggescrollt war. Der Picture-Block wurde dadurch oben ins Leere/auf alten Inhalt gezeichnet, während der nachfolgende Text ("The hall is filled...") an der ECHTEN aktuellen Position weiterlief — erklärt das seit Bug #35 verfolgte "Text überschreibt Sixel-Grafik"-Symptom (per `SKALD_IO_TRACE` zweifelsfrei: alle Fenster-0-Icons zeigten `x=1 y=1`, während Fenster-7/1-Bannerstücke mit EXPLIZITEN, variierenden Koordinaten wie `x=284 y=35` korrekt funktionierten) | Default in beiden Opcodes von `1` auf `0` korrigiert. `TerminalGraphicIO.PositionCursor`/`ErasePictureArea` behandeln `x==0`/`y==0` jetzt pro Achse unabhängig als "aktuelle Cursor-Koordinate beibehalten" (über neue `IoTrace.SafeCursorLeft()`/`SafeCursorTop()`-Hilfsmethoden) statt es als Fensterursprung zu behandeln. `MockIO` implementiert jetzt `IGraphicIO` (mit `LastPicX`/`LastPicY`/`LastEraseX`/`LastEraseY`-Tracking) statt nur `IZMachineIO`. 3 neue Tests |
 | — | **Korrektur zu Bug #40:** Ein frischer `SKALD_IO_TRACE`-Lauf NACH diesem Fix zeigte weiterhin `DrawPicture pic=216 x=1 y=1 win=0` — ZorkZero sendet bei diesen Inline-Icons also tatsächlich EXPLIZIT `(1,1)`, nicht weggelassen. Der Fix war trotzdem korrekt und spec-konform, behob aber NICHT das gemeldete Symptom. Echte Ursache: Bug #41 |
 | 41 | **`RenderSixel` rückte nach jedem Bild IMMER nur exakt eine Terminalzeile vor** (ein einzelnes `Console.WriteLine()`), unabhängig von der tatsächlichen Bildhöhe. Sixel-Bilddaten werden vom Terminal in ECHTEN Pixeln anhand der REALEN Font-Pixelhöhe positioniert, nicht nach unserer "1 Einheit = 1 Zeichenzelle"-Konvention. Ein 21px hohes Icon (z.B. `pic=216`) kann bei realer Fonthöhe durchaus 2 Terminalzeilen einnehmen — wir rückten aber nur 1 vor, wodurch die zweite visuelle Bildzeile in die direkt folgende Textzeile hineinragte und deren erste Zeichen verdeckte ("The hall is f" → "he hall...illed"). Das war seit Bug #35 die eigentliche Ursache des "Text überschreibt Sixel-Grafik"-Symptoms; Bug #40 war eine echte, aber unabhängige Spec-Korrektur. Zusätzlich entdeckt: zu hohe Bannerstücke (166px) berechneten Zielzeilen außerhalb des tatsächlichen Konsolenpuffers — `Console.SetCursorPosition` warf, wurde verschluckt, das Stück blieb ungezeichnet | `RenderSixel` berechnet jetzt `rowsOccupied = ceil(bildhöhe/16)` (gleiche 16px/Zeile-Annahme wie beim Downscale-Budget) und positioniert den Cursor explizit dorthin statt blind eine Zeile vorzurücken. Neue `ClampToBuffer(col,row)`-Hilfsmethode begrenzt JEDE Zielposition (`SetCursor`, `PositionCursor`, `ErasePictureArea`, Sixel-Nachpositionierung) auf die echten `Console.BufferWidth/Height`-Grenzen, damit zu große Werte nicht mehr lautlos eine Exception auslösen und das Zeichnen komplett ausfallen lassen |
+| 42 | **Bild-Koordinaten/-Größen (`draw_picture` x/y, native PNG-Pixelmaße) wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint** (für ZorkZero per direktem Byte-Parsing bestätigt: `ResoWidth=320 ResoHeight=200`, klassische Mac/Apple-II-Referenzauflösung). Ein Banner-Stück mit `y=35, height=166px` ergibt auf einem ~30-zeiligen Terminal voll unskaliert Unsinn (35 ist schon fast der ganze Bildschirm, 166 fünfmal mehr als der Bildschirm hoch ist) — erklärt sowohl die frühere Nutzerbeobachtung "Grafiken wirken zu klein" (Bilder wurden in nativer Blorb-Pixelgröße gesendet, ohne Hochskalierung auf die tatsächliche Terminal-Pixelfläche) als auch die Positionsfehler bei den Bannerstücken. Zusätzlich entdeckt: `WindowManager.Initialise()` setzte `P_Y`/`P_X`/`P_WIDTH` NUR für Fenster 0/1 — Fenster 2–7 blieben beim Array-Default 0, was `GetWindowOrigin(7)` einen falschen Ursprung `(-1,-1)` lieferte, sobald ein Spiel (wie ZorkZeros Banner-Kompositing in Fenster 7) eines dieser Fenster nutzte, bevor `move_window`/`window_size` je dafür aufgerufen wurde | Neue `IGraphicIO.SetPictureReference(resoW,resoH)`-Methode (von `GraphicMachine.Boot()`/`Restart()` aufgerufen, wenn der Blorb einen Reso-Chunk hat) informiert den Terminal-Host über die Referenzauflösung. `TerminalGraphicIO` skaliert ab jetzt AUSSCHLIESSLICH bild-bezogene Werte (Position via `PicCellScale()`, Bildgröße via `PicPixelScale()` + neue Nearest-Neighbour-`Resize()`-Methode) proportional zur tatsächlichen Terminal-Pixelfläche — die Text-Cursor-Logik (`SetCursor`, bereits erfolgreich funktionierend) bleibt bewusst UNVERÄNDERT, um nichts Funktionierendes zu riskieren. `WindowManager.Initialise()` setzt jetzt auch für Fenster 2–7 einen gültigen Y=1/X=1/Width-Ursprung. 3 neue Tests |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (279 Tests)
+- **Tests:** `dotnet test Skald.sln` (282 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1054,7 +1055,7 @@ src/Skald.Tests/
   SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
-  ... (weitere Testdateien, 279 Tests gesamt)
+  ... (weitere Testdateien, 282 Tests gesamt)
   testfiles/README.md
 
 installer/
