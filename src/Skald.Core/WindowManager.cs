@@ -85,9 +85,18 @@ public sealed class WindowManager
         _props[1][P_WIDTH]     = screenPxW;
         _props[1][P_FONT_SIZE] = (fontPxH << 8) | fontPxW;
 
-        // Windows 2-7: inactive
+        // Windows 2-7: inactive, but still need a valid Y/X/Width origin —
+        // these were previously left at the array default of 0, giving
+        // GetWindowOrigin() a bogus (-1,-1) (see Bug #42) the first time a
+        // game (e.g. Zork Zero's window 7 banner-tile compositing) used one
+        // of these windows before ever calling move_window/window_size on it.
         for (var i = 2; i < WindowCount; i++)
+        {
+            _props[i][P_Y]         = 1;
+            _props[i][P_X]         = 1;
+            _props[i][P_WIDTH]     = screenPxW;
             _props[i][P_FONT_SIZE] = (fontPxH << 8) | fontPxW;
+        }
 
         _active = 0;
     }

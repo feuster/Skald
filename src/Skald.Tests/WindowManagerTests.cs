@@ -29,6 +29,19 @@ public sealed class WindowManagerTests
         Assert.Equal(0, w.Get(1, WindowManager.P_HEIGHT));
     }
 
+    [Theory]
+    [InlineData(2)] [InlineData(3)] [InlineData(7)]
+    public void Initialise_Windows2To7_HaveValidOrigin(int window)
+    {
+        // Bug #42: windows 2-7 previously kept the array default of 0 for
+        // Y/X/Width, giving a bogus (0,0) origin (-1,-1 once 1-based-adjusted)
+        // the first time a game used one of them before any move_window call.
+        var w = Make(80, 24);
+        Assert.Equal(1,  w.Get(window, WindowManager.P_Y));
+        Assert.Equal(1,  w.Get(window, WindowManager.P_X));
+        Assert.Equal(80, w.Get(window, WindowManager.P_WIDTH));
+    }
+
     [Fact]
     public void TileSplit_Window1_GetsTopLeftWithGivenHeight()
     {

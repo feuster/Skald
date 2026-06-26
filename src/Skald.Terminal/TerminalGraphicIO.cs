@@ -51,6 +51,55 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private static int SafeWindowTop() { try { return Console.WindowTop; } catch { return 0; } }
 
     /// <summary>
+    /// Blorb "Reso" chunk reference resolution (e.g. 320x200 for Zork Zero) —
+    /// see IGraphicIO.SetPictureReference. 0 = not set (no Blorb Reso chunk),
+    /// meaning picture x/y/height/width are used as-is (previous behaviour).
+    /// </summary>
+    private int _resoW;
+    private int _resoH;
+
+    public void SetPictureReference(int resoWidth, int resoHeight)
+    {
+        _resoW = resoWidth;
+        _resoH = resoHeight;
+        if (IoTrace.Enabled) IoTrace.Log($"SetPictureReference resoW={resoWidth} resoH={resoHeight}");
+    }
+
+    /// <summary>
+    /// Cell-level scale factor from Blorb reference-resolution units to actual
+    /// terminal cells (e.g. resoW=320 on a 120-column terminal -> 0.375
+    /// cells per reference unit). (1,1) when no Reso chunk was present.
+    /// Picture x/y/height/width are expressed in the Blorb's reference pixel
+    /// space, NOT in our "1 unit = 1 character cell" text-cursor convention
+    /// (the spec's font_width/height_units=1 declaration only governs how the
+    /// GAME interprets screen/font-size header fields and set_cursor — it does
+    /// not retroactively rescale picture resources). Treating picture
+    /// coordinates as already-cell-sized made everything wildly oversized
+    /// relative to a typical terminal (e.g. y=35/height=166 on a ~30-row
+    /// screen) and made images render far smaller on screen than intended
+    /// (see Bug #42).
+    /// </summary>
+    private (double x, double y) PicCellScale()
+    {
+        if (_resoW <= 0 || _resoH <= 0) return (1.0, 1.0);
+        return ((double)Math.Max(1, Console.WindowWidth)  / _resoW,
+                (double)Math.Max(1, Console.WindowHeight) / _resoH);
+    }
+
+    /// <summary>
+    /// Pixel-level scale factor (assuming ~8x16px terminal cells) used to
+    /// resize the actual image bitmap before encoding, so a picture occupies
+    /// roughly the same PROPORTION of the screen on our terminal as it would
+    /// on a real bitmap display at the Blorb's reference resolution.
+    /// </summary>
+    private (double x, double y) PicPixelScale()
+    {
+        if (_resoW <= 0 || _resoH <= 0) return (1.0, 1.0);
+        return ((Math.Max(1, Console.WindowWidth)  * 8.0)  / _resoW,
+                (Math.Max(1, Console.WindowHeight) * 16.0) / _resoH);
+    }
+
+    /// <summary>
     /// Clamps a (col,row) pair into the console's actual buffer bounds.
     /// Without this, a computed target outside the real (often quite short,
     /// e.g. a maximized-but-not-tall window) console buffer threw an
@@ -170,10 +219,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             {
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 PositionCursor(x, y);
+                var scaled = ApplyPictureScale(img);
                 if (ShouldUseSixel())
-                    RenderSixel(img);
+                    RenderSixel(scaled);
                 else
-                    RenderHalfBlock(img);
+                    RenderHalfBlock(scaled);
                 return;
             }
         }
@@ -218,14 +268,55 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // text flow always omit y/x (decoded as 0 by Op_DrawPicture), and
             // by the time they're drawn the window's literal top-left has long
             // since scrolled out of view (see Bug #40).
+            var (sx, sy) = PicCellScale();
+            var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round(x * sx));
+            var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-            var targetCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
-            var targetRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
+            var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
+            var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + syv - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
-            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(targetCol, targetRow);
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Resizes a picture from the Blorb's reference resolution to our actual
+    /// terminal's assumed pixel budget (see PicPixelScale), so it occupies
+    /// roughly the same proportion of the screen the game's designers
+    /// intended — instead of being rendered at native Blorb-resource pixel
+    /// size regardless of how that relates to the real display (see Bug #42).
+    /// A no-op when the Blorb has no Reso chunk.
+    /// </summary>
+    private Skald.Sound.PngDecoder.PngImage ApplyPictureScale(Skald.Sound.PngDecoder.PngImage img)
+    {
+        var (sx, sy) = PicPixelScale();
+        if (sx == 1.0 && sy == 1.0) return img;
+        var newW = Math.Max(1, (int)Math.Round(img.Width  * sx));
+        var newH = Math.Max(1, (int)Math.Round(img.Height * sy));
+        if (newW == img.Width && newH == img.Height) return img;
+        if (IoTrace.Enabled) IoTrace.Log($"ApplyPictureScale {img.Width}x{img.Height} -> {newW}x{newH} (sx={sx:F2} sy={sy:F2})");
+        return Resize(img, newW, newH);
+    }
+
+    /// <summary>Nearest-neighbour resize — keeps the crisp look appropriate for pixel-art Blorb resources.</summary>
+    private static Skald.Sound.PngDecoder.PngImage Resize(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)
+    {
+        var pixels = new byte[newW * newH * 4];
+        for (var y = 0; y < newH; y++)
+        for (var x = 0; x < newW; x++)
+        {
+            var srcX = Math.Min(img.Width  - 1, x * img.Width  / newW);
+            var srcY = Math.Min(img.Height - 1, y * img.Height / newH);
+            var (r, g, b, a) = img.GetPixel(srcX, srcY);
+            var dst = (y * newW + x) * 4;
+            pixels[dst]     = r;
+            pixels[dst + 1] = g;
+            pixels[dst + 2] = b;
+            pixels[dst + 3] = a;
+        }
+        return new Skald.Sound.PngDecoder.PngImage(newW, newH, pixels);
     }
 
     /// <summary>
@@ -360,14 +451,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public void ErasePictureArea(int x, int y, int height, int width)
     {
         // Position at the picture's top-left, then blank out its footprint
-        // row by row (proportional to pixel height/width — 1 unit = 1 cell).
+        // row by row (proportional to pixel height/width, scaled from the
+        // Blorb reference resolution — see PicCellScale/Bug #42).
         PositionCursor(x, y);
-        var lines = Math.Max(1, height);
-        var cols  = Math.Max(1, width);
+        var (sx, sy) = PicCellScale();
+        var lines = Math.Max(1, (int)Math.Round(height * sy));
+        var cols  = Math.Max(1, (int)Math.Round(width  * sx));
         var blank = new string(' ', cols);
         var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-        var startCol = x == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + x - 1);
-        var startRow = y == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + y - 1);
+        var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round(x * sx));
+        var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
+        var startCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
+        var startRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + syv - 1);
         (startCol, startRow) = ClampToBuffer(startCol, startRow);
         for (var i = 0; i < lines; i++)
         {

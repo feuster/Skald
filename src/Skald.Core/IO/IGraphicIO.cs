@@ -33,6 +33,18 @@ public interface IGraphicIO : IZMachineIO
     /// Hosts can use this to repaint or reposition rendering areas.
     /// </summary>
     void ApplyWindowLayout(WindowLayout[] windows) { }
+
+    /// <summary>
+    /// Informs the host of the Blorb "Reso" chunk's reference resolution
+    /// (the pixel dimensions the game's pictures and draw_picture coordinates
+    /// were authored for — e.g. 320x200 for Zork Zero). Picture positions
+    /// and sizes are expressed in THIS coordinate space, not in the actual
+    /// terminal's pixel/cell dimensions; hosts that render pictures should
+    /// scale x/y/height/width proportionally (actual-screen-pixels ÷
+    /// reference-resolution) rather than treating them as already matching
+    /// the real display. Not called if the Blorb has no Reso chunk.
+    /// </summary>
+    void SetPictureReference(int resoWidth, int resoHeight) { }
 }
 
 /// <summary>Snapshot of one Z-Machine v6 window for host rendering.</summary>

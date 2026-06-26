@@ -120,6 +120,9 @@ public sealed class GraphicMachine : MachinePluginBase
             _loop.GetPictureDims    = n => _blorb.TryGetPictureDimensions(n);
             _loop.GetPictureCount   = () => _blorb.PictureCount;
             _loop.GetPictureRelease = () => _blorb.PictureRelease;
+
+            if (_blorb.ResoWidth > 0 && _blorb.ResoHeight > 0 && _io is IGraphicIO gr)
+                gr.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
         }
 
         return Result.Ok();
@@ -181,7 +184,12 @@ public sealed class GraphicMachine : MachinePluginBase
         WriteInterpreterHeader(_mem);
         _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
         _windows?.Initialise(_io.ScreenWidth, _io.ScreenHeight);
-        if (_windows is not null && _io is IGraphicIO g1) g1.ApplyWindowLayout(_windows.Snapshot());
+        if (_windows is not null && _io is IGraphicIO g1)
+        {
+            g1.ApplyWindowLayout(_windows.Snapshot());
+            if (_blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0)
+                g1.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
+        }
         return Result.Ok();
     }
 
