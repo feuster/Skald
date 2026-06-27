@@ -146,6 +146,69 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — NICHT final bestätigt
+
+**Zuletzt gepuscht: Commit `7a765a2` (Bug #42).** Acht zusammenhängende Bugs (#35–#42) im
+v6/Sixel-Renderpfad wurden in dieser Session gefunden und gefixt (volle Details in der
+Bug-Tabelle in Abschnitt 16). Kurzfassung der Kette:
+
+1. **#35** `draw_picture`/`erase_picture` ignorierten x/y komplett → Bilder stapelten sich in Spalte 0
+2. **#36** `ApplyWindowLayout` war No-Op, `split_window` aktualisierte `WindowManager` nie → falsche Fensterpositionen
+3. **#37** `Console.WindowTop` wurde live neu abgefragt statt einmalig gecacht → Fenster-1-Inhalte drifteten nach unten
+4. **#38** Wortumbruch-Tracker `_column` war fensterübergreifend geteilt und wurde von `SetCursor` nie aktualisiert
+5. **#39** `set_cursor` mit negativer Spalte (Rechtsausrichtung, v6-Sonderfall) wurde unsigned interpretiert → Exception verschluckt
+6. **#40** `draw_picture`/`erase_picture` defaulteten weggelassene Operanden auf 1 statt 0 (real, aber NICHT die Ursache des Hauptsymptoms — ZorkZero sendet `(1,1)` explizit)
+7. **#41** `RenderSixel` rückte nach jedem Bild immer nur 1 Zeile vor, unabhängig von echter Bildhöhe → Bild überlappte nachfolgenden Text (**das war die Hauptursache** des seit Bug #35 verfolgten "Text überschreibt Sixel-Grafik"-Symptoms)
+8. **#42** Bild-Koordinaten/-Größen wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint (ZorkZero: 320×200) — jetzt proportional skaliert
+
+**Status bei Sitzungsende: Fix #42 wurde gepusht, aber NOCH NICHT vom Benutzer erneut getestet/bestätigt.** Nächster Schritt in einem neuen Chat: Benutzer bitten, ZorkZero (oder ein anderes
+v6-Spiel mit Blorb-Grafik) erneut zu starten, und das Ergebnis prüfen — entweder per neuem
+Screenshot (s. 0.4) oder Nutzerbeschreibung. Falls weiterhin fehlerhaft: zuerst `SKALD_IO_TRACE`
+frisch aufzeichnen (alte Werte sind nach jedem Code-Änderung wertlos) und exakt nach demselben
+Muster wie #35–#42 vorgehen (Trace lesen → Hypothese → gezielter Fix → Tests → Screenshot-
+Verifikation), NICHT erneut blind raten.
+
+### 0.4 Neue Diagnose-Werkzeuge (in dieser Session etabliert)
+
+**`SKALD_IO_TRACE`-Umgebungsvariable** (siehe `src/Skald.Terminal/IoTrace.cs`): Auf einen
+Dateipfad gesetzt, protokolliert sie jeden `SetCursor`/`Print`/`SetWindow`/`DrawPicture`/
+`PositionCursor`-Aufruf inkl. berechneter Zielposition in eine separate Datei, OHNE die
+Spiel-Konsolenausgabe zu beeinflussen. Nutzung (im Terminal des Benutzers, NICHT in Claudes
+PowerShell-Session — Env-Vars sind pro Sitzung):
+```powershell
+$env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
+dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj
+```
+**Wichtig:** Bei JEDEM neuen PowerShell-Tab muss die Variable neu gesetzt werden (mehrfach
+vergessen worden — alte Trace-Dateien dann fälschlich für "aktuell" gehalten). Vor dem Lesen
+immer `(Get-Item .\io-trace.log).LastWriteTime` gegen `Get-Date` prüfen.
+
+**`C:\AI\Skald\ClaudeTools\Screenshot.exe`** (vom Benutzer bereitgestelltes CLI-Tool, NICHT die
+MCP-eigene `Windows-MCP:Screenshot`-Funktion — die schlägt auf dieser Maschine zuverlässig fehl,
+entweder mit 1MB-Größenlimit oder GPU/"screen grab failed"-Fehlern):
+```powershell
+cd C:\AI\Skald\ClaudeTools
+.\Screenshot.exe --list-windows                              # Fenstertitel + PIDs auflisten
+.\Screenshot.exe --title "pwsh in Skald" C:\AI\Skald\shot.png  # gezielt ein Fenster
+.\Screenshot.exe C:\AI\Skald\shot.png                          # ganzer Bildschirm (~3MB, groß)
+```
+Danach IMMER `Filesystem:copy_file_user_to_claude` (kopiert nach `/mnt/user-data/uploads/`) +
+`view`-Tool nutzen, um das Bild tatsächlich zu sehen. Temporäre Screenshot-Dateien nach
+Gebrauch wieder löschen (`Remove-Item`). **Funktioniert zuverlässig** — zeigt den ECHTEN,
+aktuellen Desktop-Zustand (mehrfach verifiziert).
+
+**Offene Frage (vom Benutzer noch nicht entschieden):** Soll `ClaudeTools/` (aktuell
+ungetrackt) ins Git-Repo committet werden, oder per `.gitignore` ausgeschlossen werden? Die
+Datei `Screenshot.exe` ist eine Binärdatei (~200KB) — nicht eigenständig entscheiden, vorher
+fragen.
+
+**Erkenntnis zur Fehlersuche bei interaktiven Konsolen-Apps:** `dotnet run`/`Skald.exe` per
+`Start-Process` mit umgeleitetem `-RedirectStandardInput`/`-RedirectStandardOutput` zu starten
+FUNKTIONIERT NICHT — Spectre.Console braucht ein echtes Konsolen-Handle und wirft
+`System.IO.IOException`/Channel-Fehler, sobald Ein-/Ausgabe umgeleitet sind. Für automatisierte
+Tests bleibt nur der Weg über `MockIO` (Unit-/Integrationstests); echte interaktive Verifikation
+erfordert den Benutzer ODER ein eigenes, sichtbares Konsolenfenster + Screenshot-Tool wie oben.
+
 ---
 
 ## 1. Projektübersicht
@@ -525,12 +588,10 @@ unit-testbar — siehe `SixelEncoderTests.cs`):
   `AveragePixels`, wiederverwendet vom Halbblock-Pfad), damit die Escape-Sequenz auf die
   sichtbare Terminalgröße passt (Schätzung: ~8×16px pro Zeichenzelle)
 
-**Noch offen / nicht abschließend verifiziert:** Echtes Sixel-Rendering wurde noch NICHT an
-einem tatsächlich Sixel-fähigen Terminal (z.B. WezTerm, mintty) visuell gegengeprüft — nur der
-Encoder-Algorithmus selbst ist unit-getestet (Palette, Transparenz, RLE, Band-Trennzeichen).
-Falls beim Testen Darstellungsfehler auftreten, zuerst die rohe Escape-Sequenz inspizieren
-(`SixelEncoder.Encode(...)` Ergebnis in eine Datei schreiben, mit `cat datei.sixel` in einem
-bekannt Sixel-fähigen Terminal ausgeben) statt im Renderpfad zu suchen.
+**Status (s. Abschnitt 0.3 für Details):** Encoder-Algorithmus unit-getestet; Positionierungs-
+und Skalierungsbugs #35–#42 in dieser Session gefunden und gefixt (zuletzt Commit `7a765a2`),
+aber NOCH NICHT final vom Benutzer bestätigt. Bei weiterhin fehlerhafter Darstellung: zuerst
+`SKALD_IO_TRACE` frisch aufzeichnen (s. 0.4), nicht erneut blind raten.
 
 ---
 
@@ -807,12 +868,10 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 Bildrendering: Sixel-Encoder implementiert und unit-getestet (s. Abschnitt 6); Auto-Erkennung
-  erkennt Windows Terminal jetzt korrekt via `WT_SESSION` (Sixel seit Stable 1.22, ~Anfang 2025).
-  Noch NICHT an einem echten Terminal visuell verifiziert (Claude hat nur Text-/PowerShell-Zugriff,
-  kein Rendering-Sichtkontakt) — nächster sinnvoller Schritt: Alexander testet `--graphics sixel`
-  live in seinem Windows Terminal und bestätigt die Darstellung. Halbblock-Renderer (`▄`) bleibt
-  als Fallback für `--graphics halfBlock` aktiv.
+- v6 Bildrendering: Acht Positionierungs-/Skalierungsbugs (#35–#42) gefunden und gefixt,
+  zuletzt gepusht als Commit `7a765a2` — **NOCH NICHT vom Benutzer final bestätigt** (Details
+  und nächste Schritte in Abschnitt 0.3). Halbblock-Renderer (`▄`) bleibt als Fallback für
+  `--graphics halfBlock` aktiv.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -821,6 +880,9 @@ Byte-Adresse.
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
 - VERSION (`1.1.0`) noch nicht auf das Sixel-Feature hochgezogen — Release-Entscheidung liegt
   beim Benutzer
+- **`ClaudeTools/` (Screenshot.exe + README) ist ungetrackt** — Benutzer hat noch nicht
+  entschieden, ob committen oder per `.gitignore` ausschließen (s. Abschnitt 0.4). Nicht
+  eigenständig entscheiden.
 
 ---
 
@@ -835,7 +897,7 @@ Byte-Adresse.
 | `unicode.z5` | Unicode-Input/Output |
 | `curses.z5` | Real-World-Test für `@read_char`-Modus (Intro-Skip mit Leertaste) |
 | `zork1.z1` + `zork1.z3` | Testet korrekte Story-Datei-Priorisierung (z3 vor z1) |
-| `ZorkZero.z6` (+ `.blb`) | v6 `GraphicMachine` Boot-Test — deckte Bugs #31/#32 auf |
+| `ZorkZero.z6` (+ `.blb`) | v6 `GraphicMachine` Boot-Test — deckte Bugs #31/#32 auf; manuelles interaktives Testen deckte zusätzlich #35–#42 auf (s. Abschnitt 0.3) |
 
 Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der Build-Ausgabe.
 
@@ -973,6 +1035,7 @@ src/Skald.Core/
   IO/
     IZMachineIO.cs                   ✅
     ISoundPlayer.cs                  ✅
+    IGraphicIO.cs                    ✅ `SetPictureReference(resoW,resoH)` neu (Bug #42)
   Localization/
     ILocalizer.cs                    ✅
     NullLocalizer.cs                 ✅
@@ -1020,8 +1083,9 @@ src/Skald.Terminal/
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix
   TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36)
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
+  IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.4)
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
   ResxLocalizer.cs                   ✅
 
@@ -1075,6 +1139,10 @@ assets/icons/
 publish/                             Self-contained Publish-Output
 dist/win-x64/                        Weiterer Self-contained Build-Output
 skald-1.1.0-win-x64.msi              Erzeugter Installer im Root
+
+⚠️ Ungetrackt, Entscheidung ausstehend (siehe Abschnitt 0.4):
+ClaudeTools/Screenshot.exe           Vom Benutzer bereitgestelltes Screenshot-CLI-Tool
+ClaudeTools/Screenshot_README.md     Anleitung dazu
 ```
 
 **Legende:** ✅ vollständig · ⚠️ veraltet/unsicher · 🔄 ausstehend
@@ -1092,8 +1160,11 @@ skald-1.1.0-win-x64.msi              Erzeugter Installer im Root
 
 ---
 
-*Letzte Aktualisierung: v1.1.0 — Vollständige i18n (EN/DE) in Terminal und Web inkl. Modal-Titel/
-Buttons, Theme-System mit korrektem ANSI-Rendering, Web-About, Web-Sprachselektor, char-Modus für
-@read_char (Curses-Intro-Fix), Restart-Race-Condition-Fix, Cache-Control-Header gegen
-Browser-Cache-Verwirrung, kritische Dokumentation veralteter Build-Artefakte als häufigste
-Ursache scheinbar wirkungsloser Fixes.*
+*Letzte Aktualisierung: Tiefe v6/Sixel-Grafik-Debugging-Sitzung für ZorkZero — acht
+zusammenhängende Positionierungs-/Skalierungsbugs (#35–#42) gefunden und gefixt (Fenster-Layout,
+Cursor-Drift, Wortumbruch-Tracker, negative Spalten-Konvention, Bild-Default-Werte,
+Sixel-Zeilenvorschub, Blorb-Reso-Skalierung). Zwei neue Diagnose-Fähigkeiten etabliert:
+`SKALD_IO_TRACE`-Protokollierung und ein zuverlässiges Screenshot-CLI-Tool (`ClaudeTools/`),
+da die MCP-eigenen Bildschirmaufnahme-Werkzeuge auf dieser Maschine nicht funktionieren.
+**Letzter Fix (Commit `7a765a2`) ist gepusht, aber NOCH NICHT vom Benutzer bestätigt** —
+siehe Abschnitt 0.3 für den genauen Einstiegspunkt in einem neuen Chat. 282/282 Tests grün.*
