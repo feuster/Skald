@@ -51,6 +51,12 @@ public static class PngDecoder
 
         int    width = 0, height = 0, bitDepth = 0, colourType = 0;
         byte[]? palette = null;
+        // tRNS: for colourType 3 = per-palette-index alpha bytes;
+        //       for colourType 0 = single 16-bit grey value that is transparent;
+        //       for colourType 2 = single R/G/B 16-bit triple that is transparent.
+        // (Z-Machine Blorb pictures only ever use colourType 3 with a tRNS chunk
+        //  in practice, but all three forms are handled per the PNG spec.)
+        byte[]? trns    = null;
         var    idatBlocks = new List<byte[]>();
 
         // Walk chunks
@@ -73,6 +79,9 @@ public static class PngDecoder
                     break;
                 case "PLTE":
                     palette = data;
+                    break;
+                case "tRNS":
+                    trns = data;
                     break;
                 case "IDAT":
                     idatBlocks.Add(data);
@@ -111,7 +120,7 @@ public static class PngDecoder
             for (var x = 0; x < width; x++)
             {
                 var (r, g, b, a) = SampleToRgba(
-                    scanlines, y, x, width, bitDepth, colourType, samplesPerPixel, palette);
+                    scanlines, y, x, width, bitDepth, colourType, samplesPerPixel, palette, trns);
                 var dst = (y * width + x) * 4;
                 pixels[dst]     = r;
                 pixels[dst + 1] = g;
@@ -167,22 +176,36 @@ public static class PngDecoder
 
     private static (byte r, byte g, byte b, byte a) SampleToRgba(
         byte[,] lines, int y, int x, int width,
-        int bitDepth, int colourType, int samplesPerPixel, byte[]? palette)
+        int bitDepth, int colourType, int samplesPerPixel, byte[]? palette, byte[]? trns)
     {
         if (colourType == 3 && palette != null)
         {
-            // Indexed colour
+            // Indexed colour. tRNS (if present) holds one alpha byte per
+            // palette index, in palette order, and may be SHORTER than the
+            // full palette (missing entries default to fully opaque per the
+            // PNG spec). Blorb picture resources rely on this — e.g. index 0
+            // is the "transparent" colour key used to layer several pictures
+            // into one composite image, so skipping tRNS here makes every
+            // draw_picture call paint an opaque rectangle and silently erase
+            // whatever was drawn underneath.
             var idx = GetSample(lines, y, x, 0, width, bitDepth, 1);
             var pi  = idx * 3;
-            return pi + 2 < palette.Length
-                ? (palette[pi], palette[pi+1], palette[pi+2], (byte)255)
-                : ((byte)0, (byte)0, (byte)0, (byte)255);
+            if (pi + 2 >= palette.Length) return ((byte)0, (byte)0, (byte)0, (byte)255);
+            var alpha = (trns != null && idx < trns.Length) ? trns[idx] : (byte)255;
+            return (palette[pi], palette[pi+1], palette[pi+2], alpha);
         }
 
         if (colourType == 0)
         {
-            var v = Scale(GetSample(lines, y, x, 0, width, bitDepth, 1), bitDepth);
-            return (v, v, v, (byte)255);
+            var raw = GetSample(lines, y, x, 0, width, bitDepth, 1);
+            var v   = Scale(raw, bitDepth);
+            // tRNS for greyscale = one 16-bit sample value (at the image's
+            // own bit depth, stored big-endian) that should render as
+            // transparent wherever it occurs exactly.
+            var alpha = (trns != null && trns.Length >= 2 &&
+                         raw == ((trns[0] << 8) | trns[1]))
+                ? (byte)0 : (byte)255;
+            return (v, v, v, alpha);
         }
 
         if (colourType == 4)
@@ -194,11 +217,17 @@ public static class PngDecoder
 
         if (colourType == 2)
         {
-            return (
-                Scale(GetSample(lines, y, x, 0, width, bitDepth, 3), bitDepth),
-                Scale(GetSample(lines, y, x, 1, width, bitDepth, 3), bitDepth),
-                Scale(GetSample(lines, y, x, 2, width, bitDepth, 3), bitDepth),
-                (byte)255);
+            var rawR = GetSample(lines, y, x, 0, width, bitDepth, 3);
+            var rawG = GetSample(lines, y, x, 1, width, bitDepth, 3);
+            var rawB = GetSample(lines, y, x, 2, width, bitDepth, 3);
+            // tRNS for truecolour = one R/G/B triple (16-bit each, at the
+            // image's own bit depth) that should render as transparent.
+            var alpha = (trns != null && trns.Length >= 6 &&
+                         rawR == ((trns[0] << 8) | trns[1]) &&
+                         rawG == ((trns[2] << 8) | trns[3]) &&
+                         rawB == ((trns[4] << 8) | trns[5]))
+                ? (byte)0 : (byte)255;
+            return (Scale(rawR, bitDepth), Scale(rawG, bitDepth), Scale(rawB, bitDepth), alpha);
         }
 
         // RGBA (colourType == 6)

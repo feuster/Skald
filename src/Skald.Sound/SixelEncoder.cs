@@ -66,7 +66,16 @@ public static class SixelEncoder
         }
 
         var sb = new StringBuilder();
-        sb.Append("\x1bPq");
+        // DCS introducer "ESC P p1;p2;p3 q" — p2=1 is the critical part: it tells
+        // the terminal that pixel positions with NO colour set in this image
+        // (i.e. our transparent/skipped pixels) should keep showing whatever is
+        // already on screen there, instead of being painted with the background
+        // colour (register 0, usually black — the terminal's DEFAULT action when
+        // p2 is omitted/0). Without this, layering several pictures at the same
+        // screen position — exactly what Zork Zero's composite status-window
+        // graphics do — has every later picture opaquely erase the one before it,
+        // even though PngDecoder/this encoder correctly tracked alpha per pixel.
+        sb.Append("\x1bP0;1;0q");
         sb.Append($"\"1;1;{width};{height}");
 
         // 2. Palette definitions (only colours actually used by the image).

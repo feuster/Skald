@@ -399,6 +399,22 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     ///   background colour = top pixel, foreground colour = bottom pixel.
     /// Requires a terminal with ANSI 24-bit colour support.
     /// Falls back to 4-bit colour on older terminals.
+    ///
+    /// Transparency: pixels below <see cref="Skald.Sound.SixelEncoder.AlphaThreshold"/>
+    /// are treated as transparent, same threshold as the Sixel path. A cell whose
+    /// TOP AND BOTTOM source pixel are both transparent is skipped via a cursor-
+    /// forward move (CSI n C) instead of printing a coloured block — this leaves
+    /// whatever was already on screen there untouched. Without this, every cell
+    /// got an opaque ANSI background colour (black, for fully-transparent source
+    /// pixels) regardless of alpha, so layering several pictures at the same
+    /// screen position — exactly what Zork Zero's composite status-window
+    /// graphics do — had each later picture opaquely erase the one before it, even
+    /// though PngDecoder/SixelEncoder correctly track alpha (this was the actual
+    /// cause of the "layered picture is a flat monochrome blob" symptom on
+    /// terminals where SixelCapability.Detect() reports no Sixel support and this
+    /// half-block path is used instead). A cell with only ONE half transparent
+    /// uses the matching upper/lower half-block glyph with just a foreground
+    /// colour set (no background escape), so it doesn't paint over its other half.
     /// </summary>
     private static void RenderHalfBlock(Skald.Sound.PngDecoder.PngImage img)
     {
@@ -410,23 +426,52 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var scale   = Math.Max(scaleX, scaleY);
         var cols    = (img.Width  + scale - 1) / scale;
         var rows    = (img.Height + scale * 2 - 1) / (scale * 2);
+        const byte AlphaThreshold = Skald.Sound.SixelEncoder.AlphaThreshold;
 
         var sb = new System.Text.StringBuilder();
         for (var row = 0; row < rows; row++)
         {
+            var pendingSkip = 0;
             for (var col = 0; col < cols; col++)
             {
                 var topY = row * scale * 2;
                 var botY = topY + scale;
                 var px   = col * scale;
 
-                var (tr, tg, tb, _) = AveragePixels(img, px, topY, scale);
-                var (br, bg, bb, _) = AveragePixels(img, px, botY, scale);
+                var (tr, tg, tb, ta) = AveragePixels(img, px, topY, scale);
+                var (br, bg, bb, ba) = AveragePixels(img, px, botY, scale);
+                var topOpaque = ta >= AlphaThreshold;
+                var botOpaque = ba >= AlphaThreshold;
 
-                // ANSI 24-bit: bg = top row, fg = bottom row + half-block char
-                sb.Append($"\x1b[48;2;{tr};{tg};{tb}m\x1b[38;2;{br};{bg};{bb}m\u2584");
+                if (!topOpaque && !botOpaque)
+                {
+                    // Fully transparent cell — batch into a single cursor-forward
+                    // move rather than overwriting whatever is already there.
+                    pendingSkip++;
+                    continue;
+                }
+                if (pendingSkip > 0) { sb.Append($"\x1b[{pendingSkip}C"); pendingSkip = 0; }
+
+                if (topOpaque && botOpaque)
+                {
+                    // ANSI 24-bit: bg = top row, fg = bottom row + lower half-block char
+                    sb.Append($"\x1b[48;2;{tr};{tg};{tb}m\x1b[38;2;{br};{bg};{bb}m\u2584");
+                }
+                else if (topOpaque)
+                {
+                    // Only the top half is opaque — upper half-block, no background
+                    // escape, so the (transparent) bottom half doesn't get painted.
+                    sb.Append($"\x1b[0m\x1b[38;2;{tr};{tg};{tb}m\u2580");
+                }
+                else
+                {
+                    sb.Append($"\x1b[0m\x1b[38;2;{br};{bg};{bb}m\u2584");
+                }
             }
-            sb.Append("\x1b[0m\n");
+            sb.Append("\x1b[0m");
+            // Any fully-transparent cells trailing at the end of the row need no
+            // explicit skip — the upcoming '\n' moves past them on its own.
+            sb.Append('\n');
         }
         Console.Write(sb);
     }

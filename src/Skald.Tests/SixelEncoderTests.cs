@@ -24,8 +24,23 @@ public sealed class SixelEncoderTests
         var img = SolidImage(1, 1, 255, 0, 0);
         var sixel = SixelEncoder.Encode(img);
 
-        Assert.StartsWith("\x1bPq", sixel);
+        Assert.StartsWith("\x1bP0;1;0q", sixel);
         Assert.EndsWith("\x1b\\", sixel);
+    }
+
+    [Fact]
+    public void Encode_Introducer_SetsBackgroundParameterToTransparent()
+    {
+        // p2=1 in the DCS introducer (ESC P p1;p2;p3 q) is what makes pixels
+        // with no colour set in THIS image keep showing whatever is already
+        // on screen, instead of being painted over with the background colour
+        // (the terminal's default when p2 is omitted). This is what allows
+        // several pictures drawn at the same position to compose into one
+        // image instead of each opaquely erasing the last.
+        var img = SolidImage(1, 1, 255, 0, 0);
+        var sixel = SixelEncoder.Encode(img);
+
+        Assert.StartsWith("\x1bP0;1;0q", sixel);
     }
 
     [Fact]
