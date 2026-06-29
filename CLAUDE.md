@@ -146,68 +146,217 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — NICHT final bestätigt
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43/#44 gefixt UND live verifiziert, EIN Befund offen
 
-**Zuletzt gepuscht: Commit `7a765a2` (Bug #42).** Acht zusammenhängende Bugs (#35–#42) im
-v6/Sixel-Renderpfad wurden in dieser Session gefunden und gefixt (volle Details in der
-Bug-Tabelle in Abschnitt 16). Kurzfassung der Kette:
+**Zuletzt gepuscht: Commit `24bed55` (Bug #44).** Nach #35–#42 (vorige Sitzung, Abschnitt 16)
+wurden in DIESER Sitzung zwei weitere, unabhängige Bugs gefunden, gefixt UND per Live-Screenshot
+beim Benutzer bestätigt:
 
-1. **#35** `draw_picture`/`erase_picture` ignorierten x/y komplett → Bilder stapelten sich in Spalte 0
-2. **#36** `ApplyWindowLayout` war No-Op, `split_window` aktualisierte `WindowManager` nie → falsche Fensterpositionen
-3. **#37** `Console.WindowTop` wurde live neu abgefragt statt einmalig gecacht → Fenster-1-Inhalte drifteten nach unten
-4. **#38** Wortumbruch-Tracker `_column` war fensterübergreifend geteilt und wurde von `SetCursor` nie aktualisiert
-5. **#39** `set_cursor` mit negativer Spalte (Rechtsausrichtung, v6-Sonderfall) wurde unsigned interpretiert → Exception verschluckt
-6. **#40** `draw_picture`/`erase_picture` defaulteten weggelassene Operanden auf 1 statt 0 (real, aber NICHT die Ursache des Hauptsymptoms — ZorkZero sendet `(1,1)` explizit)
-7. **#41** `RenderSixel` rückte nach jedem Bild immer nur 1 Zeile vor, unabhängig von echter Bildhöhe → Bild überlappte nachfolgenden Text (**das war die Hauptursache** des seit Bug #35 verfolgten "Text überschreibt Sixel-Grafik"-Symptoms)
-8. **#42** Bild-Koordinaten/-Größen wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint (ZorkZero: 320×200) — jetzt proportional skaliert
+**#43 — Transparenz beim Bild-Kompositing fehlte komplett, in DREI Schichten gleichzeitig:**
+ZorkZeros Fenster-1-"Kompass"-Icon (Status-Bereich) besteht aus bis zu 9 PNG-Ebenen, die ALLE
+an derselben Bildschirmposition `x=1,y=1` gezeichnet werden — eine bewusste Blorb-Technik:
+jede Ebene ist meist transparent und enthält nur ein farbiges Teilelement (ein Stern-Zacken),
+zusammen ergeben sie ein buntes Kompass-Symbol. Drei unabhängige Bugs verhinderten das:
+  1. `PngDecoder.cs` parste den `tRNS`-Chunk NIE — bei indizierten PNGs (alle Blorb-Bilder)
+     wurde die als transparent markierte Palette-Farbe (Index 0) immer als deckendes Schwarz
+     dekodiert. **Byte-für-Byte gegen eine PIL-Referenzdekodierung der echten `ZorkZero.blb`-
+     Bilddaten verifiziert** (identisches Ergebnis).
+  2. `SixelEncoder.cs` sendete die DCS-Einleitung (`ESC P q`) ohne den P2-Parameter. Per
+     DEC-Sixel-Spec ist das Default-Verhalten (P2=0) "nicht gesetzte Pixel mit der
+     Hintergrundfarbe füllen" (deckend!) — NICHT transparent. Erst `ESC P0;1;0q` (P2=1) lässt
+     den bereits vorhandenen Bildschirminhalt durchscheinen. **Isoliert verifiziert** mit einem
+     eigenständigen Test (rotes Quadrat, darüber ein transparentes mit blauem Zentrum — roter
+     Rand bleibt jetzt sichtbar).
+  3. `RenderHalfBlock` (der ANSI-Halbblock-Fallback, aktiv wenn `SixelCapability.Detect()`
+     kein Sixel erkennt) verwarf den Alpha-Kanal komplett — jede Zelle wurde deckend gemalt,
+     unabhängig von Transparenz. Jetzt: vollständig transparente Zellen werden per
+     Cursor-Vorwärtsbewegung (`CSI n C`) übersprungen statt überschrieben; halbtransparente
+     Zellen nutzen das passende Halbblock-Zeichen ohne Hintergrund-Escape.
+  4 neue Tests (`PngDecoderTests.cs`), `SixelEncoderTests.cs` erweitert. **287/287 grün.**
 
-**Status bei Sitzungsende: Fix #42 wurde gepusht, aber NOCH NICHT vom Benutzer erneut getestet/bestätigt.** Nächster Schritt in einem neuen Chat: Benutzer bitten, ZorkZero (oder ein anderes
-v6-Spiel mit Blorb-Grafik) erneut zu starten, und das Ergebnis prüfen — entweder per neuem
-Screenshot (s. 0.4) oder Nutzerbeschreibung. Falls weiterhin fehlerhaft: zuerst `SKALD_IO_TRACE`
-frisch aufzeichnen (alte Werte sind nach jedem Code-Änderung wertlos) und exakt nach demselben
-Muster wie #35–#42 vorgehen (Trace lesen → Hypothese → gezielter Fix → Tests → Screenshot-
-Verifikation), NICHT erneut blind raten.
+**#44 — Fenster-0-Bilder nutzten den für Fenster 1 gedachten, längst veralteten gepinnten
+Anker:** Der `_screenTopRow`-Cache aus Bug #37 (EINMAL `Console.WindowTop` lesen, dann für die
+gesamte Sitzung wiederverwenden, damit Fenster 1 visuell fixiert bleibt) wurde fälschlich auch
+für Fenster 0 verwendet, sobald `draw_picture`/`set_cursor` einen NICHT-Null-Wert übergaben.
+ZorkZero zeichnet aber auch gewöhnliche Inline-Raumicons (`pic=2`, `pic=216`) in FENSTER 0 mit
+explizitem `y=1` (nicht `y=0`) — diese landeten dadurch an der Bildschirmzeile, an der die
+Konsole BEIM SESSION-START stand, nicht an der aktuell sichtbaren (nach mehreren Zeilen
+Raumbeschreibungstext längst weggescrollten) Position — sichtbar als spurlos verschwindendes
+Bild, ohne jede Fehlermeldung. Neue `EffectiveScreenTopRow()`: Fenster 0 nutzt jetzt IMMER die
+LIVE `Console.WindowTop`-Position, alle anderen Fenster weiterhin den gepinnten Anker.
+**Live verifiziert:** `pic=2` (rotes Flathead-"H"-Wappen-Icon mit Banner) ist jetzt korrekt
+positioniert UND voll farbig sichtbar (vorher: komplett unsichtbar).
 
-### 0.4 Neue Diagnose-Werkzeuge (in dieser Session etabliert)
+**OFFEN — Architekturproblem, noch NICHT gefixt:** Das Fenster-1-Kompass-Icon (die 9 PNG-Ebenen
+aus Bug #43) zeigt trotz #43+#44 weiterhin NUR Gelb/Schwarz statt der erwarteten bunten
+Kompass-Form (rot/grau/magenta/cyan mit "E"/"S"-Buchstaben — per Ground-Truth-Komposit aus den
+rohen Blorb-Bytes verifiziert, siehe 0.4). Wahrscheinliche Ursache: ZorkZero verwendet Fenster 1
+NICHT nur als statische, einmalig gepinnte Statuszeile (für die Bug #37 ursprünglich gedacht
+war), sondern WIEDERVERWENDET es pro Raum/Absatz auch für ein dynamisches Icon — dieselbe Art
+Problem wie Bug #44, nur komplizierter: Fenster 1 braucht für "Moves:"/"Score:" tatsächlich
+einen FIXEN Anker, aber für das raumgebundene Icon vermutlich eher den LIVE-Wert wie Fenster 0.
+Ein einfaches "Fenster 1 = immer gepinnt" reicht nicht. **NICHT spekulativ weiter patchen** —
+zuerst einen frischen `SKALD_IO_TRACE` für genau dieses Symptom aufzeichnen (Sequenz:
+`DrawPicture pic=17/10/11/20/13/22/15/24/481 win=1`, alle `PositionCursor ... -> target=(0,0)`)
+und klären, ob die 9 Ebenen wirklich am selben physischen Bildschirm-Ort landen wie das
+spätere `Print "Banquet Hall"`/`Moves:`/`Score:` — siehe 0.4 für die Ground-Truth-Vergleichstechnik
+und 0.5 für GUI-Automatisierungs-Fallstricke, die diese Sitzung stark verzögert haben.
+
+**Nächster Schritt in neuem Chat:** Diesen offenen Befund direkt angehen. Nicht von Null
+anfangen — alle Trace-Daten, Ground-Truth-Bilder und die genaue Bug-Hypothese sind in diesem
+Abschnitt sowie 0.4/0.5 dokumentiert.
+
+### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (NEU, in dieser Sitzung etabliert)
+
+Um zu prüfen, ob ein mehrschichtiges Bild (mehrere `draw_picture`-Aufrufe an derselben Position)
+überhaupt KORREKT aussehen WÜRDE, bevor man im gerenderten Terminal-Output nach dem Fehler
+sucht, lohnt sich dieser Workflow (Linux-Container, `bash_tool`):
+
+```python
+# 1. ZorkZero.blb von der Windows-Maschine nach /mnt/user-data/uploads/ kopieren
+#    (Filesystem:copy_file_user_to_claude auf C:\AI\Skald\GAME\ZorkZero.blb)
+# 2. Blorb-IFF-Index von Hand parsen (FORM/IFRS -> RIdx-Chunk -> (rtype,number)->offset):
+import struct
+with open('zz.blb','rb') as f: data = f.read()
+def be32(o): return struct.unpack_from('>I', data, o)[0]
+pos = 12; index = {}
+while pos + 8 <= len(data):
+    cid = data[pos:pos+4].decode(); size = be32(pos+4); body = pos+8
+    if cid == 'RIdx':
+        count = be32(body); entry = body+4
+        for i in range(count):
+            index[(data[entry:entry+4].decode(), be32(entry+4))] = be32(entry+8)
+            entry += 12
+        break
+    pos += 8 + size + (size % 2)
+
+# 3. Einzelnes Bild extrahieren (8-Byte IFF-Chunk-Header ueberspringen: 'PNG '+size):
+off = index[('Pict', 17)]; size = be32(off+4)
+png_bytes = data[off+8:off+8+size]
+open('pic_17.png','wb').write(png_bytes)
+
+# 4. Mit PIL alpha-kompositieren, EXAKT in der Reihenfolge aus dem SKALD_IO_TRACE:
+from PIL import Image
+canvas = Image.new('RGBA', (45,40), (0,0,0,255))
+for num in [17,10,11,20,13,22,15,24,481]:
+    img = Image.open(f'pic_{num}.png').convert('RGBA')
+    canvas.alpha_composite(img, (0,0))
+canvas.convert('RGB').resize((45*8,40*8), Image.NEAREST).save('composite_soll.png')
+```
+
+**Warum das wichtig ist:** PIL respektiert den PNG-`tRNS`-Chunk korrekt von Haus aus — das
+so erzeugte Komposit ist die zuverlässige "Soll"-Referenz, OHNE auf unseren (zum
+Untersuchungszeitpunkt eventuell noch fehlerhaften) `PngDecoder`/`SixelEncoder` angewiesen zu
+sein. Genau dieser Vergleich deckte auf, dass das Fenster-1-Icon eigentlich ein BUNTER KOMPASS
+mit "E"/"S"-Buchstaben ist (rot/grau/magenta/cyan), nicht die gelbe Silhouette, die im Terminal
+zu sehen war — ein entscheidender Fortschritt, der rein aus dem gerenderten Output heraus nicht
+ersichtlich gewesen wäre (man hätte die gelbe Form leicht für "halb richtig" halten können).
+
+**Ergänzend:** Um zu prüfen, ob der C#-Code (nicht nur die Theorie) korrekt dekodiert,
+`PngDecoder`/`SixelEncoder`/`BlorbResourceMap` OHNE die App zu starten direkt per PowerShell
+testen (`Windows-MCP:PowerShell`, NICHT über eine separate `Start-Process`-Shell — dort schlägt
+`Add-Type` für net10.0-Assemblies in Windows PowerShell 5.1 fehl, siehe 0.5):
+
+```powershell
+Add-Type -Path "C:\AI\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Sound.dll"
+$bm  = ([Skald.Sound.BlorbResourceMap]::Load("C:\AI\Skald\GAME\ZorkZero.blb")).Value
+$png = $bm.TryGetPicture(17).Value[8..($bm.TryGetPicture(17).Value.Length-1)]  # 8-Byte-Header weg
+$img = [Skald.Sound.PngDecoder]::Decode($png)
+$img.GetPixel(22,0)   # (r,g,b,a) pruefen, z.B. gegen die PIL-Referenz
+```
+
+Damit lässt sich präzise trennen: "Dekodiert unser Code das PNG korrekt?" (ja, isoliert
+verifiziert) vs. "Rendert die Live-App es korrekt?" (nein, trotzdem — das war der Hinweis,
+dass der Fehler NICHT im Decoder/Encoder selbst lag, sondern in der Positionierungslogik
+rund um Fenster 0 vs. Fenster 1, siehe Bug #44 und den offenen Befund in 0.3).
+
+### 0.5 GUI-Automatisierungs-Fallstricke auf dieser Maschine (NEU, kostete diese Sitzung viel Zeit)
+
+**`Windows-MCP:App`/`Click`/`Shortcut` können Tastendrücke an ein per `Start-Process` geöffnetes
+Konsolenfenster NICHT zuverlässig zustellen** (Fokus-Wechsel meldet oft fälschlich Erfolg, ohne
+dass die Eingabe ankommt — vermutlich Session-/Thread-Input-Isolation). **Zuverlässiger Workaround:**
+```powershell
+$wshell = New-Object -ComObject wscript.shell
+$wshell.AppActivate("FensterTitelSubstring") | Out-Null
+Start-Sleep -Milliseconds 500
+$wshell.SendKeys("{ENTER}")
+```
+Auch DAS schlägt gelegentlich (nicht reproduzierbar erklärbar) fehl — die Eingabe kommt
+einfach nicht an, obwohl `AppActivate` `True` zurückgibt. **Wirksamster Rettungsanker: einmal
+`Windows-MCP:Shortcut` mit `esc` senden, dann erneut `AppActivate`+`SendKeys` versuchen** — hat
+in dieser Sitzung jedes Mal den "eingefrorenen" Zustand gelöst. Ursache vermutlich eine
+hängende Mausauswahl/Markierung im Windows-Terminal-Pane, die Tastatureingaben verschluckt.
+
+**Mehrere per `Start-Process powershell -ArgumentList '-NoExit',...` geöffnete Fenster landen
+als TABS in DERSELBEN Windows-Terminal-Fensterinstanz**, nicht als eigene Top-Level-Fenster —
+`Screenshot.exe --list-windows` zeigt sie zwar mit unterschiedlichen Titeln, aber `AppActivate`/
+`Windows-MCP:App:switch` können dadurch den FALSCHEN Tab aktivieren oder "Invalid window
+handle" werfen. **Workaround:** Alte Test-Prozesse VOR jedem neuen Testlauf konsequent killen
+(`Get-CimInstance Win32_Process -Filter "Name='dotnet.exe' or Name='powershell.exe'" | Where
+ CommandLine -match '...' | Stop-Process`), damit nur ein eindeutiges Fenster zur Auswahl steht.
+
+**`Start-Process`-gestartete Prozesse haben KEIN `WT_SESSION`-Env-Var gesetzt**, selbst wenn sie
+sichtbar in Windows Terminal laufen — dieses Var wird nur von `wt.exe` selbst beim Erzeugen
+eines NEUEN Tabs injiziert, nicht vom generischen Windows-11-"Default Terminal
+Application"-Hosting-Mechanismus. Folge: `SixelCapability.Detect()` liefert in JEDER per
+`Start-Process` gestarteten automatisierten Testsitzung `false` (kein Sixel erkannt), selbst
+wenn das Terminal es unterstützt — der HalfBlock-Fallback-Pfad wird dadurch UNGEWOLLT zum
+faktischen Testpfad. **Wenn der Benutzer selbst `dotnet run` in einem normal geöffneten
+Windows-Terminal-Tab startet, hat ER `WT_SESSION` gesetzt und nutzt den Sixel-Pfad** — bei
+Widersprüchen zwischen Claudes Testergebnis und Benutzerbeobachtung immer zuerst prüfen,
+über welchen Pfad (`RenderSixel` vs. `RenderHalfBlock`) der jeweilige Lauf tatsächlich ging
+(`SKALD_IO_TRACE` nach `RenderSixel`/`RenderHalfBlock`-Treffern durchsuchen — KEINE der beiden
+Methoden loggt aktuell ihren eigenen Namen standardmäßig außer `RenderSixel`; ggf. temporär
+Logging in `RenderHalfBlock` ergänzen, falls erneut unklar).
+
+**`ClaudeTools\Screenshot.exe` ist EXTERN vom Benutzer gepflegt und kann jederzeit abstürzen**
+(in dieser Sitzung beobachtet: `STATUS_FAIL_FAST_EXCEPTION` direkt in `coreclr.dll` beim reinen
+`--list-windows`-Aufruf, Exit-Code `-1073740286` — kein Skald-Bug, lag am externen Tool selbst).
+**Fallback bereitgestellt:** `C:\AI\Skald\ClaudeTools\fallback-screenshot.ps1` — nutzt
+`PrintWindow`(Win32, `PW_RENDERFULLCONTENT`) statt `Screenshot.exe`, funktioniert auch wenn das
+Zielfenster verdeckt ist (reines `Graphics.CopyFromScreen` reicht NICHT, da es nur sichtbare/
+im Vordergrund liegende Pixel erfasst):
+```powershell
+. C:\AI\Skald\ClaudeTools\fallback-screenshot.ps1
+Save-WindowScreenshot "FensterTitelSubstring" "C:\AI\Skald\shot.png"
+```
+Falls `Screenshot.exe` zwischenzeitlich wieder funktioniert (vom Benutzer reparatur-bestätigt),
+hat es Vorrang (einfacher, kein COM-Overhead) — das Fallback-Skript als Notnagel im Hinterkopf
+behalten, nicht löschen.
+
+### 0.6 Bestehende Diagnose-Werkzeuge (aus vorigen Sitzungen, weiterhin gültig)
 
 **`SKALD_IO_TRACE`-Umgebungsvariable** (siehe `src/Skald.Terminal/IoTrace.cs`): Auf einen
 Dateipfad gesetzt, protokolliert sie jeden `SetCursor`/`Print`/`SetWindow`/`DrawPicture`/
-`PositionCursor`-Aufruf inkl. berechneter Zielposition in eine separate Datei, OHNE die
-Spiel-Konsolenausgabe zu beeinflussen. Nutzung (im Terminal des Benutzers, NICHT in Claudes
-PowerShell-Session — Env-Vars sind pro Sitzung):
+`PositionCursor`/`RenderSixel`-Aufruf inkl. berechneter Zielposition in eine separate Datei,
+OHNE die Spiel-Konsolenausgabe zu beeinflussen. Nutzung (im Terminal des Benutzers, NICHT in
+Claudes PowerShell-Session — Env-Vars sind pro Sitzung):
 ```powershell
 $env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
 dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj
 ```
-**Wichtig:** Bei JEDEM neuen PowerShell-Tab muss die Variable neu gesetzt werden (mehrfach
-vergessen worden — alte Trace-Dateien dann fälschlich für "aktuell" gehalten). Vor dem Lesen
-immer `(Get-Item .\io-trace.log).LastWriteTime` gegen `Get-Date` prüfen.
+**Wichtig:** Bei JEDEM neuen PowerShell-Tab muss die Variable neu gesetzt werden. Vor dem Lesen
+immer prüfen, ob die Datei seit dem letzten Build/Lauf neu geschrieben wurde
+(`(Get-Item .\io-trace.log).LastWriteTime` gegen `Get-Date`).
 
 **`C:\AI\Skald\ClaudeTools\Screenshot.exe`** (vom Benutzer bereitgestelltes CLI-Tool, NICHT die
-MCP-eigene `Windows-MCP:Screenshot`-Funktion — die schlägt auf dieser Maschine zuverlässig fehl,
-entweder mit 1MB-Größenlimit oder GPU/"screen grab failed"-Fehlern):
+MCP-eigene `Windows-MCP:Screenshot`-Funktion — die schlägt auf dieser Maschine zuverlässig fehl):
 ```powershell
 cd C:\AI\Skald\ClaudeTools
-.\Screenshot.exe --list-windows                              # Fenstertitel + PIDs auflisten
-.\Screenshot.exe --title "pwsh in Skald" C:\AI\Skald\shot.png  # gezielt ein Fenster
-.\Screenshot.exe C:\AI\Skald\shot.png                          # ganzer Bildschirm (~3MB, groß)
+.\Screenshot.exe --list-windows
+.\Screenshot.exe --title "pwsh in Skald" C:\AI\Skald\shot.png
 ```
-Danach IMMER `Filesystem:copy_file_user_to_claude` (kopiert nach `/mnt/user-data/uploads/`) +
-`view`-Tool nutzen, um das Bild tatsächlich zu sehen. Temporäre Screenshot-Dateien nach
-Gebrauch wieder löschen (`Remove-Item`). **Funktioniert zuverlässig** — zeigt den ECHTEN,
-aktuellen Desktop-Zustand (mehrfach verifiziert).
+Danach IMMER `Filesystem:copy_file_user_to_claude` + `view`-Tool nutzen. Bei Absturz: siehe 0.5
+für den Fallback. Temporäre Screenshot-Dateien nach Gebrauch wieder löschen.
 
 **Offene Frage (vom Benutzer noch nicht entschieden):** Soll `ClaudeTools/` (aktuell
-ungetrackt) ins Git-Repo committet werden, oder per `.gitignore` ausgeschlossen werden? Die
-Datei `Screenshot.exe` ist eine Binärdatei (~200KB) — nicht eigenständig entscheiden, vorher
-fragen.
+ungetrackt) ins Git-Repo committet werden? Nicht eigenständig entscheiden.
 
 **Erkenntnis zur Fehlersuche bei interaktiven Konsolen-Apps:** `dotnet run`/`Skald.exe` per
-`Start-Process` mit umgeleitetem `-RedirectStandardInput`/`-RedirectStandardOutput` zu starten
-FUNKTIONIERT NICHT — Spectre.Console braucht ein echtes Konsolen-Handle und wirft
-`System.IO.IOException`/Channel-Fehler, sobald Ein-/Ausgabe umgeleitet sind. Für automatisierte
-Tests bleibt nur der Weg über `MockIO` (Unit-/Integrationstests); echte interaktive Verifikation
-erfordert den Benutzer ODER ein eigenes, sichtbares Konsolenfenster + Screenshot-Tool wie oben.
+`Start-Process` mit umgeleitetem Ein-/Ausgabe-Handle zu starten FUNKTIONIERT NICHT —
+Spectre.Console braucht ein echtes Konsolen-Handle. Echte interaktive Verifikation erfordert
+den Benutzer ODER ein eigenes, sichtbares Konsolenfenster + Screenshot-Tool (s. 0.5/0.6) +
+GUI-Automatisierung (s. 0.5).
 
 ---
 
@@ -217,7 +366,7 @@ erfordert den Benutzer ODER ein eigenes, sichtbares Konsolenfenster + Screenshot
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 282/282 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 287/287 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -589,9 +738,14 @@ unit-testbar — siehe `SixelEncoderTests.cs`):
   sichtbare Terminalgröße passt (Schätzung: ~8×16px pro Zeichenzelle)
 
 **Status (s. Abschnitt 0.3 für Details):** Encoder-Algorithmus unit-getestet; Positionierungs-
-und Skalierungsbugs #35–#42 in dieser Session gefunden und gefixt (zuletzt Commit `7a765a2`),
-aber NOCH NICHT final vom Benutzer bestätigt. Bei weiterhin fehlerhafter Darstellung: zuerst
-`SKALD_IO_TRACE` frisch aufzeichnen (s. 0.4), nicht erneut blind raten.
+und Skalierungsbugs #35–#42 (vorige Sitzung) sowie Transparenz-Bugs #43 und Fenster-0-
+Positionierung #44 (diese Sitzung) gefunden und gefixt, Commits `7a765a2`…`24bed55`. `pic=2`
+(Inline-Raumicon, Fenster 0) live verifiziert: korrekt positioniert, voll farbig. **Offen:**
+Fenster 1s mehrschichtiges Kompass-Icon (9 PNG-Ebenen) zeigt trotz #43+#44 weiterhin nur eine
+Farbe statt der vollen Komposition — vermutlich muss Fenster 1 je nach Inhalt (statische
+Statuszeile vs. raumgebundenes Icon) zwischen gepinntem und live Anker unterscheiden, siehe
+Abschnitt 0.3 für den vollen Befund und nächste Schritte. Bei weiterhin fehlerhafter
+Darstellung: zuerst `SKALD_IO_TRACE` frisch aufzeichnen (s. 0.6), nicht erneut blind raten.
 
 ---
 
@@ -868,10 +1022,13 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 Bildrendering: Acht Positionierungs-/Skalierungsbugs (#35–#42) gefunden und gefixt,
-  zuletzt gepusht als Commit `7a765a2` — **NOCH NICHT vom Benutzer final bestätigt** (Details
-  und nächste Schritte in Abschnitt 0.3). Halbblock-Renderer (`▄`) bleibt als Fallback für
-  `--graphics halfBlock` aktiv.
+- v6 Bildrendering: Acht Positionierungs-/Skalierungsbugs (#35–#42) plus Transparenz-Bugs (#43)
+  und Fenster-0-Positionierung (#44) gefunden und gefixt, zuletzt gepusht als Commit `24bed55`.
+  `pic=2` (Inline-Raumicon) live verifiziert: korrekt positioniert und voll farbig. **Weiterhin
+  offen:** Fenster 1s mehrschichtiges Kompass-Icon (9 PNG-Ebenen, `pic=17/10/11/20/13/22/15/24/481`)
+  zeigt trotzdem nur eine Farbe statt der vollen Komposition — vermutlich ein Architekturproblem
+  bei der Fenster-1-Anker-Logik (Details und nächste Schritte in Abschnitt 0.3). Halbblock-
+  Renderer (`▄`) bleibt als Fallback für `--graphics halfBlock` aktiv.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -881,7 +1038,7 @@ Byte-Adresse.
 - VERSION (`1.1.0`) noch nicht auf das Sixel-Feature hochgezogen — Release-Entscheidung liegt
   beim Benutzer
 - **`ClaudeTools/` (Screenshot.exe + README) ist ungetrackt** — Benutzer hat noch nicht
-  entschieden, ob committen oder per `.gitignore` ausschließen (s. Abschnitt 0.4). Nicht
+  entschieden, ob committen oder per `.gitignore` ausschließen (s. Abschnitt 0.6). Nicht
   eigenständig entscheiden.
 
 ---
@@ -950,13 +1107,15 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | — | **Korrektur zu Bug #40:** Ein frischer `SKALD_IO_TRACE`-Lauf NACH diesem Fix zeigte weiterhin `DrawPicture pic=216 x=1 y=1 win=0` — ZorkZero sendet bei diesen Inline-Icons also tatsächlich EXPLIZIT `(1,1)`, nicht weggelassen. Der Fix war trotzdem korrekt und spec-konform, behob aber NICHT das gemeldete Symptom. Echte Ursache: Bug #41 |
 | 41 | **`RenderSixel` rückte nach jedem Bild IMMER nur exakt eine Terminalzeile vor** (ein einzelnes `Console.WriteLine()`), unabhängig von der tatsächlichen Bildhöhe. Sixel-Bilddaten werden vom Terminal in ECHTEN Pixeln anhand der REALEN Font-Pixelhöhe positioniert, nicht nach unserer "1 Einheit = 1 Zeichenzelle"-Konvention. Ein 21px hohes Icon (z.B. `pic=216`) kann bei realer Fonthöhe durchaus 2 Terminalzeilen einnehmen — wir rückten aber nur 1 vor, wodurch die zweite visuelle Bildzeile in die direkt folgende Textzeile hineinragte und deren erste Zeichen verdeckte ("The hall is f" → "he hall...illed"). Das war seit Bug #35 die eigentliche Ursache des "Text überschreibt Sixel-Grafik"-Symptoms; Bug #40 war eine echte, aber unabhängige Spec-Korrektur. Zusätzlich entdeckt: zu hohe Bannerstücke (166px) berechneten Zielzeilen außerhalb des tatsächlichen Konsolenpuffers — `Console.SetCursorPosition` warf, wurde verschluckt, das Stück blieb ungezeichnet | `RenderSixel` berechnet jetzt `rowsOccupied = ceil(bildhöhe/16)` (gleiche 16px/Zeile-Annahme wie beim Downscale-Budget) und positioniert den Cursor explizit dorthin statt blind eine Zeile vorzurücken. Neue `ClampToBuffer(col,row)`-Hilfsmethode begrenzt JEDE Zielposition (`SetCursor`, `PositionCursor`, `ErasePictureArea`, Sixel-Nachpositionierung) auf die echten `Console.BufferWidth/Height`-Grenzen, damit zu große Werte nicht mehr lautlos eine Exception auslösen und das Zeichnen komplett ausfallen lassen |
 | 42 | **Bild-Koordinaten/-Größen (`draw_picture` x/y, native PNG-Pixelmaße) wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint** (für ZorkZero per direktem Byte-Parsing bestätigt: `ResoWidth=320 ResoHeight=200`, klassische Mac/Apple-II-Referenzauflösung). Ein Banner-Stück mit `y=35, height=166px` ergibt auf einem ~30-zeiligen Terminal voll unskaliert Unsinn (35 ist schon fast der ganze Bildschirm, 166 fünfmal mehr als der Bildschirm hoch ist) — erklärt sowohl die frühere Nutzerbeobachtung "Grafiken wirken zu klein" (Bilder wurden in nativer Blorb-Pixelgröße gesendet, ohne Hochskalierung auf die tatsächliche Terminal-Pixelfläche) als auch die Positionsfehler bei den Bannerstücken. Zusätzlich entdeckt: `WindowManager.Initialise()` setzte `P_Y`/`P_X`/`P_WIDTH` NUR für Fenster 0/1 — Fenster 2–7 blieben beim Array-Default 0, was `GetWindowOrigin(7)` einen falschen Ursprung `(-1,-1)` lieferte, sobald ein Spiel (wie ZorkZeros Banner-Kompositing in Fenster 7) eines dieser Fenster nutzte, bevor `move_window`/`window_size` je dafür aufgerufen wurde | Neue `IGraphicIO.SetPictureReference(resoW,resoH)`-Methode (von `GraphicMachine.Boot()`/`Restart()` aufgerufen, wenn der Blorb einen Reso-Chunk hat) informiert den Terminal-Host über die Referenzauflösung. `TerminalGraphicIO` skaliert ab jetzt AUSSCHLIESSLICH bild-bezogene Werte (Position via `PicCellScale()`, Bildgröße via `PicPixelScale()` + neue Nearest-Neighbour-`Resize()`-Methode) proportional zur tatsächlichen Terminal-Pixelfläche — die Text-Cursor-Logik (`SetCursor`, bereits erfolgreich funktionierend) bleibt bewusst UNVERÄNDERT, um nichts Funktionierendes zu riskieren. `WindowManager.Initialise()` setzt jetzt auch für Fenster 2–7 einen gültigen Y=1/X=1/Width-Ursprung. 3 neue Tests |
+| 43 | **Transparenz beim Bild-Kompositing fehlte in DREI unabhängigen Schichten** (Details und Verifikationsnachweise in Abschnitt 0.3). (1) `PngDecoder.cs` parste den PNG-`tRNS`-Chunk nie — bei indizierten (Color-Type 3) PNGs, wie sie ALLE Blorb-Bilder verwenden, wurde die als transparent markierte Palette-Farbe (Index 0, das Layering-Farbschlüssel für mehrschichtige Bilder) immer als deckendes Schwarz dekodiert. (2) `SixelEncoder.cs`s DCS-Einleitung (`ESC P q`) ließ den P2-Parameter weg — Terminal-Default (P2=0) füllt nicht gesetzte Pixel mit der Hintergrundfarbe (deckend), nicht transparent. (3) `RenderHalfBlock` (ANSI-Fallback ohne Sixel-Unterstützung) verwarf den Alpha-Kanal komplett, jede Zelle wurde immer deckend gemalt. Zusammen führte das dazu, dass JEDE nachfolgende Bildebene eines mehrschichtigen Blorb-Bildes die vorherige komplett überschrieb, statt sich transparent zu überlagern — sichtbar als flacher, einfarbiger Fleck statt des komponierten Bildes (per Ground-Truth-Komposit aus den rohen Blorb-Bytes zweifelsfrei nachgewiesen, Technik in Abschnitt 0.4) | `PngDecoder`: `tRNS`-Chunk wird geparst und pro Index (Color-Type 3) bzw. per Einzelwert (Color-Type 0/2) als Alpha angewendet. `SixelEncoder`: Einleitung auf `ESC P0;1;0q` (P2=1, "aktuellen Bildschirminhalt bei ungesetzten Pixeln beibehalten") geändert. `RenderHalfBlock`: vollständig transparente Zellen werden per Cursor-Vorwärtsbewegung (`CSI n C`) übersprungen statt überschrieben; halbtransparente Zellen nutzen das passende obere/untere Halbblock-Zeichen ohne Hintergrund-Escape. 4 neue Tests (`PngDecoderTests.cs`), `SixelEncoderTests.cs` erweitert. Isoliert verifiziert: Byte-genauer Match gegen PIL-Referenzdekodierung (Decoder) und eigenständiger Sixel-Transparenztest (Encoder) |
+| 44 | **Fenster-0-Bilder nutzten denselben gepinnten Bildschirm-Anker wie Fenster 1**, obwohl der nur für Fenster 1 gedacht war (Bug #37: `Console.WindowTop` einmalig cachen, damit Fenster 1 visuell fixiert bleibt, während Fenster 0 darunter scrollt). `PositionCursor`s `y!=0`-Zweig (genutzt von ALLEN Fenstern, nicht nur Fenster 1) griff bei JEDEM nicht-Null-y auf diesen gepinnten, EINMALIG zu Sitzungsbeginn gecachten Wert zurück. ZorkZero zeichnet seine gewöhnlichen Inline-Raumicons (`pic=2`, `pic=216`) in FENSTER 0 mit explizitem `y=1` (nicht der `y=0`-"aktuelle Cursorposition"-Konvention, die Bug #40 für alle Inline-Icons annahm) — dadurch zielten diese Bilder auf die Bildschirmzeile, an der die Konsole BEI SESSION-START stand, nicht auf die nach mehreren Zeilen Raumbeschreibungstext längst aktuell sichtbare Position. Die Bilder wurden zwar fehlerfrei gezeichnet, landeten aber in längst weggescrolltem Scrollback-Puffer-Bereich — ohne jede Fehlermeldung spurlos unsichtbar | Neue `EffectiveScreenTopRow()`-Methode: liefert für Fenster 0 die LIVE `Console.WindowTop`-Position (neu abgefragt bei jedem Aufruf, folgt dem tatsächlichen Scroll-Stand), für alle anderen Fenster weiterhin den gepinnten Bug-#37-Anker. Ersetzt an den drei Aufrufstellen `SetCursor`, `PositionCursor`, `ErasePictureArea`. **Live verifiziert:** `pic=2` (Lord-Dimwit-Wappen-Icon) ist nach dem Fix korrekt positioniert UND vollständig farbig sichtbar (vorher: komplett unsichtbar). **Bekanntes Folgeproblem (noch offen, s. Abschnitt 0.3):** Fenster 1 selbst hat vermutlich ein ähnliches, aber komplizierteres Problem — es wird sowohl als dauerhaft gepinnte Statuszeile ("Moves:"/"Score:") als auch für raumgebundene dynamische Icons wiederverwendet, und ein einfaches "Fenster≠0 → live" reicht dort nicht |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (282 Tests)
+- **Tests:** `dotnet test Skald.sln` (287 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1071,7 +1230,10 @@ src/Skald.Sound/
   BlorbResourceMap.cs                ✅
   SoundPlayerFactory.cs              ✅
   SoundPlayers.cs                    ✅
-  SixelEncoder.cs                    ✅ 6x6x6-Farbwuerfel-Quantisierung, RLE, Alpha-Schwelle (siehe Abschnitt 6)
+  PngDecoder.cs                      ✅ IHDR/PLTE/tRNS/IDAT-Parser, 1/2/4/8/16-Bit-Tiefen,
+                                        Colour-Types 0/2/3/4/6; tRNS-Transparenz (Bug #43)
+  SixelEncoder.cs                    ✅ 6x6x6-Farbwuerfel-Quantisierung, RLE, Alpha-Schwelle,
+                                        DCS-Einleitung mit P2=1 (Bug #43) (siehe Abschnitt 6)
 
 src/Skald.Persistence/
   Skald.Persistence.csproj
@@ -1083,9 +1245,9 @@ src/Skald.Terminal/
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix
   TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36)
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
-  IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.4)
+  IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
   ResxLocalizer.cs                   ✅
 
@@ -1116,10 +1278,11 @@ src/Skald.Tests/
   TerminalIOTests.cs                 ✅
   RealStoryTests.cs                   ✅ `FindStory()` robuste Aufwärtssuche (Bug #33);
                                         ZorkZero_V6_BootsAndProducesOutput neu
-  SixelEncoderTests.cs                ✅ 16 Tests (Palette, Transparenz, RLE, Quantisierung)
+  SixelEncoderTests.cs                ✅ 17 Tests (Palette, Transparenz, RLE, Quantisierung, P2-Einleitung)
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
-  ... (weitere Testdateien, 282 Tests gesamt)
+  PngDecoderTests.cs                   ✅ 4 Tests (tRNS-Transparenz Color-Type 3, 4-Bit-Packing, kurzer tRNS-Chunk) — gegen echte ZorkZero.blb-Bytes verifiziert
+  ... (weitere Testdateien, 287 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -1140,9 +1303,10 @@ publish/                             Self-contained Publish-Output
 dist/win-x64/                        Weiterer Self-contained Build-Output
 skald-1.1.0-win-x64.msi              Erzeugter Installer im Root
 
-⚠️ Ungetrackt, Entscheidung ausstehend (siehe Abschnitt 0.4):
-ClaudeTools/Screenshot.exe           Vom Benutzer bereitgestelltes Screenshot-CLI-Tool
+⚠️ Ungetrackt, Entscheidung ausstehend (siehe Abschnitt 0.6):
+ClaudeTools/Screenshot.exe           Vom Benutzer bereitgestelltes Screenshot-CLI-Tool (kann abstuerzen, s. 0.5)
 ClaudeTools/Screenshot_README.md     Anleitung dazu
+ClaudeTools/fallback-screenshot.ps1  Von Claude erstellt: PrintWindow-basierter Notnagel falls Screenshot.exe abstuerzt (s. 0.5)
 ```
 
 **Legende:** ✅ vollständig · ⚠️ veraltet/unsicher · 🔄 ausstehend
@@ -1160,11 +1324,20 @@ ClaudeTools/Screenshot_README.md     Anleitung dazu
 
 ---
 
-*Letzte Aktualisierung: Tiefe v6/Sixel-Grafik-Debugging-Sitzung für ZorkZero — acht
-zusammenhängende Positionierungs-/Skalierungsbugs (#35–#42) gefunden und gefixt (Fenster-Layout,
-Cursor-Drift, Wortumbruch-Tracker, negative Spalten-Konvention, Bild-Default-Werte,
-Sixel-Zeilenvorschub, Blorb-Reso-Skalierung). Zwei neue Diagnose-Fähigkeiten etabliert:
-`SKALD_IO_TRACE`-Protokollierung und ein zuverlässiges Screenshot-CLI-Tool (`ClaudeTools/`),
-da die MCP-eigenen Bildschirmaufnahme-Werkzeuge auf dieser Maschine nicht funktionieren.
-**Letzter Fix (Commit `7a765a2`) ist gepusht, aber NOCH NICHT vom Benutzer bestätigt** —
-siehe Abschnitt 0.3 für den genauen Einstiegspunkt in einem neuen Chat. 282/282 Tests grün.*
+*Letzte Aktualisierung: Fortsetzung der v6/Sixel-Grafik-Debugging-Sitzung für ZorkZero —
+zwei weitere, unabhängige Bugs gefunden, gefixt UND live beim Benutzer bestätigt: #43
+(Transparenz fehlte in drei Schichten: PngDecoder-tRNS, SixelEncoder-P2, RenderHalfBlock-Alpha)
+und #44 (Fenster-0-Bilder nutzten den für Fenster 1 gedachten, längst veralteten gepinnten
+Bildschirm-Anker statt der live aktuellen Scroll-Position). Neue Diagnosetechnik etabliert:
+Ground-Truth-Bildkomposit direkt aus den rohen Blorb-Bytes via Python/PIL, um "wie soll es
+aussehen" von "wie sieht es aus" zu trennen, OHNE auf den eigenen (möglicherweise fehlerhaften)
+Decoder angewiesen zu sein. Zusätzlich: Fallback-Screenshot-Skript (`PrintWindow`-basiert) für
+den Fall, dass das externe `Screenshot.exe`-Tool abstürzt, sowie mehrere dokumentierte
+GUI-Automatisierungs-Fallstricke (s. Abschnitt 0.5).
+
+**EIN Befund bleibt offen:** Fenster 1s mehrschichtiges Kompass-Icon (9 PNG-Ebenen) zeigt
+trotz beider Fixes weiterhin nur eine Farbe statt der erwarteten bunten Komposition —
+vermutlich, weil Fenster 1 sowohl als dauerhaft gepinnte Statuszeile als auch für
+raumgebundene dynamische Icons wiederverwendet wird, wofür ein einzelner gepinnter Anker
+nicht reicht. Siehe Abschnitt 0.3 für den vollständigen Befund und den direkten Einstiegspunkt
+für den nächsten Chat. 287/287 Tests grün, Commits `2a886f6` (#43) und `24bed55` (#44) gepusht.*
