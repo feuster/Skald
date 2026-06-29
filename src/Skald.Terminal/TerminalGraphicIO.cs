@@ -51,6 +51,31 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private static int SafeWindowTop() { try { return Console.WindowTop; } catch { return 0; } }
 
     /// <summary>
+    /// Picks the right top-of-window anchor for whichever window is currently
+    /// active: the FIXED pinned anchor (<see cref="ScreenTopRow"/>) for window
+    /// 1 and any other split/status window, or the LIVE current viewport top
+    /// for window 0.
+    ///
+    /// Window 0 is the normal scrolling text window — it has no fixed screen
+    /// position, its "top" is wherever the live viewport currently sits, and
+    /// that keeps changing as text scrolls. Window 1+ are split/status areas
+    /// that occupy a static screen region for the whole session, which is
+    /// exactly what the FIXED anchor from Bug #37 is for.
+    ///
+    /// Before this distinction existed, every non-zero-y draw_picture/erase
+    /// /set_cursor call — REGARDLESS of which window it targeted — used the
+    /// pinned anchor. That's correct for window 1 (e.g. its status-bar icon),
+    /// but Zork Zero also draws ordinary inline room icons into window 0 with
+    /// an explicit non-zero y=1 (not the y=0 "use current cursor" convention
+    /// Bug #40 assumed all inline icons would use). Those window-0 pictures
+    /// then targeted the STALE pinned anchor from session start instead of
+    /// the live, currently-visible top of the scrolling window — landing
+    /// several rows above the visible viewport, in already-scrolled-past
+    /// buffer history, with no visible trace on screen (see Bug #44).
+    /// </summary>
+    private int EffectiveScreenTopRow() => _activeWindow == 0 ? SafeWindowTop() : ScreenTopRow();
+
+    /// <summary>
     /// Blorb "Reso" chunk reference resolution (e.g. 320x200 for Zork Zero) —
     /// see IGraphicIO.SetPictureReference. 0 = not set (no Blorb Reso chunk),
     /// meaning picture x/y/height/width are used as-is (previous behaviour).
@@ -181,9 +206,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = Math.Max(0, colOrigin + column - 1);
-            var targetRow = Math.Max(0, ScreenTopRow() + rowOrigin + row - 1);
+            var targetRow = Math.Max(0, EffectiveScreenTopRow() + rowOrigin + row - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
-            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={ScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={EffectiveScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(targetCol, targetRow);
             // See Bug #38: keep the shared word-wrap column tracker in sync with
             // the real cursor position so the next Print() doesn't insert a
@@ -273,7 +298,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
-            var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + syv - 1);
+            var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             Console.SetCursorPosition(targetCol, targetRow);
@@ -507,7 +532,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round(x * sx));
         var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
         var startCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
-        var startRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, ScreenTopRow() + rowOrigin + syv - 1);
+        var startRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
         (startCol, startRow) = ClampToBuffer(startCol, startRow);
         for (var i = 0; i < lines; i++)
         {
