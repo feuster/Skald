@@ -249,7 +249,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     // ── IGraphicIO ────────────────────────────────────────────────────────
 
-    public void ApplyWindowLayout(WindowLayout[] windows) => _layout = windows;
+    public void ApplyWindowLayout(WindowLayout[] windows)
+    {
+        _layout = windows;
+        if (IoTrace.Enabled)
+            foreach (var w in windows)
+                IoTrace.Log($"ApplyWindowLayout win={w.Window} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width}");
+    }
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
