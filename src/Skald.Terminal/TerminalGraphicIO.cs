@@ -42,6 +42,22 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private int? _screenTopRow;
 
+    /// <summary>
+    /// Persistent alpha-composite buffer for the half-block fallback path —
+    /// see the full explanation in DrawPicture (Bug #45 investigation). A
+    /// real Sixel terminal composites transparency PIXEL-BY-PIXEL on the
+    /// terminal side (DCS P2=1), but a terminal CHARACTER CELL can only ever
+    /// hold ONE glyph + one fg/bg colour pair — so the half-block path cannot
+    /// correctly layer several separate Console.Write() calls onto the same
+    /// cell; whichever layer is rendered LAST always wins the WHOLE cell.
+    /// Keyed by the absolute screen (col,row) the layer was positioned at: a
+    /// NEW key (different position, first layer, or size mismatch) starts a
+    /// fresh fully-transparent buffer; the SAME key as the previous call means
+    /// "another layer of the same composite" and gets blended on top.
+    /// </summary>
+    private (int col, int row)? _compositeKey;
+    private Skald.Sound.PngDecoder.PngImage? _compositeBuffer;
+
     private int ScreenTopRow()
     {
         _screenTopRow ??= SafeWindowTop();
@@ -227,6 +243,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (window is -1 or -2) _screenTopRow = null;
+        if (window is -1 or -2 or 1) { _compositeKey = null; _compositeBuffer = null; }
         base.EraseWindow(window);
     }
 
@@ -246,9 +263,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
                 if (ShouldUseSixel())
+                {
                     RenderSixel(scaled);
+                }
                 else
-                    RenderHalfBlock(scaled);
+                {
+                    // See _compositeBuffer doc comment / Bug #45: the half-block
+                    // path cannot correctly layer separate Console.Write() calls
+                    // onto the same cell, so every picture drawn at the same
+                    // screen position is alpha-composited into a persistent
+                    // buffer FIRST, and the buffer's current merged state (not
+                    // just this one layer) is what actually gets rendered.
+                    var key = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
+                    RenderHalfBlock(CompositeForHalfBlock(key, scaled));
+                }
                 return;
             }
         }
@@ -304,6 +332,33 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             Console.SetCursorPosition(targetCol, targetRow);
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Alpha-composites <paramref name="layer"/> onto the persistent
+    /// <see cref="_compositeBuffer"/> for the half-block fallback path (see
+    /// the field's doc comment / Bug #45) using the same "src over dst"
+    /// blending PIL's alpha_composite uses, then returns the buffer's new
+    /// merged state. A different <paramref name="key"/> than last time (a
+    /// different screen position, the very first layer, or a size mismatch)
+    /// starts a fresh, fully-transparent buffer instead of blending onto
+    /// whatever the previous, unrelated composite happened to leave behind.
+    /// </summary>
+    private Skald.Sound.PngDecoder.PngImage CompositeForHalfBlock(
+        (int col, int row) key, Skald.Sound.PngDecoder.PngImage layer)
+    {
+        if (_compositeKey != key || _compositeBuffer is null ||
+            _compositeBuffer.Width != layer.Width || _compositeBuffer.Height != layer.Height)
+        {
+            _compositeKey    = key;
+            _compositeBuffer = new Skald.Sound.PngDecoder.PngImage(
+                layer.Width, layer.Height, new byte[layer.Width * layer.Height * 4]);
+            if (IoTrace.Enabled) IoTrace.Log($"CompositeForHalfBlock NEW buffer key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
+        }
+
+        _compositeBuffer = Skald.Sound.ImageCompositor.Over(layer, _compositeBuffer);
+        if (IoTrace.Enabled) IoTrace.Log($"CompositeForHalfBlock merged key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
+        return _compositeBuffer;
     }
 
     /// <summary>
@@ -443,6 +498,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private static void RenderHalfBlock(Skald.Sound.PngDecoder.PngImage img)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"RenderHalfBlock {img.Width}x{img.Height}px");
         // Scale to at most 80 columns / 24 rows
         var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  - 2 : 78);
         var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight / 2 - 2 : 22);
