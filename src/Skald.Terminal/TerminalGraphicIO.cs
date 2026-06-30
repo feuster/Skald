@@ -318,6 +318,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private void PositionCursor(int x, int y)
     {
         FlushWordBuffer();
+        // Bug #46 investigation: window 1's Sixel pictures (Zork Zero's compass
+        // icon) were measured rendering ~18 columns to the right of the column
+        // Console.SetCursorPosition was explicitly told to use, while window 0
+        // and window 7 pictures land exactly where expected, and window 1's own
+        // TEXT output (e.g. the right-justified "Score:" label) also lands at
+        // the correct column. The leading theory: a lot of buffered TEXT output
+        // precedes window 1's pictures (status-line labels, space-fills, room
+        // title) that Console.Write() may not have fully flushed to the real
+        // terminal yet by the time we reposition the cursor via the Win32
+        // SetConsoleCursorPosition API (which acts immediately, bypassing
+        // whatever is still sitting in Console.Out's own buffer) and then write
+        // raw Sixel bytes directly — if the buffered text flushes out LATE,
+        // interleaved after the position call but before/during the Sixel
+        // write, the terminal's actual cursor ends up further right than our
+        // explicit repositioning intended. Forcing a flush here, immediately
+        // before changing the cursor position, ensures all prior buffered
+        // output is physically sent first.
+        Console.Out.Flush();
         try
         {
             // Per spec: a value of 0 for x or y means "use the CURRENT cursor
@@ -452,6 +470,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var rowsOccupied = Math.Max(1, (src.Height + 15) / 16);
         if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
         Console.Write(sixel);
+        Console.Out.Flush();
         try
         {
             var (c, r) = ClampToBuffer(0, startRow + rowsOccupied);
