@@ -242,6 +242,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     public override void EraseWindow(int window)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
         if (window is -1 or -2) _screenTopRow = null;
         if (window is -1 or -2 or 1) { _compositeKey = null; _compositeBuffer = null; }
         base.EraseWindow(window);
@@ -353,7 +354,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            // Use Win32 SetCursorPosition. NOTE: we intentionally do NOT mix in a
+            // raw ANSI CUP sequence here; see Bug #46 investigation notes in CLAUDE.md.
+            // Earlier attempts at mixing Console.Write(CUP) + Console.SetCursorPosition
+            // produced no measurable improvement and may cause ordering issues since
+            // Console.Write buffers while SetCursorPosition is immediate.
             Console.SetCursorPosition(targetCol, targetRow);
+            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor realAfter={IoTrace.Cursor()}");
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
     }
