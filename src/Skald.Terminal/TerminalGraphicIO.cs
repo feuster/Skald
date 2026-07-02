@@ -43,6 +43,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int? _screenTopRow;
 
     /// <summary>
+    /// Target row/col stored by PositionCursor so that RenderSixel can use
+    /// it as the Sixel startRow without reading Console.CursorTop (which
+    /// reflects only Win32 state and would be stale if we skip the Win32
+    /// SetCursorPosition call — see Bug #46 fix).
+    /// </summary>
+    private int _pictureTargetRow;
+    private int _pictureTargetCol;
+
+    /// <summary>
     /// Persistent alpha-composite buffer for the half-block fallback path —
     /// see the full explanation in DrawPicture (Bug #45 investigation). A
     /// real Sixel terminal composites transparency PIXEL-BY-PIXEL on the
@@ -354,13 +363,32 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
-            // Use Win32 SetCursorPosition. NOTE: we intentionally do NOT mix in a
-            // raw ANSI CUP sequence here; see Bug #46 investigation notes in CLAUDE.md.
-            // Earlier attempts at mixing Console.Write(CUP) + Console.SetCursorPosition
-            // produced no measurable improvement and may cause ordering issues since
-            // Console.Write buffers while SetCursorPosition is immediate.
-            Console.SetCursorPosition(targetCol, targetRow);
-            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor realAfter={IoTrace.Cursor()}");
+            // Bug #46 root-cause fix: mixing Win32 SetConsoleCursorPosition with
+            // VT (Sixel) pipe output creates a race condition in Windows Terminal.
+            // Win32 API calls and stdout pipe bytes flow through TWO SEPARATE
+            // channels inside Windows Terminal's ConPTY model — the Win32 API
+            // handler and the VT parser run on different threads without ordering
+            // guarantees between them. If any buffered text (e.g. the score "0")
+            // is flushed through the pipe JUST BEFORE the Win32 cursor move, the
+            // VT cursor can still be on the old column when the Sixel DCS is
+            // processed, because the Win32 move hasn't been applied to the VT
+            // renderer state yet — producing a systematic offset equal to however
+            // far the prior text moved the cursor. Windows 0/7 pictures don't
+            // exhibit this because they have no pending text output in the buffer
+            // when PositionCursor is called.
+            //
+            // Fix: write the ANSI CUP sequence into the SAME Console.Out buffer
+            // as the subsequent Sixel bytes, flush them TOGETHER in RenderSixel,
+            // and do NOT issue a Win32 SetCursorPosition at all. Both CUP and
+            // Sixel then travel through the same pipe, in the correct order,
+            // with no Win32 channel interference. We store the target in instance
+            // fields for RenderSixel to use as startRow/Col (Console.CursorTop
+            // cannot be used since we no longer make the Win32 call that would
+            // update it).
+            _pictureTargetRow = targetRow;
+            _pictureTargetCol = targetCol;
+            Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H");
+            // Do NOT call Console.SetCursorPosition here — see above.
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
     }
@@ -473,17 +501,25 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // the same assumed 16px/row used for the downscale budget above and
         // explicitly position the cursor below the image rather than relying
         // on a single bare '\n'.
-        var startRow = IoTrace.SafeCursorTop();
+        var startRow = _pictureTargetRow;
         var rowsOccupied = Math.Max(1, (src.Height + 15) / 16);
         if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
+        // CUP was already written to Console.Out buffer by PositionCursor (not
+        // yet flushed). We write the Sixel bytes into the SAME buffer and flush
+        // ONCE so CUP + Sixel travel through the pipe in a single write, with
+        // guaranteed ordering and no Win32 interference (see Bug #46 fix).
         Console.Write(sixel);
+        // Post-Sixel repositioning: also use CUP (not Win32) so this too goes
+        // through the pipe in order. After the flush, the VT cursor is wherever
+        // the terminal placed it after the Sixel; we need to move BELOW the
+        // image so subsequent text output doesn't overwrite it.
+        var (c, r) = ClampToBuffer(0, startRow + rowsOccupied);
+        Console.Write($"\x1b[{r + 1};{c + 1}H");
         Console.Out.Flush();
-        try
-        {
-            var (c, r) = ClampToBuffer(0, startRow + rowsOccupied);
-            Console.SetCursorPosition(c, r);
-        }
-        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"RenderSixel reposition EXCEPTION {ex.Message}"); Console.WriteLine(); }
+        // Sync the Win32 cursor so that IoTrace.SafeCursorTop() and any
+        // subsequent Console.SetCursorPosition calls for TEXT output (which
+        // still use Win32) have an accurate starting point.
+        try { Console.SetCursorPosition(c, r); } catch { }
     }
 
     /// <summary>Box-downscales an image by averaging scale×scale pixel blocks.</summary>
