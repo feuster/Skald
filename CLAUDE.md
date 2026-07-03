@@ -1,5 +1,3 @@
-| 45 | **Halbblock-Fallback konnte mehrschichtige Bilder nicht korrekt darstellen.** `RenderHalfBlock` rief für jede PNG-Ebene einen eigenständigen `Console.Write()` an derselben Position auf. Zeichenzelle hält nur EIN Glyph+Farbpaar — spätere Ebene überschrieb frühere komplett → nur letzte Farbe sichtbar (Gelb/Schwarz statt Kompass) | Neue `Skald.Sound.ImageCompositor`-Klasse, "src over dst"-Alpha-Blending. Persistenter Composite-Puffer in `TerminalGraphicIO` (`_compositeBuffer`/`_compositeKey`). 5 neue Tests. Commit `f69728d`. **Live verifiziert: Kompass zeigt N/E/S/W korrekt** |
-| 46 | **Sixel-Bilder in Fenster 1 ~20 Spalten zu weit rechts**, trotz `PositionCursor target=(0,0)`. Root Cause: `Console.SetCursorPosition` (Win32) und stdout-Pipe-Bytes laufen in Windows Terminals ConPTY-Modell über ZWEI getrennte Kanäle/Threads ohne Reihenfolge-Garantie. Gepufferter Vortext (Score-"0") konnte VT-Cursor nach dem Win32-Cursor-Move noch weiterbewegen → Sixel startete am falschen Ort. Fenster 0/7 unbetroffen (kein Vortext). Drei frühere Fixes erfolglos, weil sie alle noch Win32 nutzten | `PositionCursor` schreibt jetzt ANSI-CUP (`ESC[r;cH`) + Sixel-Bytes in denselben `Console.Out`-Buffer, einmaliger Flush. `_pictureTargetRow`/`_pictureTargetCol` als Instanzfelder für `startRow`. Post-Sixel via CUP + Win32-Sync nach Flush. Commit `e040322`. **NOCH NICHT live verifiziert** |
 # CLAUDE.md — Skald Z-Machine Interpreter
 
 > Vollständige Projektspezifikation, Architekturentscheidungen, Implementierungsdetails,
@@ -148,9 +146,9 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#45 live verifiziert, Bug #46 gefixt NOCH NICHT live verifiziert
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#46 live verifiziert, Bug #47 gefixt (Sixel-Compositing), noch NICHT live im Spiel bestätigt
 
-**Zuletzt gepuscht: Commit `e040322` (Bug #46).** Verlauf der bisherigen Fixes:
+**Zuletzt gepusht: Commit `e040322` (Bug #46). Bug #47 lokal implementiert, noch NICHT committet/gepusht.** Verlauf der bisherigen Fixes:
 
 **#43/#44 (vorvorige Sitzung, beide live bestätigt):** Transparenz fehlte in drei Schichten
 (PngDecoder tRNS, SixelEncoder P2, RenderHalfBlock Alpha) + Fenster-0-Bilder nutzten fälschlich
@@ -189,10 +187,38 @@ die Zielposition für `RenderSixel` (statt `Console.CursorTop`, das ohne Win32-C
 wäre). Post-Sixel-Repositionierung ebenfalls via CUP. Ein abschließendes Win32
 `SetCursorPosition` NACH dem Flush synchronisiert die Win32-Seite für nachfolgende Textausgaben.
 
-**NOCH NICHT live verifiziert.** Nächster Schritt in neuem Chat: ZorkZero mit `dotnet run`
-starten (NICHT `publish\skald.exe` oder `dist\win-x64\skald.exe` — veraltete Artefakte!) und
-prüfen, ob Kompass jetzt korrekt ohne ~20-Spalten-Versatz erscheint. Falls WEITERHIN falsch:
-`SKALD_IO_TRACE` neu aufzeichnen und auf weitere ConPTY-Orderings prüfen.
+**NOCH NICHT live verifiziert gewesen — in DIESER Sitzung nachgeholt:** Frischer `SKALD_IO_TRACE`-Lauf
+(neue ZorkZero-Sitzung, `$env:SKALD_IO_TRACE` gesetzt) zeigt für ALLE 9 `DrawPicture`-Aufrufe
+des Kompass-Icons konsistent `PositionCursor ... -> target=(0,0)` — keine Spalten-Drift mehr
+zwischen den Ebenen. Screenshot bestätigt: Icon sitzt jetzt an der erwarteten Stelle. Bug #46
+gilt damit als live verifiziert. **Verbleibendes Symptom war ausschließlich Farbe/Compositing,
+nicht Position — siehe Bug #47 unten.**
+
+**#47 (DIESE Sitzung) — Sixel-Pfad hatte kein In-Memory-Compositing:** Mit Position (#46) und
+PNG-Decoding (#43) beide zweifelsfrei korrekt (per direktem PowerShell-Test gegen die echten
+ZorkZero.blb-Bytes verifiziert: jede der 9 Ebenen dekodiert einzeln mit den erwarteten,
+unterschiedlichen Farben und 95-96% transparenten Pixeln), blieb nur eine Erklärung: das
+Compositing selbst. `RenderHalfBlock` bekam in Bug #45 einen persistenten In-Memory-Compositor
+spendiert, `RenderSixel` aber NIE — es verliess sich vollständig auf das Terminal, um die 9
+separaten Sixel-DCS-Sequenzen an derselben Position pixelgenau zu überlagern (P2=1, Bug #43).
+Ein eigenständiges Testprogramm (`ClaudeTools/SixelLayerTest`, siehe Abschnitt 0.7) sendet die
+9 ECHTEN Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition — komplett ohne
+`TerminalGraphicIO` drumherum — und reproduziert exakt denselben einfarbigen Fleck. Damit ist
+bewiesen: Windows Terminal komponiert viele schnelle, gleich-positionierte Sixel-Bilder nicht
+zuverlässig, obwohl ein einfacher 2-Bilder-Test das in Bug #43 noch zeigte. **Fix:** Sixel-Pfad
+nutzt jetzt denselben `ImageCompositor`-Puffer wie Halbblock (Methode `CompositeForHalfBlock` zu
+generischem `CompositeLayer` umbenannt) — `RenderSixel` bekommt bei jedem Aufruf bereits das
+vollständig komponierte Bild, kein Verlass mehr auf Terminal-seitiges Cross-Image-Compositing.
+Build: 0 Fehler, 292/292 Tests grün. **NICHT commited/gepusht, NICHT live im Spiel bestätigt.**
+
+**Nächster Schritt in neuem Chat (falls noch offen):** Alexander bittet, ZorkZero neu zu
+starten (`dotnet run`, NICHT `publish\skald.exe`/`dist\win-x64\skald.exe`) und den Kompass zu
+prüfen. Falls jetzt korrekt bunt: Commit + Push, VERSION-Entscheidung ansprechen. Falls
+WEITERHIN falsch: `SKALD_IO_TRACE` erneut aufzeichnen und prüfen, ob `CompositeLayer`
+tatsächlich denselben Key für alle 9 Aufrufe verwendet (`_pictureTargetCol`/`_pictureTargetRow`
+müssten pro Ebene identisch sein, wie im Trace bereits bestätigt) — NICHT spekulativ weiter
+patchen, siehe Abschnitt 0.7 für den vollständigen Diagnoseweg.
+
 ### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (etabliert in vorvoriger Sitzung)
 
 Um zu prüfen, ob ein mehrschichtiges Bild (mehrere `draw_picture`-Aufrufe an derselben Position)
@@ -346,6 +372,51 @@ ungetrackt) ins Git-Repo committet werden? Nicht eigenständig entscheiden.
 Spectre.Console braucht ein echtes Konsolen-Handle. Echte interaktive Verifikation erfordert
 den Benutzer ODER ein eigenes, sichtbares Konsolenfenster + Screenshot-Tool (s. 0.5/0.6) +
 GUI-Automatisierung (s. 0.5).
+
+### 0.7 Diagnose-Technik: Isoliertes Compositing-Testprogramm (`ClaudeTools/SixelLayerTest`, NEU)
+
+Um bei Bug #47 zweifelsfrei zwischen "Fehler in `TerminalGraphicIO`s Positionierung/Timing"
+und "Fehler im Sixel-Compositing selbst (Encoder oder Terminal)" zu unterscheiden, wurde ein
+eigenständiges Wegwerf-Testprojekt angelegt: `C:\AI\Skald\ClaudeTools\SixelLayerTest\`
+(referenziert nur `Skald.Sound.csproj`, keine Abhängigkeit zu `Skald.Terminal`). Es lädt
+dieselben 9 echten ZorkZero-Blorb-Ebenen (`pic=17,10,11,20,13,22,15,24,481`), dekodiert sie
+mit dem echten `PngDecoder` und schreibt sie NACHEINANDER, mit `Thread.Sleep(300)` dazwischen,
+per `SixelEncoder.Encode()` an dieselbe feste Terminalposition (ANSI-CUP `\x1b[6;6H`) —
+komplett unabhängig von `EffectiveScreenTopRow`, `PositionCursor`, Compositing-Puffer oder
+irgendeinem anderen `TerminalGraphicIO`-Code. Start IMMER über `wt.exe new-tab` (nicht
+`Start-Process powershell`), damit `WT_SESSION` gesetzt ist und der Sixel-Pfad garantiert aktiv
+ist (s. 0.5). Ergebnis: identischer einfarbiger Fleck wie im echten Spiel — das isoliert den
+Fehler zweifelsfrei auf das Sixel-Compositing selbst.
+
+**Ebenfalls in dieser Sitzung etabliert: direkte PNG-Decoder-Verifikation ohne App-Start**
+(Ergänzung zu Abschnitt 0.4s PowerShell-Snippet, das nur EINEN einzelnen Pixel prüft) —
+Zählt opake vs. transparente Pixel UND sammelt Beispiel-Farben pro Ebene, um "decodiert jede
+Ebene die erwartete, unterschiedliche Farbe" systematisch statt punktuell zu prüfen:
+
+```powershell
+Add-Type -Path "C:\AI\Skald\src\Skald.Sound\bin\Debug\net10.0\Skald.Sound.dll"
+$bm = ([Skald.Sound.BlorbResourceMap]::Load("C:\AI\Skald\GAME\ZorkZero.blb")).Value
+foreach ($n in 17,10,11,20,13,22,15,24,481) {
+  $raw = $bm.TryGetPicture($n).Value
+  $img = [Skald.Sound.PngDecoder]::Decode($raw[8..($raw.Length-1)])
+  $opaque=0; $sample=@()
+  for ($y=0; $y -lt $img.Height; $y++) { for ($x=0; $x -lt $img.Width; $x++) {
+    $px = $img.GetPixel($x,$y)   # ValueTuple<byte,byte,byte,byte> — .Item1..Item4, NICHT .R/.A!
+    if ($px.Item4 -ge 128) { $opaque++; if ($sample.Count -lt 4) { $sample += "($($px.Item1),$($px.Item2),$($px.Item3))" } }
+  }}
+  Write-Host "pic=$n opaque=$opaque sample=$($sample -join ' ')"
+}
+```
+
+**Wichtiger Stolperstein dabei:** `PngDecoder.Decode()` gibt die `PngImage` DIREKT zurück, KEIN
+`Result<T>` (anders als die meisten Skald-APIs) — ein `.IsOk`-Check darauf liefert in PowerShell
+stillschweigend `$null`/`$false` statt eines Fehlers und täuscht einen Decode-Fehlschlag vor.
+Und `GetPixel(x,y)` liefert ein `ValueTuple<byte,byte,byte,byte>` (`.Item1`..`.Item4`), NICHT ein
+Objekt mit `.R`/`.G`/`.B`/`.A`-Properties — PowerShell akzeptiert `$px.A` klaglos, gibt aber
+immer `$null` zurück, was `$null -ge 128` zu `$false` auswertet und so JEDEN Pixel als
+"transparent" zählt, selbst wenn der Decoder korrekt arbeitet. Beide Fallen kosteten in dieser
+Sitzung mehrere fehlgeschlagene Testläufe, bevor der eigentliche (korrekte) Decoder-Output
+sichtbar wurde.
 
 ---
 
@@ -1093,7 +1164,9 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 42 | **Bild-Koordinaten/-Größen (`draw_picture` x/y, native PNG-Pixelmaße) wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint** (für ZorkZero per direktem Byte-Parsing bestätigt: `ResoWidth=320 ResoHeight=200`, klassische Mac/Apple-II-Referenzauflösung). Ein Banner-Stück mit `y=35, height=166px` ergibt auf einem ~30-zeiligen Terminal voll unskaliert Unsinn (35 ist schon fast der ganze Bildschirm, 166 fünfmal mehr als der Bildschirm hoch ist) — erklärt sowohl die frühere Nutzerbeobachtung "Grafiken wirken zu klein" (Bilder wurden in nativer Blorb-Pixelgröße gesendet, ohne Hochskalierung auf die tatsächliche Terminal-Pixelfläche) als auch die Positionsfehler bei den Bannerstücken. Zusätzlich entdeckt: `WindowManager.Initialise()` setzte `P_Y`/`P_X`/`P_WIDTH` NUR für Fenster 0/1 — Fenster 2–7 blieben beim Array-Default 0, was `GetWindowOrigin(7)` einen falschen Ursprung `(-1,-1)` lieferte, sobald ein Spiel (wie ZorkZeros Banner-Kompositing in Fenster 7) eines dieser Fenster nutzte, bevor `move_window`/`window_size` je dafür aufgerufen wurde | Neue `IGraphicIO.SetPictureReference(resoW,resoH)`-Methode (von `GraphicMachine.Boot()`/`Restart()` aufgerufen, wenn der Blorb einen Reso-Chunk hat) informiert den Terminal-Host über die Referenzauflösung. `TerminalGraphicIO` skaliert ab jetzt AUSSCHLIESSLICH bild-bezogene Werte (Position via `PicCellScale()`, Bildgröße via `PicPixelScale()` + neue Nearest-Neighbour-`Resize()`-Methode) proportional zur tatsächlichen Terminal-Pixelfläche — die Text-Cursor-Logik (`SetCursor`, bereits erfolgreich funktionierend) bleibt bewusst UNVERÄNDERT, um nichts Funktionierendes zu riskieren. `WindowManager.Initialise()` setzt jetzt auch für Fenster 2–7 einen gültigen Y=1/X=1/Width-Ursprung. 3 neue Tests |
 | 43 | **Transparenz beim Bild-Kompositing fehlte in DREI unabhängigen Schichten** (Details und Verifikationsnachweise in Abschnitt 0.3). (1) `PngDecoder.cs` parste den PNG-`tRNS`-Chunk nie — bei indizierten (Color-Type 3) PNGs, wie sie ALLE Blorb-Bilder verwenden, wurde die als transparent markierte Palette-Farbe (Index 0, das Layering-Farbschlüssel für mehrschichtige Bilder) immer als deckendes Schwarz dekodiert. (2) `SixelEncoder.cs`s DCS-Einleitung (`ESC P q`) ließ den P2-Parameter weg — Terminal-Default (P2=0) füllt nicht gesetzte Pixel mit der Hintergrundfarbe (deckend), nicht transparent. (3) `RenderHalfBlock` (ANSI-Fallback ohne Sixel-Unterstützung) verwarf den Alpha-Kanal komplett, jede Zelle wurde immer deckend gemalt. Zusammen führte das dazu, dass JEDE nachfolgende Bildebene eines mehrschichtigen Blorb-Bildes die vorherige komplett überschrieb, statt sich transparent zu überlagern — sichtbar als flacher, einfarbiger Fleck statt des komponierten Bildes (per Ground-Truth-Komposit aus den rohen Blorb-Bytes zweifelsfrei nachgewiesen, Technik in Abschnitt 0.4) | `PngDecoder`: `tRNS`-Chunk wird geparst und pro Index (Color-Type 3) bzw. per Einzelwert (Color-Type 0/2) als Alpha angewendet. `SixelEncoder`: Einleitung auf `ESC P0;1;0q` (P2=1, "aktuellen Bildschirminhalt bei ungesetzten Pixeln beibehalten") geändert. `RenderHalfBlock`: vollständig transparente Zellen werden per Cursor-Vorwärtsbewegung (`CSI n C`) übersprungen statt überschrieben; halbtransparente Zellen nutzen das passende obere/untere Halbblock-Zeichen ohne Hintergrund-Escape. 4 neue Tests (`PngDecoderTests.cs`), `SixelEncoderTests.cs` erweitert. Isoliert verifiziert: Byte-genauer Match gegen PIL-Referenzdekodierung (Decoder) und eigenständiger Sixel-Transparenztest (Encoder) |
 | 44 | **Fenster-0-Bilder nutzten denselben gepinnten Bildschirm-Anker wie Fenster 1**, obwohl der nur für Fenster 1 gedacht war (Bug #37: `Console.WindowTop` einmalig cachen, damit Fenster 1 visuell fixiert bleibt, während Fenster 0 darunter scrollt). `PositionCursor`s `y!=0`-Zweig (genutzt von ALLEN Fenstern, nicht nur Fenster 1) griff bei JEDEM nicht-Null-y auf diesen gepinnten, EINMALIG zu Sitzungsbeginn gecachten Wert zurück. ZorkZero zeichnet seine gewöhnlichen Inline-Raumicons (`pic=2`, `pic=216`) in FENSTER 0 mit explizitem `y=1` (nicht der `y=0`-"aktuelle Cursorposition"-Konvention, die Bug #40 für alle Inline-Icons annahm) — dadurch zielten diese Bilder auf die Bildschirmzeile, an der die Konsole BEI SESSION-START stand, nicht auf die nach mehreren Zeilen Raumbeschreibungstext längst aktuell sichtbare Position. Die Bilder wurden zwar fehlerfrei gezeichnet, landeten aber in längst weggescrolltem Scrollback-Puffer-Bereich — ohne jede Fehlermeldung spurlos unsichtbar | Neue `EffectiveScreenTopRow()`-Methode: liefert für Fenster 0 die LIVE `Console.WindowTop`-Position (neu abgefragt bei jedem Aufruf, folgt dem tatsächlichen Scroll-Stand), für alle anderen Fenster weiterhin den gepinnten Bug-#37-Anker. Ersetzt an den drei Aufrufstellen `SetCursor`, `PositionCursor`, `ErasePictureArea`. **Live verifiziert:** `pic=2` (Lord-Dimwit-Wappen-Icon) ist nach dem Fix korrekt positioniert UND vollständig farbig sichtbar (vorher: komplett unsichtbar). **Bekanntes Folgeproblem (gefixt als Bug #45, s.u.):** Fenster 1 selbst hat ein ähnliches, aber komplizierteres Problem — es wird sowohl als dauerhaft gepinnte Statuszeile ("Moves:"/"Score:") als auch für raumgebundene dynamische Icons wiederverwendet, und ein einfaches "Fenster≠0 → live" reicht dort nicht |
-| 45 | **Halbblock-Fallback (`RenderHalfBlock`) konnte mehrschichtige Bilder architektonisch nicht korrekt darstellen** (Details und Verifikationsstand in Abschnitt 0.3, NOCH NICHT live verifiziert). Die Positionierung (Bug #44) und Transparenz-Dekodierung/-Kodierung (Bug #43) waren beide nachweislich korrekt — der eigentliche Fehler lag eine Ebene tiefer: `RenderHalfBlock` rief für JEDE der 9 PNG-Ebenen des ZorkZero-Kompass-Icons einen EIGENSTÄNDIGEN `Console.Write()`-Aufruf an derselben Bildschirmposition auf. Eine Terminal-Zeichenzelle kann aber nur EIN Glyph + EIN Vordergrund-/Hintergrundfarbpaar gleichzeitig halten — anders als beim Sixel-Pfad, wo das TERMINAL SELBST pixelgenau kompositiert (DCS P2=1, Bug #43). Jede neue Ebene überschrieb die vorherige Zelle daher VOLLSTÄNDIG statt sich transparent darüberzulegen, die zuletzt gezeichnete Ebene "gewinnt" jede Zelle komplett — erklärt exakt das beobachtete Symptom (nur Gelb/Schwarz statt bunter Kompass) | Neue Console-freie, eigenständig testbare Klasse `Skald.Sound.ImageCompositor` (`ImageCompositor.cs`) mit statischer Methode `Over(src,dst)` — Standard-"src over dst"-Alpha-Blending (identisch zu PILs `Image.alpha_composite`). `TerminalGraphicIO` hält jetzt einen persistenten In-Memory-Composite-Puffer (`_compositeBuffer`/`_compositeKey`) für den Halbblock-Pfad: jede neue Bildebene wird VOR dem Rendern auf den bisherigen Puffer-Stand alpha-kompositiert (`CompositeForHalfBlock`-Methode), Puffer-Reset bei Positionswechsel oder `EraseWindow`(Fenster 1/Vollbild). Sixel-Pfad bewusst UNVERÄNDERT gelassen. `RenderHalfBlock` hat jetzt `IoTrace`-Logging (vorher unlogged). 5 neue Tests (`ImageCompositorTests.cs`), darunter 9-Ebenen-Regressionstest. 292/292 Tests grün, Commit `f69728d` |
+| 45 | **Halbblock-Fallback (`RenderHalfBlock`) konnte mehrschichtige Bilder architektonisch nicht korrekt darstellen** (Details in Abschnitt 0.3; **live verifiziert** — Kompass zeigt korrekt N/E/S/W in mehrfarbiger Komposition statt einheitlichem Gelb/Schwarz, Halbblock-Pfad). Die Positionierung (Bug #44) und Transparenz-Dekodierung/-Kodierung (Bug #43) waren beide nachweislich korrekt — der eigentliche Fehler lag eine Ebene tiefer: `RenderHalfBlock` rief für JEDE der 9 PNG-Ebenen des ZorkZero-Kompass-Icons einen EIGENSTÄNDIGEN `Console.Write()`-Aufruf an derselben Bildschirmposition auf. Eine Terminal-Zeichenzelle kann aber nur EIN Glyph + EIN Vordergrund-/Hintergrundfarbpaar gleichzeitig halten — anders als beim Sixel-Pfad, wo das TERMINAL SELBST pixelgenau kompositiert (DCS P2=1, Bug #43). Jede neue Ebene überschrieb die vorherige Zelle daher VOLLSTÄNDIG statt sich transparent darüberzulegen, die zuletzt gezeichnete Ebene "gewinnt" jede Zelle komplett — erklärt exakt das beobachtete Symptom (nur Gelb/Schwarz statt bunter Kompass) | Neue Console-freie, eigenständig testbare Klasse `Skald.Sound.ImageCompositor` (`ImageCompositor.cs`) mit statischer Methode `Over(src,dst)` — Standard-"src over dst"-Alpha-Blending (identisch zu PILs `Image.alpha_composite`). `TerminalGraphicIO` hält jetzt einen persistenten In-Memory-Composite-Puffer (`_compositeBuffer`/`_compositeKey`) für den Halbblock-Pfad: jede neue Bildebene wird VOR dem Rendern auf den bisherigen Puffer-Stand alpha-kompositiert (`CompositeForHalfBlock`-Methode), Puffer-Reset bei Positionswechsel oder `EraseWindow`(Fenster 1/Vollbild). Sixel-Pfad bewusst UNVERÄNDERT gelassen. `RenderHalfBlock` hat jetzt `IoTrace`-Logging (vorher unlogged). 5 neue Tests (`ImageCompositorTests.cs`), darunter 9-Ebenen-Regressionstest. 292/292 Tests grün, Commit `f69728d` |
+| 46 | **Sixel-Bilder in Fenster 1 erschienen systematisch ~20 Spalten zu weit rechts**, trotz `PositionCursor target=(0,0)` im Trace. Root Cause: `Console.SetCursorPosition` (Win32 `SetConsoleCursorPosition`) und stdout-Pipe-Bytes laufen in Windows Terminals ConPTY-Modell über ZWEI GETRENNTE KANÄLE/Threads ohne Reihenfolge-Garantie — gepufferter Vortext (z.B. Score-"0") konnte den VT-Cursor nach dem Win32-Cursor-Move noch weiterbewegen, sodass der nachfolgende Sixel-DCS am falschen (Post-Text-)Ort startete. Fenster 0/7 unbetroffen, da dort kein Text unmittelbar vor dem Bild gepuffert war | `PositionCursor` ruft für Sixel-Bilder kein Win32 `SetCursorPosition` mehr auf. Stattdessen: ANSI-CUP (`ESC[r;cH`) in denselben `Console.Out`-Buffer wie die nachfolgenden Sixel-Bytes schreiben, EINMALIGER Flush — garantierte Reihenfolge durch dieselbe Pipe. `_pictureTargetRow`/`_pictureTargetCol` als Instanzfelder für `RenderSixel`s `startRow`/`startCol` (statt `Console.CursorTop`, das ohne Win32-Call veraltet wäre). Post-Sixel-Repositionierung ebenfalls via CUP; abschließender Win32-Sync NACH dem Flush für nachfolgende Textausgaben. Commit `e040322`. **Live verifiziert in dieser Sitzung:** frischer `SKALD_IO_TRACE`-Lauf zeigt für alle 9 Kompass-Ebenen konsistent `target=(0,0)` ohne Drift; Screenshot bestätigt korrekte Position |
+| 47 | **Sixel-Pfad hatte — anders als der Halbblock-Pfad seit Bug #45 — KEIN In-Memory-Compositing.** Jede der 9 ZorkZero-Kompass-Ebenen wurde als eigenständige Sixel-DCS-Sequenz an dieselbe Position gesendet, in der Annahme, das Terminal würde Transparenz (P2=1) zuverlässig PIXEL-BY-PIXEL über mehrere SEPARATE Bilder hinweg kompositieren — ein isolierter 2-Bilder-Test während Bug #43 hatte das bestätigt, aber bei NEUN separaten Bildern an derselben Position innerhalb von ~40ms (reale ZorkZero-Sequenz) versagt das reproduzierbar: nur eine Farbe (Gelb/Schwarz) sichtbar statt der vollen Komposition, obwohl Position (Bug #46) UND einzelne PNG-Dekodierung (Bug #43) beide nachweislich korrekt waren. Verifiziert mit eigenständigem Testprogramm `ClaudeTools/SixelLayerTest`, das die 9 echten Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition schreibt, komplett unabhängig von `TerminalGraphicIO`s Positionierungs-/Timing-Code — zeigt IDENTISCHES falsches Ergebnis, was Terminal-seitiges Cross-Image-Sixel-Compositing als Ursache eingrenzt (nicht unser Decoder/Encoder) | Sixel-Pfad nutzt jetzt denselben persistenten Composite-Puffer wie der Halbblock-Pfad (Methode umbenannt: `CompositeForHalfBlock` → generisches `CompositeLayer`, von BEIDEN Renderpfaden aufgerufen). Jede Bildebene wird VOR dem Sixel-Rendern auf den bisherigen In-Memory-Puffer alpha-kompositiert (`Skald.Sound.ImageCompositor.Over`, bereits unit-getestet seit Bug #45); `RenderSixel` bekommt dadurch bei jedem Aufruf bereits das VOLLSTÄNDIGE, korrekt komponierte Bild bis zu diesem Zeitpunkt — kein Verlass mehr auf zuverlässiges Terminal-seitiges Compositing über viele Ebenen nötig. Build: 0 Fehler, 292/292 Tests grün (unverändert, da reine Pfad-Umleitung ohne neue Testfälle). **Noch NICHT live im laufenden Spiel bestätigt** — nächster Schritt: Alexander startet ZorkZero neu und prüft den Kompass |
 
 ---
 
@@ -1296,6 +1369,7 @@ skald-1.1.0-win-x64.msi              Erzeugter Installer im Root
 ClaudeTools/Screenshot.exe           Vom Benutzer bereitgestelltes Screenshot-CLI-Tool (kann abstuerzen, s. 0.5)
 ClaudeTools/Screenshot_README.md     Anleitung dazu
 ClaudeTools/fallback-screenshot.ps1  Von Claude erstellt: PrintWindow-basierter Notnagel falls Screenshot.exe abstuerzt (s. 0.5)
+ClaudeTools/SixelLayerTest/          Von Claude erstelltes Wegwerf-Testprojekt (Bug #47, s. 0.7): isoliert Sixel-Compositing-Test der 9 echten ZorkZero-Kompass-Ebenen
 ```
 
 **Legende:** ✅ vollständig · ⚠️ veraltet/unsicher · 🔄 ausstehend
@@ -1313,14 +1387,20 @@ ClaudeTools/fallback-screenshot.ps1  Von Claude erstellt: PrintWindow-basierter 
 
 ---
 
-*Letzte Aktualisierung: Bug-#46-Fix (Sixel-Spaltenversatz in Fenster 1, ~20 Spalten zu weit rechts).
-Root Cause trace-bestätigt: Win32 `SetConsoleCursorPosition` und stdout-Pipe-Bytes laufen in
-Windows Terminals ConPTY-Modell über zwei getrennte Kanäle/Threads ohne Reihenfolge-Garantie —
-ein klassisches Producer/Consumer-Ordering-Problem. Gepufferter Vortext (Score-"0") konnte den
-VT-Cursor nach dem Win32-Move noch weiterbewegen. Drei frühere Fix-Versuche (flush-vor-Sixel,
-CUP+Win32, Revert) alle wirkungslos, weil sie Win32 weiter nutzten. Endlösung: ANSI-CUP + Sixel
-in EINEM Flush durch dieselbe Pipe, kein Win32 für Bildpositionierung mehr. Commit `e040322`,
-292/292 Tests grün. Bug #45 (Halbblock-Kompositing) in dieser Sitzung live verifiziert (Kompass
-zeigt N/E/S/W korrekt). Bug #46 NOCH NICHT live verifiziert — nächster Schritt: `dotnet run`
-+ Banner-Screenshot (Abschnitt 0.3). Wichtig: immer `dotnet run` nutzen, nie
-`publish\skald.exe` oder `dist\win-x64\skald.exe` (veraltete Artefakte, stale binary trap!).*
+*Letzte Aktualisierung: Bug #46 (Sixel-Spaltenversatz in Fenster 1) in dieser Sitzung per frischem
+`SKALD_IO_TRACE`-Lauf + Screenshot live verifiziert (Position jetzt konsistent `target=(0,0)` für
+alle 9 Kompass-Ebenen). Direkt danach neuer Bug #47 gefunden UND gefixt: Sixel-Pfad hatte —
+anders als der Halbblock-Pfad seit Bug #45 — kein In-Memory-Compositing und verliess sich
+vollständig auf zuverlässiges Terminal-seitiges Cross-Image-Sixel-Compositing (P2=1) über NEUN
+schnell aufeinanderfolgende Bilder — was Windows Terminal nachweislich NICHT zuverlässig leistet
+(isoliert reproduziert mit neuem Standalone-Testprogramm `ClaudeTools/SixelLayerTest`, das die
+9 echten Blorb-Ebenen komplett unabhängig von `TerminalGraphicIO` sendet und denselben Fehler
+zeigt). Fix: Sixel-Pfad nutzt jetzt denselben, bereits unit-getesteten `ImageCompositor`-Puffer
+wie der Halbblock-Pfad (Methode `CompositeForHalfBlock` → generisches `CompositeLayer`).
+Auch eine bisher undokumentierte Dokumentationslücke in dieser Datei behoben (zwei verwaiste,
+fehlerhaft an den Dateianfang geratene Zeilen aus einem früheren Edit entfernt; Bug #46 als
+vollständige Tabellenzeile in Abschnitt 16 nachgetragen, da sie vorher fehlte).
+Build: 0 Fehler, 292/292 Tests grün. **Bug #47 NOCH NICHT live im laufenden Spiel bestätigt und
+NOCH NICHT committet/gepusht** — nächster Schritt: Alexander startet ZorkZero neu (`dotnet run`,
+NIE `publish\skald.exe`/`dist\win-x64\skald.exe`) und prüft den Kompass; bei Erfolg Commit+Push
+und VERSION-Entscheidung ansprechen.*

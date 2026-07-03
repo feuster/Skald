@@ -52,17 +52,33 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int _pictureTargetCol;
 
     /// <summary>
-    /// Persistent alpha-composite buffer for the half-block fallback path —
-    /// see the full explanation in DrawPicture (Bug #45 investigation). A
-    /// real Sixel terminal composites transparency PIXEL-BY-PIXEL on the
-    /// terminal side (DCS P2=1), but a terminal CHARACTER CELL can only ever
-    /// hold ONE glyph + one fg/bg colour pair — so the half-block path cannot
-    /// correctly layer several separate Console.Write() calls onto the same
-    /// cell; whichever layer is rendered LAST always wins the WHOLE cell.
-    /// Keyed by the absolute screen (col,row) the layer was positioned at: a
-    /// NEW key (different position, first layer, or size mismatch) starts a
-    /// fresh fully-transparent buffer; the SAME key as the previous call means
-    /// "another layer of the same composite" and gets blended on top.
+    /// Persistent alpha-composite buffer, keyed by the absolute screen
+    /// (col,row) a layer was positioned at — used by BOTH render paths (see
+    /// Bug #45 for half-block, Bug #47 for Sixel). A NEW key (different
+    /// position, first layer, or size mismatch) starts a fresh, fully
+    /// transparent buffer; the SAME key as the previous call means "another
+    /// layer of the same composite" and gets alpha-blended on top via
+    /// Skald.Sound.ImageCompositor.Over.
+    ///
+    /// Half-block (Bug #45): a terminal CHARACTER CELL can only ever hold ONE
+    /// glyph + one fg/bg colour pair, so several separate Console.Write()
+    /// calls to the same cell cannot layer — whichever is written LAST always
+    /// wins the whole cell.
+    ///
+    /// Sixel (Bug #47): a real Sixel terminal composites transparency
+    /// PIXEL-BY-PIXEL on its own side (DCS P2=1), so N separate images at the
+    /// same position should layer correctly on their own — and an isolated
+    /// 2-image test during Bug #43 confirmed that. But Zork Zero's window-1
+    /// compass icon draws NINE separate images at the same position within
+    /// ~40ms, and that reproducibly renders as a flat one-colour blob instead
+    /// of the full composition — confirmed via a standalone test
+    /// (ClaudeTools/SixelLayerTest) that sends the 9 real Blorb layers via
+    /// SixelEncoder directly, fully independent of TerminalGraphicIO's
+    /// positioning/timing code, and shows the identical wrong result.
+    /// PngDecoder/SixelEncoder were independently verified correct. Rather
+    /// than depend on the terminal's cross-image transparency handling for
+    /// MANY rapid same-position layers, we composite in memory ourselves and
+    /// send one already-fully-merged image per layer update.
     /// </summary>
     private (int col, int row)? _compositeKey;
     private Skald.Sound.PngDecoder.PngImage? _compositeBuffer;
@@ -280,7 +296,12 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var scaled = ApplyPictureScale(img);
                 if (ShouldUseSixel())
                 {
-                    RenderSixel(scaled);
+                    // See _compositeBuffer doc comment / Bug #47: don't rely on
+                    // the terminal's own cross-image Sixel transparency handling
+                    // for multiple rapid same-position layers — merge in memory
+                    // first and send one already-complete image instead.
+                    var key = (_pictureTargetCol, _pictureTargetRow);
+                    RenderSixel(CompositeLayer(key, scaled));
                 }
                 else
                 {
@@ -291,7 +312,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     // buffer FIRST, and the buffer's current merged state (not
                     // just this one layer) is what actually gets rendered.
                     var key = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
-                    RenderHalfBlock(CompositeForHalfBlock(key, scaled));
+                    RenderHalfBlock(CompositeLayer(key, scaled));
                 }
                 return;
             }
@@ -403,7 +424,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// starts a fresh, fully-transparent buffer instead of blending onto
     /// whatever the previous, unrelated composite happened to leave behind.
     /// </summary>
-    private Skald.Sound.PngDecoder.PngImage CompositeForHalfBlock(
+    private Skald.Sound.PngDecoder.PngImage CompositeLayer(
         (int col, int row) key, Skald.Sound.PngDecoder.PngImage layer)
     {
         if (_compositeKey != key || _compositeBuffer is null ||
@@ -412,11 +433,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             _compositeKey    = key;
             _compositeBuffer = new Skald.Sound.PngDecoder.PngImage(
                 layer.Width, layer.Height, new byte[layer.Width * layer.Height * 4]);
-            if (IoTrace.Enabled) IoTrace.Log($"CompositeForHalfBlock NEW buffer key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
+            if (IoTrace.Enabled) IoTrace.Log($"CompositeLayer NEW buffer key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
         }
 
         _compositeBuffer = Skald.Sound.ImageCompositor.Over(layer, _compositeBuffer);
-        if (IoTrace.Enabled) IoTrace.Log($"CompositeForHalfBlock merged key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
+        if (IoTrace.Enabled) IoTrace.Log($"CompositeLayer merged key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
         return _compositeBuffer;
     }
 
