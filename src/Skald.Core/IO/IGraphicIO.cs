@@ -45,6 +45,22 @@ public interface IGraphicIO : IZMachineIO
     /// the real display. Not called if the Blorb has no Reso chunk.
     /// </summary>
     void SetPictureReference(int resoWidth, int resoHeight) { }
+
+    /// <summary>
+    /// The real pixel size of one character cell on this host's rendering
+    /// surface (e.g. 8x16 for a typical monospace terminal font). GraphicMachine
+    /// reads this to report accurate screen-size/font-size v6 header fields
+    /// (0x22-0x27) instead of the fictional "1 unit = 1 character cell" model
+    /// used previously — v6 games are meant to read these fields and compute
+    /// their own window/banner layout proportionally (Z-Machine Standard
+    /// §8.4.2/§8.8), so reporting real proportions here matters for ANY window
+    /// or picture whose position/size the game computes itself, not just
+    /// pictures. Defaults to 1x1 (the previous behaviour) for hosts that don't
+    /// override it — e.g. a hypothetical future host with no real pixel
+    /// concept at all.
+    /// </summary>
+    int FontPixelWidth  => 1;
+    int FontPixelHeight => 1;
 }
 
 /// <summary>Snapshot of one Z-Machine v6 window for host rendering.</summary>

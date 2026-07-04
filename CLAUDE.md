@@ -146,9 +146,9 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#46 live verifiziert, Bug #47 gefixt (Sixel-Compositing), noch NICHT live im Spiel bestätigt
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#47 live verifiziert, Bug #48 gefixt (Header-/Fenster-Maßstab), noch NICHT live im Spiel bestätigt
 
-**Zuletzt gepusht: Commit `e040322` (Bug #46). Bug #47 lokal implementiert, noch NICHT committet/gepusht.** Verlauf der bisherigen Fixes:
+**Zuletzt gepusht: Commit `8980e50` (Bug #47). Bug #48 lokal implementiert, noch NICHT committet/gepusht.** Verlauf der bisherigen Fixes:
 
 **#43/#44 (vorvorige Sitzung, beide live bestätigt):** Transparenz fehlte in drei Schichten
 (PngDecoder tRNS, SixelEncoder P2, RenderHalfBlock Alpha) + Fenster-0-Bilder nutzten fälschlich
@@ -218,6 +218,41 @@ WEITERHIN falsch: `SKALD_IO_TRACE` erneut aufzeichnen und prüfen, ob `Composite
 tatsächlich denselben Key für alle 9 Aufrufe verwendet (`_pictureTargetCol`/`_pictureTargetRow`
 müssten pro Ebene identisch sein, wie im Trace bereits bestätigt) — NICHT spekulativ weiter
 patchen, siehe Abschnitt 0.7 für den vollständigen Diagnoseweg.
+
+**UPDATE nach Live-Rückmeldung:** Bug #47 wirkt — Kompass ist jetzt als bunter Kompass erkennbar
+(Screenshot bestätigt, nicht mehr nur Gelb/Schwarz). ABER: Alexander meldet, dass Position UND
+Größe weiterhin nicht zur WinFrotz-Referenz passen — und zwar bei ALLEN Text- UND
+Grafikelementen, nicht nur beim Kompass. Neue Arbeitshypothese (Code-Beleg gefunden, siehe
+`GraphicMachine.WriteInterpreterHeader`, Kommentar "We model '1 pixel unit = 1 character cell'"):
+Skald meldet dem Spiel eine winzige "Bildschirmgröße" in reinen Zeichen-Einheiten (z.B. 80x24),
+nicht die tatsächliche Pixelauflösung eines echten v6-Bildschirms. ZorkZeros eigene interne
+Fensterlayout-Entscheidungen (Bannerhöhe, Kompass-Statuszeilenhöhe etc., via `window_size`/
+`split_window`) basieren auf DIESER gemeldeten Größe. Bug #42 führte SEPARAT eine
+Reso-basierte (320x200 -> echte Terminal-Pixelfläche) Skalierung NUR für das Bild-BLITTING
+ein, bewusst OHNE die Text-Fenstergeometrie anzufassen ("nichts Funktionierendes riskieren").
+Ergebnis: Bilder werden jetzt proportional zur ECHTEN Terminalgröße skaliert, aber die
+FENSTERGRENZEN (die bestimmen, wo Text umbricht, wie hoch Fenster 1/7 sind) bleiben in der
+WINZIGEN Zeichen-Einheit verankert — zwei inkonsistente Maßstäbe für denselben visuellen Raum.
+Das würde exakt erklären, warum ALLE Elemente (nicht nur Bilder) falsch proportioniert wirken.
+**Noch NICHT verifiziert** (fehlt: tatsächliche Spalten/Zeilen-Zahl von Alexanders Terminal, um
+die Diskrepanz zu quantifizieren, bevor ein größerer Fix am Koordinatensystem angegangen wird
+— das würde die in Bug #35-41 hart erarbeitete, bereits funktionierende Text-Cursor-Logik
+berühren). **UPDATE:** Alexander lieferte die Zahl (120x30) und bestätigte, dass eine generische
+Lösung über `Console.WindowWidth/Height` (bereits vorhanden) gewünscht ist, nicht ein manueller
+PowerShell-Weg. Als Bug #48 umgesetzt: `IGraphicIO.FontPixelWidth/FontPixelHeight` (neu, Default
+1x1, `TerminalGraphicIO` meldet 8x16 wie `PicPixelScale()`), `WriteInterpreterHeader` meldet jetzt
+echt pixeläquivalente Größe, `WindowManager.Initialise` bekommt dieselben Pixel-Dimensionen,
+`GetWindowOrigin`/`GetWindowWidth` konvertieren beim Lesen zurück zu Zellen. Per Z-Machine
+Standard §8.8.4.1/§8.8.3.2 verifiziert: `split_window` ist in v6 in denselben "units" wie alle
+Fenstereigenschaften (NICHT wie in v3-5 hartkodiert "Zeilen") — Umstellung ist spec-konform,
+`TileSplit` braucht keine Sonderbehandlung. 3 neue Tests, 295/295 grün. **NICHT live verifiziert
+— nächster Schritt in neuem Chat, falls noch offen:** Alexander startet ZorkZero mit frischem
+`SKALD_IO_TRACE` neu, wir prüfen ob `ApplyWindowLayout`/`DrawPicture`-Werte jetzt zur
+WinFrotz-Referenz passen. Falls das Spiel window_size/split_window weiterhin mit KONSTANTEN,
+an Reso 320x200 gebundenen Absolutwerten aufruft (analog zur für draw_picture in Bug #42
+empirisch nachgewiesenen Eigenheit) statt sie proportional zur gemeldeten Größe zu berechnen,
+reicht der Header-Fix allein NICHT — dann müsste Fenstergeometrie zusätzlich Reso-basiert
+(wie Bilder) statt nur pixel-basiert skaliert werden. Siehe Abschnitt 16, Bug #48.
 
 ### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (etabliert in vorvoriger Sitzung)
 
@@ -426,7 +461,7 @@ sichtbar wurde.
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 292/292 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 295/295 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -1166,14 +1201,15 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 44 | **Fenster-0-Bilder nutzten denselben gepinnten Bildschirm-Anker wie Fenster 1**, obwohl der nur für Fenster 1 gedacht war (Bug #37: `Console.WindowTop` einmalig cachen, damit Fenster 1 visuell fixiert bleibt, während Fenster 0 darunter scrollt). `PositionCursor`s `y!=0`-Zweig (genutzt von ALLEN Fenstern, nicht nur Fenster 1) griff bei JEDEM nicht-Null-y auf diesen gepinnten, EINMALIG zu Sitzungsbeginn gecachten Wert zurück. ZorkZero zeichnet seine gewöhnlichen Inline-Raumicons (`pic=2`, `pic=216`) in FENSTER 0 mit explizitem `y=1` (nicht der `y=0`-"aktuelle Cursorposition"-Konvention, die Bug #40 für alle Inline-Icons annahm) — dadurch zielten diese Bilder auf die Bildschirmzeile, an der die Konsole BEI SESSION-START stand, nicht auf die nach mehreren Zeilen Raumbeschreibungstext längst aktuell sichtbare Position. Die Bilder wurden zwar fehlerfrei gezeichnet, landeten aber in längst weggescrolltem Scrollback-Puffer-Bereich — ohne jede Fehlermeldung spurlos unsichtbar | Neue `EffectiveScreenTopRow()`-Methode: liefert für Fenster 0 die LIVE `Console.WindowTop`-Position (neu abgefragt bei jedem Aufruf, folgt dem tatsächlichen Scroll-Stand), für alle anderen Fenster weiterhin den gepinnten Bug-#37-Anker. Ersetzt an den drei Aufrufstellen `SetCursor`, `PositionCursor`, `ErasePictureArea`. **Live verifiziert:** `pic=2` (Lord-Dimwit-Wappen-Icon) ist nach dem Fix korrekt positioniert UND vollständig farbig sichtbar (vorher: komplett unsichtbar). **Bekanntes Folgeproblem (gefixt als Bug #45, s.u.):** Fenster 1 selbst hat ein ähnliches, aber komplizierteres Problem — es wird sowohl als dauerhaft gepinnte Statuszeile ("Moves:"/"Score:") als auch für raumgebundene dynamische Icons wiederverwendet, und ein einfaches "Fenster≠0 → live" reicht dort nicht |
 | 45 | **Halbblock-Fallback (`RenderHalfBlock`) konnte mehrschichtige Bilder architektonisch nicht korrekt darstellen** (Details in Abschnitt 0.3; **live verifiziert** — Kompass zeigt korrekt N/E/S/W in mehrfarbiger Komposition statt einheitlichem Gelb/Schwarz, Halbblock-Pfad). Die Positionierung (Bug #44) und Transparenz-Dekodierung/-Kodierung (Bug #43) waren beide nachweislich korrekt — der eigentliche Fehler lag eine Ebene tiefer: `RenderHalfBlock` rief für JEDE der 9 PNG-Ebenen des ZorkZero-Kompass-Icons einen EIGENSTÄNDIGEN `Console.Write()`-Aufruf an derselben Bildschirmposition auf. Eine Terminal-Zeichenzelle kann aber nur EIN Glyph + EIN Vordergrund-/Hintergrundfarbpaar gleichzeitig halten — anders als beim Sixel-Pfad, wo das TERMINAL SELBST pixelgenau kompositiert (DCS P2=1, Bug #43). Jede neue Ebene überschrieb die vorherige Zelle daher VOLLSTÄNDIG statt sich transparent darüberzulegen, die zuletzt gezeichnete Ebene "gewinnt" jede Zelle komplett — erklärt exakt das beobachtete Symptom (nur Gelb/Schwarz statt bunter Kompass) | Neue Console-freie, eigenständig testbare Klasse `Skald.Sound.ImageCompositor` (`ImageCompositor.cs`) mit statischer Methode `Over(src,dst)` — Standard-"src over dst"-Alpha-Blending (identisch zu PILs `Image.alpha_composite`). `TerminalGraphicIO` hält jetzt einen persistenten In-Memory-Composite-Puffer (`_compositeBuffer`/`_compositeKey`) für den Halbblock-Pfad: jede neue Bildebene wird VOR dem Rendern auf den bisherigen Puffer-Stand alpha-kompositiert (`CompositeForHalfBlock`-Methode), Puffer-Reset bei Positionswechsel oder `EraseWindow`(Fenster 1/Vollbild). Sixel-Pfad bewusst UNVERÄNDERT gelassen. `RenderHalfBlock` hat jetzt `IoTrace`-Logging (vorher unlogged). 5 neue Tests (`ImageCompositorTests.cs`), darunter 9-Ebenen-Regressionstest. 292/292 Tests grün, Commit `f69728d` |
 | 46 | **Sixel-Bilder in Fenster 1 erschienen systematisch ~20 Spalten zu weit rechts**, trotz `PositionCursor target=(0,0)` im Trace. Root Cause: `Console.SetCursorPosition` (Win32 `SetConsoleCursorPosition`) und stdout-Pipe-Bytes laufen in Windows Terminals ConPTY-Modell über ZWEI GETRENNTE KANÄLE/Threads ohne Reihenfolge-Garantie — gepufferter Vortext (z.B. Score-"0") konnte den VT-Cursor nach dem Win32-Cursor-Move noch weiterbewegen, sodass der nachfolgende Sixel-DCS am falschen (Post-Text-)Ort startete. Fenster 0/7 unbetroffen, da dort kein Text unmittelbar vor dem Bild gepuffert war | `PositionCursor` ruft für Sixel-Bilder kein Win32 `SetCursorPosition` mehr auf. Stattdessen: ANSI-CUP (`ESC[r;cH`) in denselben `Console.Out`-Buffer wie die nachfolgenden Sixel-Bytes schreiben, EINMALIGER Flush — garantierte Reihenfolge durch dieselbe Pipe. `_pictureTargetRow`/`_pictureTargetCol` als Instanzfelder für `RenderSixel`s `startRow`/`startCol` (statt `Console.CursorTop`, das ohne Win32-Call veraltet wäre). Post-Sixel-Repositionierung ebenfalls via CUP; abschließender Win32-Sync NACH dem Flush für nachfolgende Textausgaben. Commit `e040322`. **Live verifiziert in dieser Sitzung:** frischer `SKALD_IO_TRACE`-Lauf zeigt für alle 9 Kompass-Ebenen konsistent `target=(0,0)` ohne Drift; Screenshot bestätigt korrekte Position |
-| 47 | **Sixel-Pfad hatte — anders als der Halbblock-Pfad seit Bug #45 — KEIN In-Memory-Compositing.** Jede der 9 ZorkZero-Kompass-Ebenen wurde als eigenständige Sixel-DCS-Sequenz an dieselbe Position gesendet, in der Annahme, das Terminal würde Transparenz (P2=1) zuverlässig PIXEL-BY-PIXEL über mehrere SEPARATE Bilder hinweg kompositieren — ein isolierter 2-Bilder-Test während Bug #43 hatte das bestätigt, aber bei NEUN separaten Bildern an derselben Position innerhalb von ~40ms (reale ZorkZero-Sequenz) versagt das reproduzierbar: nur eine Farbe (Gelb/Schwarz) sichtbar statt der vollen Komposition, obwohl Position (Bug #46) UND einzelne PNG-Dekodierung (Bug #43) beide nachweislich korrekt waren. Verifiziert mit eigenständigem Testprogramm `ClaudeTools/SixelLayerTest`, das die 9 echten Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition schreibt, komplett unabhängig von `TerminalGraphicIO`s Positionierungs-/Timing-Code — zeigt IDENTISCHES falsches Ergebnis, was Terminal-seitiges Cross-Image-Sixel-Compositing als Ursache eingrenzt (nicht unser Decoder/Encoder) | Sixel-Pfad nutzt jetzt denselben persistenten Composite-Puffer wie der Halbblock-Pfad (Methode umbenannt: `CompositeForHalfBlock` → generisches `CompositeLayer`, von BEIDEN Renderpfaden aufgerufen). Jede Bildebene wird VOR dem Sixel-Rendern auf den bisherigen In-Memory-Puffer alpha-kompositiert (`Skald.Sound.ImageCompositor.Over`, bereits unit-getestet seit Bug #45); `RenderSixel` bekommt dadurch bei jedem Aufruf bereits das VOLLSTÄNDIGE, korrekt komponierte Bild bis zu diesem Zeitpunkt — kein Verlass mehr auf zuverlässiges Terminal-seitiges Compositing über viele Ebenen nötig. Build: 0 Fehler, 292/292 Tests grün (unverändert, da reine Pfad-Umleitung ohne neue Testfälle). **Noch NICHT live im laufenden Spiel bestätigt** — nächster Schritt: Alexander startet ZorkZero neu und prüft den Kompass |
+| 47 | **Sixel-Pfad hatte — anders als der Halbblock-Pfad seit Bug #45 — KEIN In-Memory-Compositing.** Jede der 9 ZorkZero-Kompass-Ebenen wurde als eigenständige Sixel-DCS-Sequenz an dieselbe Position gesendet, in der Annahme, das Terminal würde Transparenz (P2=1) zuverlässig PIXEL-BY-PIXEL über mehrere SEPARATE Bilder hinweg kompositieren — ein isolierter 2-Bilder-Test während Bug #43 hatte das bestätigt, aber bei NEUN separaten Bildern an derselben Position innerhalb von ~40ms (reale ZorkZero-Sequenz) versagt das reproduzierbar: nur eine Farbe (Gelb/Schwarz) sichtbar statt der vollen Komposition, obwohl Position (Bug #46) UND einzelne PNG-Dekodierung (Bug #43) beide nachweislich korrekt waren. Verifiziert mit eigenständigem Testprogramm `ClaudeTools/SixelLayerTest`, das die 9 echten Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition schreibt, komplett unabhängig von `TerminalGraphicIO`s Positionierungs-/Timing-Code — zeigt IDENTISCHES falsches Ergebnis, was Terminal-seitiges Cross-Image-Sixel-Compositing als Ursache eingrenzt (nicht unser Decoder/Encoder) | Sixel-Pfad nutzt jetzt denselben persistenten Composite-Puffer wie der Halbblock-Pfad (Methode umbenannt: `CompositeForHalfBlock` → generisches `CompositeLayer`, von BEIDEN Renderpfaden aufgerufen). Jede Bildebene wird VOR dem Sixel-Rendern auf den bisherigen In-Memory-Puffer alpha-kompositiert (`Skald.Sound.ImageCompositor.Over`, bereits unit-getestet seit Bug #45); `RenderSixel` bekommt dadurch bei jedem Aufruf bereits das VOLLSTÄNDIGE, korrekt komponierte Bild bis zu diesem Zeitpunkt — kein Verlass mehr auf zuverlässiges Terminal-seitiges Compositing über viele Ebenen nötig. Build: 0 Fehler, 292/292 Tests grün (unverändert, da reine Pfad-Umleitung ohne neue Testfälle). **Live bestätigt:** Kompass zeigt jetzt tatsächlich einen bunten Kompass (nicht mehr nur Gelb/Schwarz). **Anschließend neuer Befund (Bug #48):** Position/Größe von Kompass UND allen anderen Text-/Grafikelementen stimmen weiterhin nicht mit der WinFrotz-Referenz überein |
+| 48 | **`GraphicMachine.WriteInterpreterHeader` meldete dem Spiel eine "Bildschirmgröße" in reinen Zeichen-Einheiten (z.B. 120x30 bei Alexanders Terminal) mit Font-Größe 1x1 ("1 Pixel-Einheit = 1 Zeichenzelle", ursprünglich Bug #32).** Per Z-Machine Standard §8.4.2 ist das zwar technisch erlaubt ("anything from character sizes down to individual pixels"), aber §8.8 erwartet, dass das SPIEL selbst seine Fenster-/Banner-Layout-Entscheidungen (Größe/Position von window_size/split_window, in DENSELBEN "units" wie Bildschirm-/Font-Größe) proportional aus diesen Header-Feldern berechnet. Ein winziges "120x30-Pixel"-Spielfeld liefert dieser Proportionalrechnung keine sinnvolle Auflösung. Bug #42 führte bereits eine Reso-basierte (320x200 -> echte Terminal-Pixelfläche) Skalierung NUR für das Bild-Blitting ein, bewusst ohne die Text-Fenstergeometrie anzufassen — mit dem Ergebnis, dass Bilder (Bug #42/#47) proportional zur ECHTEN Terminalgröße erscheinen, während Fenstergrenzen (die bestimmen, wo Text umbricht, wie hoch Fenster 1/7 sind) weiterhin an der winzigen Zeichen-Einheit hängen — zwei inkonsistente Maßstäbe für denselben visuellen Raum, exakt passend zum gemeldeten Symptom "ALLE Text- und Grafikelemente falsch proportioniert". **Noch NICHT live verifiziert** (Fix ist spec-konform und durch 3 neue Unit-Tests exakt abgesichert, aber ob ZorkZero seine window_size/split_window-Werte TATSÄCHLICH proportional zur gemeldeten Größe berechnet — statt z.B. feste, an die Blorb-Reso 320x200 gebundene Absolutwerte zu senden, wie es empirisch für draw_picture-Koordinaten in Bug #42 nachgewiesen wurde — ist noch nicht per frischem Trace bestimmt) | Neue `IGraphicIO.FontPixelWidth`/`FontPixelHeight`-Properties (Default 1x1 für Rückwärtskompatibilität nicht-terminalbasierter Hosts; `TerminalGraphicIO` meldet 8x16, denselben Wert, den `PicPixelScale()` bereits seit Bug #42 für Bilder verwendet — jetzt aus EINER gemeinsamen Quelle statt zweier unabhängiger Magic Numbers). `WriteInterpreterHeader` meldet jetzt echte pixeläquivalente Bildschirm-/Font-Größe (0x22/0x24/0x26/0x27); 0x20/0x21 (Zeichen-basierte Felder) bleiben unverändert. `GraphicMachine.Boot()`/`Restart()` initialisieren `WindowManager` jetzt ebenfalls mit den ECHTEN Pixel-Dimensionen statt Zeichen-Anzahl. `TerminalGraphicIO.GetWindowOrigin`/`GetWindowWidth` konvertieren die daraus resultierenden Pixel-Werte aus `WindowManager` beim Lesen zurück in Zeichenzellen (÷ FontPixelWidth/Height) — alle Aufrufer (`SetCursor`, `PositionCursor`, `ErasePictureArea`) bleiben unverändert, da sie bereits zellenbasierte Ursprungswerte erwarteten. `Op_SplitWindow`/`Op_WindowSize`/`Op_MoveWindow` bleiben unverändert (reine Passthrough-Aufrufe an `WindowManager`, keine Einheiten-Annahme dort). Per Standard §8.8.4.1/§8.8.3.2 verifiziert: `split_window`s Parameter ist in v6 in DENSELBEN "units" wie alle Fenstereigenschaften, NICHT hartkodiert "Zeilen" wie in v3-5 — die Umstellung ist damit spec-konform, keine Sonderbehandlung für `TileSplit` nötig. 3 neue Tests (`GraphicMachineHeaderTests.cs`), `MockIO` um `FontPixelWidth`/`FontPixelHeight` (settable, Default 1x1) und `LastWindowLayout`-Tracking erweitert. Build: 0 Fehler, 295/295 Tests grün |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (292 Tests)
+- **Tests:** `dotnet test Skald.sln` (295 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1387,20 +1423,31 @@ ClaudeTools/SixelLayerTest/          Von Claude erstelltes Wegwerf-Testprojekt (
 
 ---
 
-*Letzte Aktualisierung: Bug #46 (Sixel-Spaltenversatz in Fenster 1) in dieser Sitzung per frischem
-`SKALD_IO_TRACE`-Lauf + Screenshot live verifiziert (Position jetzt konsistent `target=(0,0)` für
-alle 9 Kompass-Ebenen). Direkt danach neuer Bug #47 gefunden UND gefixt: Sixel-Pfad hatte —
-anders als der Halbblock-Pfad seit Bug #45 — kein In-Memory-Compositing und verliess sich
-vollständig auf zuverlässiges Terminal-seitiges Cross-Image-Sixel-Compositing (P2=1) über NEUN
-schnell aufeinanderfolgende Bilder — was Windows Terminal nachweislich NICHT zuverlässig leistet
-(isoliert reproduziert mit neuem Standalone-Testprogramm `ClaudeTools/SixelLayerTest`, das die
-9 echten Blorb-Ebenen komplett unabhängig von `TerminalGraphicIO` sendet und denselben Fehler
-zeigt). Fix: Sixel-Pfad nutzt jetzt denselben, bereits unit-getesteten `ImageCompositor`-Puffer
-wie der Halbblock-Pfad (Methode `CompositeForHalfBlock` → generisches `CompositeLayer`).
-Auch eine bisher undokumentierte Dokumentationslücke in dieser Datei behoben (zwei verwaiste,
-fehlerhaft an den Dateianfang geratene Zeilen aus einem früheren Edit entfernt; Bug #46 als
-vollständige Tabellenzeile in Abschnitt 16 nachgetragen, da sie vorher fehlte).
-Build: 0 Fehler, 292/292 Tests grün. **Bug #47 NOCH NICHT live im laufenden Spiel bestätigt und
-NOCH NICHT committet/gepusht** — nächster Schritt: Alexander startet ZorkZero neu (`dotnet run`,
-NIE `publish\skald.exe`/`dist\win-x64\skald.exe`) und prüft den Kompass; bei Erfolg Commit+Push
-und VERSION-Entscheidung ansprechen.*
+*Letzte Aktualisierung: Bug #47 (Sixel-Compositing) live bestätigt — Kompass zeigt jetzt einen
+tatsächlich bunten Kompass statt nur Gelb/Schwarz, Commit `8980e50` gepusht. Direkt danach von
+Alexander gemeldet: Position/Größe von Kompass UND allen anderen Text-/Grafikelementen passen
+weiterhin nicht zur WinFrotz-Referenz. Als Bug #48 diagnostiziert und gefixt: `GraphicMachine`
+meldete dem Spiel eine "Bildschirmgröße" in reinen Zeichen-Einheiten mit Font-Größe 1x1 ("1
+Pixel-Einheit = 1 Zeichenzelle", Bug #32), obwohl v6-Spiele (Z-Machine Standard §8.4.2/§8.8) ihre
+eigene Fenster-/Banner-Layout-Berechnung proportional aus genau diesen Header-Feldern ableiten
+sollen — ein winziges "120x30-Pixel"-Spielfeld (Alexanders tatsächliche Terminalgröße) liefert
+dieser Rechnung keine sinnvolle Auflösung, während Bilder seit Bug #42 bereits separat Reso-
+basiert auf die ECHTE Terminalgröße skaliert werden — zwei inkonsistente Maßstäbe für denselben
+visuellen Raum. Fix: neue `IGraphicIO.FontPixelWidth/FontPixelHeight`-Properties (Default 1x1,
+`TerminalGraphicIO` meldet 8x16 — derselbe Wert, den `PicPixelScale()` seit Bug #42 bereits für
+Bilder nutzt, jetzt aus einer gemeinsamen Quelle); `WriteInterpreterHeader` meldet echte
+pixeläquivalente Größe, `WindowManager.Initialise` bekommt dieselben Pixel-Dimensionen,
+`GetWindowOrigin`/`GetWindowWidth` konvertieren beim Lesen zurück zu Zellen. Per Z-Machine
+Standard §8.8.4.1/§8.8.3.2 verifiziert, dass `split_window`s Parameter in v6 in denselben "units"
+wie alle Fenstereigenschaften steht (nicht wie in v3-5 hartkodiert "Zeilen") — Fix ist damit
+spec-konform, `TileSplit` brauchte keine Sonderbehandlung. 3 neue Tests
+(`GraphicMachineHeaderTests.cs`), `MockIO` um `FontPixelWidth`/`FontPixelHeight`/
+`LastWindowLayout` erweitert. Build: 0 Fehler, 295/295 Tests grün.
+**Bug #48 NOCH NICHT live im laufenden Spiel bestätigt und NOCH NICHT committet/gepusht** —
+nächster Schritt: Alexander startet ZorkZero mit frischem `SKALD_IO_TRACE` neu; prüfen ob
+Fenstergrenzen/Textumbruch jetzt zur WinFrotz-Referenz passen. Falls das Spiel window_size/
+split_window weiterhin mit konstanten, an Reso 320x200 gebundenen Absolutwerten aufruft statt
+proportional zur gemeldeten Größe (analog zur für draw_picture in Bug #42 nachgewiesenen
+Eigenheit), reicht der Header-Fix allein nicht — dann müsste Fenstergeometrie zusätzlich
+Reso-basiert wie Bilder skaliert werden. Bei Erfolg: Commit+Push und VERSION-Entscheidung
+ansprechen.*

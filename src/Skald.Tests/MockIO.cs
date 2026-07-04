@@ -20,6 +20,10 @@ public sealed class MockIO : IGraphicIO
     public bool SupportsColor => false;
     public bool GameOwnsColors { get; set; }
 
+    /// <summary>Settable so tests can simulate a real pixel-graphics host (Bug #48); defaults to 1x1, matching IGraphicIO's fallback for non-terminal hosts.</summary>
+    public int FontPixelWidth  { get; set; } = 1;
+    public int FontPixelHeight { get; set; } = 1;
+
     public void EnqueueLine(string line) => _inputLines.Enqueue(line);
     public void EnqueueChar(char c)      => _inputChars.Enqueue(c);
 
@@ -55,6 +59,10 @@ public sealed class MockIO : IGraphicIO
     {
         LastEraseX = x; LastEraseY = y;
     }
+
+    /// <summary>Captures the latest window snapshot for assertions (Bug #48 tests).</summary>
+    public WindowLayout[]? LastWindowLayout { get; private set; }
+    public void ApplyWindowLayout(WindowLayout[] windows) => LastWindowLayout = windows;
 
     public Task<Result<string>> ReadLineAsync(
         int maxChars, int timeoutMs = 0, CancellationToken ct = default) =>

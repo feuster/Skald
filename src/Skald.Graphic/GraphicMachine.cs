@@ -101,7 +101,16 @@ public sealed class GraphicMachine : MachinePluginBase
 
         // ── v6 window model ────────────────────────────────────────────
         _windows = new Skald.Graphics.WindowManager();
-        _windows.Initialise(_io.ScreenWidth, _io.ScreenHeight);
+        {
+            var (fpw, fph) = _io is IGraphicIO fpio0
+                ? (Math.Max(1, fpio0.FontPixelWidth), Math.Max(1, fpio0.FontPixelHeight))
+                : (1, 1);
+            // Real pixel-equivalent dims (Bug #48) — matches header fields just
+            // written above, so game-issued window_size/split_window values
+            // (now in the SAME real-pixel units per Standard §8.8) land in
+            // WindowManager as pixels, not fake "1 unit = 1 cell" numbers.
+            _windows.Initialise(_io.ScreenWidth * fpw, _io.ScreenHeight * fph, fpw, fph);
+        }
         _loop.Windows = _windows;
         if (_io is IGraphicIO g0) g0.ApplyWindowLayout(_windows.Snapshot());
 
@@ -183,7 +192,12 @@ public sealed class GraphicMachine : MachinePluginBase
         _stack.Reset();
         WriteInterpreterHeader(_mem);
         _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
-        _windows?.Initialise(_io.ScreenWidth, _io.ScreenHeight);
+        {
+            var (fpw, fph) = _io is IGraphicIO fpio1
+                ? (Math.Max(1, fpio1.FontPixelWidth), Math.Max(1, fpio1.FontPixelHeight))
+                : (1, 1);
+            _windows?.Initialise(_io.ScreenWidth * fpw, _io.ScreenHeight * fph, fpw, fph);
+        }
         if (_windows is not null && _io is IGraphicIO g1)
         {
             g1.ApplyWindowLayout(_windows.Snapshot());
@@ -216,22 +230,48 @@ public sealed class GraphicMachine : MachinePluginBase
         _ = mem.WriteByte(0x32, 1);
         _ = mem.WriteByte(0x33, 1);
 
-        // Screen/font size header fields (Z-Machine Standard 1.1 §8.4, §11.1).
+        // Screen/font size header fields (Z-Machine Standard 1.1 §8.4, §8.8, §11.1).
         // v6 games compute pixel-based layouts (window sizes, margins, centring)
         // directly from these fields during early startup; if they're left at
         // the story file's shipped defaults (typically 0) the very first such
         // calculation divides by zero. ClassicMachine writes the same fields for
-        // v5 — mirrored here. We model "1 pixel unit = 1 character cell" since
-        // our IZMachineIO surface is character-cell based, not true-pixel.
+        // v5 — mirrored here.
+        //
+        // Font width/height in units used to be hardcoded to 1x1 ("1 pixel unit
+        // = 1 character cell"), matching our character-cell-based IZMachineIO
+        // surface. But Standard §8.4.2 explicitly allows an interpreter to pick
+        // ANY granularity from character-sized units down to true pixels — and
+        // §8.8's window model expects the GAME to read font width/height back
+        // and compute its OWN window/banner layout proportionally against the
+        // declared screen size. Reporting a screen that's only as many "pixels"
+        // wide as our terminal is characters (e.g. 120x30) starves that
+        // proportional math of any real resolution to work with, which — on
+        // top of the picture-specific Reso scaling already handled separately
+        // via SetPictureReference (Bug #42) — was producing window/text layout
+        // that didn't match a real (pixel-granular) v6 interpreter like WinFrotz
+        // at all, not just pictures (reported by Alexander after Bug #47).
+        //
+        // Fix: ask the host for its REAL font-cell pixel size (IGraphicIO.
+        // FontPixelWidth/Height — 8x16 for TerminalGraphicIO, matching the
+        // same assumption PicPixelScale already uses for pictures) and report
+        // genuine pixel-equivalent screen dimensions. TerminalGraphicIO's
+        // GetWindowOrigin/GetWindowWidth convert the resulting pixel-unit
+        // window_size/split_window/set_cursor values back to character cells
+        // for actual rendering — see Bug #48.
         var screenW = _io.ScreenWidth  > 0 ? _io.ScreenWidth  : 80;
         var screenH = _io.ScreenHeight > 0 ? _io.ScreenHeight : 24;
+        var (fontPxW, fontPxH) = _io is IGraphicIO fpio
+            ? (Math.Max(1, fpio.FontPixelWidth), Math.Max(1, fpio.FontPixelHeight))
+            : (1, 1);
+        var screenPxW = screenW * fontPxW;
+        var screenPxH = screenH * fontPxH;
 
-        mem.WriteByteUnchecked(0x20, (byte)Math.Min(255, screenH));   // screen height (lines)
-        mem.WriteByteUnchecked(0x21, (byte)Math.Min(255, screenW));   // screen width (chars)
-        mem.WriteWordUnchecked(0x22, (ushort)screenW);                 // screen width in units (px)
-        mem.WriteWordUnchecked(0x24, (ushort)screenH);                 // screen height in units (px)
-        mem.WriteByteUnchecked(0x26, 1);                               // font width in units
-        mem.WriteByteUnchecked(0x27, 1);                               // font height in units
+        mem.WriteByteUnchecked(0x20, (byte)Math.Min(255, screenH));    // screen height (lines)
+        mem.WriteByteUnchecked(0x21, (byte)Math.Min(255, screenW));    // screen width (chars)
+        mem.WriteWordUnchecked(0x22, (ushort)Math.Min(65535, screenPxW));  // screen width in units (px)
+        mem.WriteWordUnchecked(0x24, (ushort)Math.Min(65535, screenPxH));  // screen height in units (px)
+        mem.WriteByteUnchecked(0x26, (byte)Math.Min(255, fontPxW));    // font width in units
+        mem.WriteByteUnchecked(0x27, (byte)Math.Min(255, fontPxH));    // font height in units
 
         // Flags1: advertise colour/sound/style/timed-input support (mirrors
         // ClassicMachine's v>=4 branch — v6 games gate features on these bits).

@@ -161,9 +161,25 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private (double x, double y) PicPixelScale()
     {
         if (_resoW <= 0 || _resoH <= 0) return (1.0, 1.0);
-        return ((Math.Max(1, Console.WindowWidth)  * 8.0)  / _resoW,
-                (Math.Max(1, Console.WindowHeight) * 16.0) / _resoH);
+        return ((Math.Max(1, Console.WindowWidth)  * (double)FontPixelWidth)  / _resoW,
+                (Math.Max(1, Console.WindowHeight) * (double)FontPixelHeight) / _resoH);
     }
+
+    /// <summary>
+    /// IGraphicIO.FontPixelWidth/Height (Bug #48): the real pixel size we
+    /// assume for one terminal character cell. GraphicMachine reads these to
+    /// report genuine pixel-equivalent screen/font-size v6 header fields
+    /// instead of the old "1 unit = 1 cell" fiction, so the GAME's own
+    /// window/banner layout math (Standard §8.4.2/§8.8) gets real proportions
+    /// to work with — not just pictures (which already used this same 8x16
+    /// assumption via PicPixelScale above since Bug #42). GetWindowOrigin/
+    /// GetWindowWidth divide the resulting pixel-unit window_size/set_cursor
+    /// values from WindowManager back down to character cells using these
+    /// same constants, so the whole pipeline shares ONE assumption instead of
+    /// two independent ones drifting apart.
+    /// </summary>
+    public int FontPixelWidth  => 8;
+    public int FontPixelHeight => 16;
 
     /// <summary>
     /// Clamps a (col,row) pair into the console's actual buffer bounds.
@@ -197,17 +213,17 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return (w.Y - 1, w.X - 1);
+                    return ((w.Y - 1) / FontPixelHeight, (w.X - 1) / FontPixelWidth);
         return (0, 0);
     }
 
-    /// <summary>Width (in units/cells) of the given window from the latest layout snapshot. Falls back to the full screen width.</summary>
+    /// <summary>Width (in character cells) of the given window from the latest layout snapshot, converted from the real pixel width WindowManager stores (see Bug #48). Falls back to the full screen width.</summary>
     private int GetWindowWidth(int window)
     {
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return w.Width > 0 ? w.Width : Math.Max(1, Console.WindowWidth);
+                    return w.Width > 0 ? Math.Max(1, w.Width / FontPixelWidth) : Math.Max(1, Console.WindowWidth);
         return Math.Max(1, Console.WindowWidth);
     }
 
@@ -280,7 +296,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         _layout = windows;
         if (IoTrace.Enabled)
             foreach (var w in windows)
-                IoTrace.Log($"ApplyWindowLayout win={w.Window} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width}");
+                IoTrace.Log($"ApplyWindowLayout win={w.Window} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width} (cells: row={(w.Y - 1) / FontPixelHeight} col={(w.X - 1) / FontPixelWidth} rows={Math.Max(1, w.Height / FontPixelHeight)} cols={Math.Max(1, w.Width / FontPixelWidth)})");
     }
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
