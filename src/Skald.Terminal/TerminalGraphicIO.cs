@@ -245,6 +245,23 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (row == -1) { Console.CursorVisible = false; return; }
             if (row == -2) { Console.CursorVisible = true; return; }
 
+            // Bug #48 follow-up: @set_cursor's row/column are now real pixel-unit
+            // coordinates (same "units" as window origin/size, Standard §8.8),
+            // since the header reports a genuine font pixel size instead of the
+            // old 1x1 fiction — GraphicMachine no longer lies to the game about
+            // being 1 unit = 1 cell, so the game no longer sends cell-sized
+            // numbers here either. Convert down to character cells BEFORE the
+            // unchanged cell-based logic below (which still expects a 1-based
+            // cell row/column, exactly like it did before Bug #48). A negative
+            // column is a PIXEL delta from the right edge (Bug #39's
+            // undocumented convention), so it's scaled as a delta, not
+            // repositioned as a 1-based coordinate. Confirmed via SKALD_IO_TRACE:
+            // the game now sends e.g. row=9 col=129, which previously (unconverted)
+            // resolved to target=(119,8) — eight rows deep into window 0's text
+            // instead of the status line.
+            row = (row - 1) / FontPixelHeight + 1;
+            column = column < 0 ? column / FontPixelWidth : (column - 1) / FontPixelWidth + 1;
+
             // Undocumented-but-real V6 convention (not in the written Standard,
             // but used by Zork Zero's status line, and Windows Frotz has had to
             // add special-case handling for this game's window opcodes before):
