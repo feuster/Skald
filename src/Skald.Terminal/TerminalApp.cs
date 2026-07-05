@@ -538,7 +538,7 @@ public class TerminalIO : IZMachineIO
 
     public void Print(string text)
     {
-        if (IoTrace.Enabled) IoTrace.Log($"Print win={_activeWindow} col={_column} buffering={_buffering} real={IoTrace.Cursor()} text=\"{IoTrace.Truncate(text)}\"");
+        if (IoTrace.Enabled) IoTrace.Log($"Print win={_activeWindow} col={_column} buffering={_buffering} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')} text=\"{IoTrace.Truncate(text)}\"");
         if (_buffering && _activeWindow == 0)
             _wordBuf.Append(text);
         else
@@ -567,6 +567,7 @@ public class TerminalIO : IZMachineIO
 
     private void WriteStyledTracked(string text)
     {
+        if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')}");
         var width = Math.Max(1, ScreenWidth);
         var i = 0;
         while (i < text.Length)
