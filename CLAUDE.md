@@ -146,9 +146,9 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#48 live getestet, Bug #49 gefixt (SetCursor-Pixelumrechnung), EIN separater Befund offen (Fenster-1-Positionierung)
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#49 live getestet, Bug #50 als kein Bug aufgeklärt (Rendering-Strategie-Limitation), ZWEI separate Befunde offen (Fenster-1-Positionierung, Bild-neben-Text-Layout)
 
-**Zuletzt gepusht: Commit `799517d` (Bug #48). Bug #49 lokal implementiert, noch NICHT committet/gepusht.** Verlauf der bisherigen Fixes:
+**Zuletzt gepusht: Commit `54cfc06` (`--story`-CLI-Arg + PrintLine-Logging). Verlauf der bisherigen Fixes:**
 
 **#43/#44 (vorvorige Sitzung, beide live bestätigt):** Transparenz fehlte in drei Schichten
 (PngDecoder tRNS, SixelEncoder P2, RenderHalfBlock Alpha) + Fenster-0-Bilder nutzten fälschlich
@@ -273,6 +273,25 @@ da Fenster 0 nie nach unten verschoben wird, um Platz für Fenster 1 zu reservie
 spekulativ patchen.** Nächster Schritt: nach Bestätigung von Bug #49 prüfen, ob/wie stark das
 Überlappen noch stört, dann gezielt klären, wodurch ein echter v6-Interpreter Fenster 1
 stattdessen positioniert. Siehe Bug #49 in Abschnitt 16 für den vollen Befund.
+
+**UPDATE — dritter Befund ("Banquet Hall"-Sprung) AUFGEKLÄRT, kein Bug:** `PrintLine()` (das
+`@new_line`-Opcode) hatte als einzige Text-Ausgabemethode KEIN Trace-Logging. Nach Ergänzung
+zeigt ein `--story`-Direktstart zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)`
+— GENAU wo die Spalten-Rechnung es vorhersagt — und das Spiel ruft DANACH sechsmal `@new_line`
+auf, bevor "Banquet Hall" bei Zeile 14 landet. Identischer 8-Zeilen-Sprung mit Sixel UND mit
+`--graphics halfBlock` reproduziert — schließt ConPTY/Sixel-Eigenheiten aus. Das Spiel sendet
+ABSICHTLICH 6 Leerzeilen, mutmaßlich damit bei einem ECHTEN v6-Interpreter (Bild und Text
+NEBENEINANDER, wie WinFrotz) der Text unterhalb der Wappen-Grafik fortgesetzt wird — Skald
+STAPELT Bild und Text stattdessen, wodurch dieselbe Reservierung zu sichtbarer Lücke wird. Ein
+Rendering-Strategie-Unterschied, kein Cursor-Bug — echter Fix wäre Text-Umfließen von Bildern,
+deutlich größer im Umfang als ein Bugfix. Siehe Bug #50 in Abschnitt 16. **Nicht umgesetzt,
+Priorisierung liegt bei Alexander.**
+
+**Zusätzlich NEU:** CLI-Argument `--story <Datei>` startet ein Spiel direkt ohne Hauptmenü/
+Story-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.
+Console-SelectionPrompts ließen sich nie zuverlässig automatisieren). Für künftige Diagnose-
+Sitzungen: `dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6`
+(optional `--graphics halfBlock` zum Sixel-Vergleich).
 
 ### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (etabliert in vorvoriger Sitzung)
 
@@ -1224,7 +1243,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 47 | **Sixel-Pfad hatte — anders als der Halbblock-Pfad seit Bug #45 — KEIN In-Memory-Compositing.** Jede der 9 ZorkZero-Kompass-Ebenen wurde als eigenständige Sixel-DCS-Sequenz an dieselbe Position gesendet, in der Annahme, das Terminal würde Transparenz (P2=1) zuverlässig PIXEL-BY-PIXEL über mehrere SEPARATE Bilder hinweg kompositieren — ein isolierter 2-Bilder-Test während Bug #43 hatte das bestätigt, aber bei NEUN separaten Bildern an derselben Position innerhalb von ~40ms (reale ZorkZero-Sequenz) versagt das reproduzierbar: nur eine Farbe (Gelb/Schwarz) sichtbar statt der vollen Komposition, obwohl Position (Bug #46) UND einzelne PNG-Dekodierung (Bug #43) beide nachweislich korrekt waren. Verifiziert mit eigenständigem Testprogramm `ClaudeTools/SixelLayerTest`, das die 9 echten Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition schreibt, komplett unabhängig von `TerminalGraphicIO`s Positionierungs-/Timing-Code — zeigt IDENTISCHES falsches Ergebnis, was Terminal-seitiges Cross-Image-Sixel-Compositing als Ursache eingrenzt (nicht unser Decoder/Encoder) | Sixel-Pfad nutzt jetzt denselben persistenten Composite-Puffer wie der Halbblock-Pfad (Methode umbenannt: `CompositeForHalfBlock` → generisches `CompositeLayer`, von BEIDEN Renderpfaden aufgerufen). Jede Bildebene wird VOR dem Sixel-Rendern auf den bisherigen In-Memory-Puffer alpha-kompositiert (`Skald.Sound.ImageCompositor.Over`, bereits unit-getestet seit Bug #45); `RenderSixel` bekommt dadurch bei jedem Aufruf bereits das VOLLSTÄNDIGE, korrekt komponierte Bild bis zu diesem Zeitpunkt — kein Verlass mehr auf zuverlässiges Terminal-seitiges Compositing über viele Ebenen nötig. Build: 0 Fehler, 292/292 Tests grün (unverändert, da reine Pfad-Umleitung ohne neue Testfälle). **Live bestätigt:** Kompass zeigt jetzt tatsächlich einen bunten Kompass (nicht mehr nur Gelb/Schwarz). **Anschließend neuer Befund (Bug #48):** Position/Größe von Kompass UND allen anderen Text-/Grafikelementen stimmen weiterhin nicht mit der WinFrotz-Referenz überein |
 | 48 | **`GraphicMachine.WriteInterpreterHeader` meldete dem Spiel eine "Bildschirmgröße" in reinen Zeichen-Einheiten (z.B. 120x30 bei Alexanders Terminal) mit Font-Größe 1x1 ("1 Pixel-Einheit = 1 Zeichenzelle", ursprünglich Bug #32).** Per Z-Machine Standard §8.4.2 ist das zwar technisch erlaubt ("anything from character sizes down to individual pixels"), aber §8.8 erwartet, dass das SPIEL selbst seine Fenster-/Banner-Layout-Entscheidungen (Größe/Position von window_size/split_window, in DENSELBEN "units" wie Bildschirm-/Font-Größe) proportional aus diesen Header-Feldern berechnet. Ein winziges "120x30-Pixel"-Spielfeld liefert dieser Proportionalrechnung keine sinnvolle Auflösung. Bug #42 führte bereits eine Reso-basierte (320x200 -> echte Terminal-Pixelfläche) Skalierung NUR für das Bild-Blitting ein, bewusst ohne die Text-Fenstergeometrie anzufassen — mit dem Ergebnis, dass Bilder (Bug #42/#47) proportional zur ECHTEN Terminalgröße erscheinen, während Fenstergrenzen (die bestimmen, wo Text umbricht, wie hoch Fenster 1/7 sind) weiterhin an der winzigen Zeichen-Einheit hängen — zwei inkonsistente Maßstäbe für denselben visuellen Raum, exakt passend zum gemeldeten Symptom "ALLE Text- und Grafikelemente falsch proportioniert". **Live getestet, EIN Folgebug gefunden und gefixt (Bug #49), EIN separater Befund bleibt offen** (Details Bug #49 und Abschnitt 0.3) | Neue `IGraphicIO.FontPixelWidth`/`FontPixelHeight`-Properties (Default 1x1 für Rückwärtskompatibilität nicht-terminalbasierter Hosts; `TerminalGraphicIO` meldet 8x16, denselben Wert, den `PicPixelScale()` bereits seit Bug #42 für Bilder verwendet — jetzt aus EINER gemeinsamen Quelle statt zweier unabhängiger Magic Numbers). `WriteInterpreterHeader` meldet jetzt echte pixeläquivalente Bildschirm-/Font-Größe (0x22/0x24/0x26/0x27); 0x20/0x21 (Zeichen-basierte Felder) bleiben unverändert. `GraphicMachine.Boot()`/`Restart()` initialisieren `WindowManager` jetzt ebenfalls mit den ECHTEN Pixel-Dimensionen statt Zeichen-Anzahl. `TerminalGraphicIO.GetWindowOrigin`/`GetWindowWidth` konvertieren die daraus resultierenden Pixel-Werte aus `WindowManager` beim Lesen zurück in Zeichenzellen (÷ FontPixelWidth/Height) — alle Aufrufer (`SetCursor`, `PositionCursor`, `ErasePictureArea`) bleiben unverändert, da sie bereits zellenbasierte Ursprungswerte erwarteten. `Op_SplitWindow`/`Op_WindowSize`/`Op_MoveWindow` bleiben unverändert (reine Passthrough-Aufrufe an `WindowManager`, keine Einheiten-Annahme dort). Per Standard §8.8.4.1/§8.8.3.2 verifiziert: `split_window`s Parameter ist in v6 in DENSELBEN "units" wie alle Fenstereigenschaften, NICHT hartkodiert "Zeilen" wie in v3-5 — die Umstellung ist damit spec-konform, keine Sonderbehandlung für `TileSplit` nötig. 3 neue Tests (`GraphicMachineHeaderTests.cs`), `MockIO` um `FontPixelWidth`/`FontPixelHeight` (settable, Default 1x1) und `LastWindowLayout`-Tracking erweitert. Build: 0 Fehler, 295/295 Tests grün |
 | 49 | **`TerminalGraphicIO.SetCursor` addierte `@set_cursor`s row/column-Operanden weiterhin direkt als Zeichenzellen zum (nach Bug #48 jetzt korrekt in Zellen umgerechneten) Fenster-Ursprung** — aber seit Bug #48 sendet das Spiel diese Operanden in ECHTEN PIXELN (dieselben "units" wie Fensterursprung/-größe, Standard §8.8), nicht mehr in Zellen. Per frischem `SKALD_IO_TRACE` zweifelsfrei nachgewiesen: `SetCursor(v6) win=1 row=9 col=129 ... -> target=(119,8)` — Spalte 119 von 120 (fast am rechten Rand) UND Zeile 8 (acht Zeilen TIEF im Haupttext von Fenster 0) statt der beabsichtigten Statuszeile. Sichtbar als schwarze Textblock-Artefakte, ein verrutschter `>`-Eingabeprompt mitten im Ausgabetext, und generell verwürfelte Cursor-Positionen — PositionCursor (für Bilder) war NICHT betroffen, da es über `PicCellScale()` einen komplett separaten, von Bug #48 unberührten Reso-basierten Umrechnungsweg nutzt | `SetCursor` konvertiert `row`/`column` jetzt direkt nach den `-1`/`-2`-Sonderfällen (Cursor aus/an) von Pixeln zu Zellen (`(row-1)/FontPixelHeight+1`, analog für column über `FontPixelWidth`), BEVOR die unveränderte, bereits zellenbasierte Logik darunter (negative Spalte = rechtsbündig, Fenster-Ursprung-Addition) läuft. Negative Spalten (Bug #39s Rechtsbündig-Konvention) werden als Pixel-Delta skaliert (`column/FontPixelWidth`), nicht als 1-basierte Position. Rechnung gegen den Trace verifiziert: row=9,col=129 ergibt jetzt Zelle row=1,col=17 statt der kaputten (8,119). Kein dedizierter Unit-Test (Console-Interaktion, wie bei `TerminalGraphicIO`s anderen Rendering-Methoden üblich nur per Live-Trace/Screenshot verifizierbar, nicht per Mock) — Build: 0 Fehler, 295/295 Tests grün (unverändert). **Live getestet: Statuszeile zeigt jetzt "Flatheadia"/Score korrekt oben rechts (vorher leer)** — klarer Fortschritt. **Separater, davon UNABHÄNGIGER Befund (noch offen, nicht gefixt):** Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) landen laut Trace BEIDE bei Ursprung (0,0) und überschreiben sich direkt zu Sitzungsbeginn — NICHT neu durch Bug #48 verursacht (dasselbe Muster findet sich identisch in JEDER früheren Trace-Sitzung dieses Projekts, auch lange vor Bug #48). Ursache: Fenster 1 bekommt über `split_window`/`window_size`/`move_window` NIE eine Höhe/Position ungleich dem Default (`Y=1 X=1 Height=0`) — bestätigt durch `ApplyWindowLayout`-Logübereinstimmung über ALLE bisherigen Testsitzungen hinweg. Fenster 0 wird dadurch nie nach unten verschoben, um Platz für Fenster 1 zu reservieren. Warum ZorkZero Fenster 1 nie explizit positioniert/dimensioniert, ist ungeklärt. **DRITTER, ebenfalls unabhängiger Befund (noch offen, NEU entdeckt beim selben Live-Test):** Die "Banquet Hall"-Überschrift in Fenster 0 landet bei `real=(0,14)` statt der erwarteten ~Zeile 9 (direkt nach dem 3-zeiligen Einleitungsabsatz) — sichtbar als große Lücke im Screenshot. Anders als beim Statuszeilen-Text (Fenster 1) gibt es hier KEINEN expliziten `SetCursor`-Aufruf im Trace zwischen dem letzten `WriteStyledTracked WRAP` (Zeile 7) und dem `Print`-Aufruf für "Banquet Hall" — die Zeile wird also rein durch NATÜRLICHEN Textfluss (vermutlich eingebettete Zeilenumbrüche im gedruckten String, oder Zeilen-Vorschub durch ein vorangehendes Bild) erreicht, NICHT durch Bug #49s Mechanismus. Zum Vergleich: VOR Bug #48/#49 lag dieselbe Stelle bei `real=(0,29)` (ganz unten im 30-Zeilen-Fenster) — der Wert hat sich also durch die Änderungen verschoben (nicht identisch geblieben), ist aber weiterhin falsch. Verdächtige Stellen für die nächste Untersuchung: `RenderSixel`s `rowsOccupied`-Berechnung (hängt an `FontPixelHeight`) oder `WriteStyledTracked`s Wortumbruch-Tracking (nutzt `GetWindowWidth`, seit Bug #48 pixel-konvertiert). **NICHT spekulativ patchen** — nächster Schritt: vollständigen (nicht auf "…" gekürzten) Print-Text zwischen Absatz und Überschrift einsehen bzw. gezielt zählen, wie viele Zeilenvorschübe zwischen `real=(115,7)` und `real=(0,14)` tatsächlich verarbeitet werden, um den Mechanismus zu isolieren |
-| 50 | **Folgeuntersuchung zu Bug #49s drittem Befund:** Code-Review von `WriteStyledTracked` zeigt, dass die Wortumbruch-Breite über die BASISKLASSEN-`ScreenWidth`-Property läuft (`Console.WindowWidth` direkt, NICHT `GetWindowWidth(_activeWindow)`) — unberührt von Bug #48, denn diese Property greift nie auf den Header oder `FontPixelWidth` zu. Auch die reine `\n`-Behandlung (`if (text[i]=='\n') { Console.Write('\n'); _column=0; i++; }`) ist ein simpler EIN-Zeichen-zu-EIN-Zeile-Vorschub, ebenfalls ohne jeden Bezug zu Bug #48/#49. Beide Mechanismen sind also mit hoher Sicherheit NICHT die Ursache des Zeilensprungs — der Sprung entsteht vermutlich durch tatsächlich im Story-Text eingebettete Leerzeilen (`\n`-Zeichen), mutmaßlich ursprünglich als Platzhalter gedacht, damit der Raumtext bei einem ECHTEN v6-Interpreter (der Bild und Text NEBENEINANDER anordnet, wie WinFrotz) unterhalb der Wappen-Grafik beginnt — bei Skalds aktuellem Rendering-Modell (Bild WIRD VOR dem Text GESTAPELT, nicht daneben platziert) würde dieselbe Leerraum-Reservierung zu doppelt verschenktem vertikalem Platz führen. Das wäre EIN GENERELLES ARCHITEKTUR-THEMA (Bild-neben-Text vs. Bild-vor-Text), kein einzelner Cursor-Bug mehr. **Noch nicht bewiesen** — eigener Versuch, dies per Selbsttest (neue Terminal-Sitzung, `wt.exe new-tab`) zu verifizieren, ist an einem fehlgeschlagenen Prozessstart gescheitert (vermutlich verschachtelte Anführungszeichen über drei Prozessebenen: `Start-Process` -> `wt.exe` -> `powershell.exe`); kein Trace erzeugt, keine Zeit weiter in GUI-Automatisierung investiert (siehe Abschnitt 0.5) | `Print()` und `WriteStyledTracked()` loggen jetzt zusätzlich `len=`/`newlines=` (Gesamtlänge und Anzahl `\n`-Zeichen) — der nächste `SKALD_IO_TRACE`-Lauf zeigt damit direkt und zweifelsfrei, ob/wie viele eingebettete Zeilenumbrüche zwischen dem Einleitungsabsatz und "Banquet Hall" tatsächlich verarbeitet werden — keine Vermutung mehr nötig. Reine Logging-Ergänzung, kein Verhaltensunterschied. Build: 0 Fehler, 295/295 Tests grün |
+| 50 | **AUFGEKLÄRT (kein Bug):** `PrintLine()` (das `@new_line`-Opcode, Z-Machine-Standard §15) hatte als EINZIGE der Text-Ausgabe-Methoden KEIN `IoTrace`-Logging — anders als `Print()`/`WriteStyledTracked()`. Nach Ergänzung des Loggings zeigt ein `--story`-Direktstart (s. rechte Spalte) zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)` — GENAU wo die eigene Spalten-Rechnung es vorhersagt (2 Umbrüche, beide korrekt nachvollzogen) — und das Spiel ruft DANACH sechsmal `@new_line` auf (`PrintLine real=(0,9)` bis `real=(0,13)`), bevor "Banquet Hall" bei Zeile 14 gedruckt wird. Kein Cursor-Rechenfehler, keine Bug-#48/#49-Regression, keine ConPTY-Eigenheit (identischer 8-Zeilen-Sprung sowohl mit Sixel ALS AUCH mit `--graphics halfBlock` reproduziert, schließt Sixel-spezifische Ursachen aus). Das Spiel sendet ABSICHTLICH 6 Leerzeilen — mutmaßlich, damit bei einem ECHTEN v6-Interpreter (der Bild und Text NEBENEINANDER fließt, wie WinFrotz) der Text unterhalb der links stehenden Wappen-Grafik fortgesetzt wird. Skald STAPELT Bild und Text stattdessen (Bild zuerst, dann Text darunter) — dieselbe Leerraum-Reservierung wird dadurch zu sichtbar verschenktem Platz. **Das ist ein Rendering-Strategie-Unterschied (Bild-neben-Text vs. Bild-vor-Text), keine schnelle Korrektur** — ein echter Fix bedeutet, dass Fenster 0 während ein Bild in einer bestimmten Zeilen-Spanne aktiv ist, Text mit reduzierter Breite neben das Bild fließen lassen müsste statt es abzuwarten; nicht eigenständig umgesetzt, da deutlich größer im Umfang als ein Bugfix — Priorisierung liegt bei Alexander | `PrintLine()` loggt jetzt `win=`/`col=`/`real=` (vorher gar nicht instrumentiert). Zusätzlich NEU: CLI-Argument `--story <Datei>` (`Program.cs`/`TerminalApp.cs`) startet ein Spiel DIREKT ohne Hauptmenü und Story-Datei-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.Console-SelectionPrompts ließen sich nie zuverlässig per `AppActivate`/`SendKeys` navigieren; `--story ZorkZero.z6` macht das komplett überflüssig). `WriteStyled()` loggt jetzt FASTPATH/MARKUPPATH (bestätigt: Intro-Text nutzt durchgängig den Plain-`Console.Write`-Fastpath, kein Spectre-Markup beteiligt). Build: 0 Fehler, 295/295 Tests grün, Commit `54cfc06` |
 
 ---
 
@@ -1445,48 +1464,39 @@ ClaudeTools/SixelLayerTest/          Von Claude erstelltes Wegwerf-Testprojekt (
 
 ---
 
-*Letzte Aktualisierung: Bug #47 (Sixel-Compositing) live bestätigt — Kompass zeigt jetzt einen
-tatsächlich bunten Kompass statt nur Gelb/Schwarz, Commit `8980e50` gepusht. Direkt danach von
-Alexander gemeldet: Position/Größe von Kompass UND allen anderen Text-/Grafikelementen passen
-weiterhin nicht zur WinFrotz-Referenz. Als Bug #48 diagnostiziert und gefixt: `GraphicMachine`
-meldete dem Spiel eine "Bildschirmgröße" in reinen Zeichen-Einheiten mit Font-Größe 1x1 ("1
-Pixel-Einheit = 1 Zeichenzelle", Bug #32), obwohl v6-Spiele (Z-Machine Standard §8.4.2/§8.8) ihre
-eigene Fenster-/Banner-Layout-Berechnung proportional aus genau diesen Header-Feldern ableiten
-sollen — ein winziges "120x30-Pixel"-Spielfeld (Alexanders tatsächliche Terminalgröße) liefert
-dieser Rechnung keine sinnvolle Auflösung, während Bilder seit Bug #42 bereits separat Reso-
-basiert auf die ECHTE Terminalgröße skaliert werden — zwei inkonsistente Maßstäbe für denselben
-visuellen Raum. Fix: neue `IGraphicIO.FontPixelWidth/FontPixelHeight`-Properties (Default 1x1,
-`TerminalGraphicIO` meldet 8x16 — derselbe Wert, den `PicPixelScale()` seit Bug #42 bereits für
-Bilder nutzt, jetzt aus einer gemeinsamen Quelle); `WriteInterpreterHeader` meldet echte
-pixeläquivalente Größe, `WindowManager.Initialise` bekommt dieselben Pixel-Dimensionen,
-`GetWindowOrigin`/`GetWindowWidth` konvertieren beim Lesen zurück zu Zellen. Per Z-Machine
-Standard §8.8.4.1/§8.8.3.2 verifiziert, dass `split_window`s Parameter in v6 in denselben "units"
-wie alle Fenstereigenschaften steht (nicht wie in v3-5 hartkodiert "Zeilen") — Fix ist damit
-spec-konform, `TileSplit` brauchte keine Sonderbehandlung. 3 neue Tests
-(`GraphicMachineHeaderTests.cs`), `MockIO` um `FontPixelWidth`/`FontPixelHeight`/
-`LastWindowLayout` erweitert. Build: 0 Fehler, 295/295 Tests grün.
+*Letzte Aktualisierung: Umfangreiche Sitzung mit vier Ergebnissen. **Bug #49 live bestätigt:**
+`SetCursor` konvertiert `@set_cursor`-Operanden jetzt korrekt von Pixeln zu Zellen — Statuszeile
+zeigt seither "Flatheadia"/Score korrekt oben rechts (vorher leer). **Bug #50 aufgeklärt, kein
+Bug:** die "Banquet Hall"-Zeile landete scheinbar 6 Zeilen zu tief; Ursache war, dass `PrintLine()`
+(das `@new_line`-Opcode) als einzige Text-Ausgabemethode kein Trace-Logging hatte. Nach Ergänzung
+zeigt ein frischer Trace zweifelsfrei: die eigene Spalten-Rechnung war die ganze Zeit korrekt
+(Absatz endet exakt bei `real=(15,8)`), das Spiel ruft danach absichtlich sechsmal `@new_line`
+auf. Identischer Sprung mit Sixel UND `--graphics halfBlock` reproduziert, schließt ConPTY/Sixel-
+Eigenheiten aus. Wahrscheinliche Erklärung: das Spiel reserviert Platz für die Wappen-Grafik in
+der Annahme, ein echter v6-Interpreter fließe Text NEBEN Bildern (wie WinFrotz) — Skald STAPELT
+Bild und Text stattdessen, wodurch dieselbe Reservierung zu sichtbarer Lücke wird. Das ist ein
+Rendering-Strategie-Unterschied (Bild-neben-Text vs. Bild-vor-Text), kein Cursor-Bug, und deutlich
+größer im Umfang als ein Bugfix — nicht umgesetzt, Priorisierung liegt bei Alexander.
 
-*Letzte Aktualisierung: Bug #48 (Header-/Fenster-Maßstab) live getestet. Trace bestätigt: die
-Header-Theorie stimmte teilweise — `@set_cursor` sendet jetzt nachweislich Pixel-Werte (z.B.
-`row=9 col=129`) statt Zellen — aber `SetCursor` selbst addierte diese PIXEL-Operanden weiterhin
-ungewandelt zum bereits korrekt in ZELLEN umgerechneten Fenster-Ursprung, was zu `target=(119,8)`
-führte (acht Zeilen tief im Haupttext statt in der Statuszeile) — sichtbar als schwarze
-Block-Artefakte und ein verrutschter `>`-Prompt in Alexanders Screenshot. Als Bug #49 gefixt:
-`SetCursor` rechnet row/column jetzt VOR der bestehenden (unveränderten) zellenbasierten Logik
-von Pixeln zu Zellen um (`(row-1)/FontPixelHeight+1`, analog für column). Build: 0 Fehler,
-295/295 Tests grün (kein dedizierter Unit-Test möglich — echte Console-Interaktion, wie bei
-anderen `TerminalGraphicIO`-Rendering-Methoden üblich nur per Live-Trace/Screenshot verifizierbar).
-**Bug #49 NOCH NICHT live neu getestet und NOCH NICHT committet/gepusht.**
+**Neu und dauerhaft nützlich:** CLI-Argument `--story <Datei>` (z.B. `--story ZorkZero.z6`) startet
+ein Spiel direkt ohne Hauptmenü/Story-Auswahl — löst das in Abschnitt 0.5 dokumentierte GUI-
+Automatisierungsproblem (Spectre.Console-SelectionPrompts ließen sich nie zuverlässig per
+`AppActivate`/`SendKeys` navigieren) für alle künftigen Diagnose-Sitzungen dauerhaft. `PrintLine()`,
+`Print()` und `WriteStyledTracked()` haben jetzt vollständiges Trace-Logging (`len=`/`newlines=`/
+`real=`), `WriteStyled()` loggt FASTPATH/MARKUPPATH.
 
-**Zweiter, von Bug #48/#49 UNABHÄNGIGER Befund bleibt offen:** Kompass (Fenster 1) und
-Wappen-Icon `pic=2` (Fenster 0) überschreiben sich bei Ursprung (0,0), weil Fenster 1 über
-`split_window`/`window_size`/`move_window` ÜBERHAUPT NIE eine Größe/Position ungleich dem
-Default (`Y=1 X=1 Height=0`) bekommt — bestätigt über ALLE bisherigen Trace-Sitzungen dieses
-Projekts hinweg (auch lange vor Bug #48/#49 identisch vorhanden, also KEINE neue Regression).
-Fenster 0 wird dadurch nie nach unten verschoben, um Platz für Fenster 1 zu reservieren. Warum
-ZorkZero Fenster 1 nie explizit positioniert, ist noch ungeklärt. **NICHT spekulativ patchen**
-— nächster Schritt: nach Bestätigung von Bug #49 prüfen, ob/wie stark das Überlappen noch
-stört (möglicherweise durch die jetzt korrekte Textpositionierung bereits weniger sichtbar, da
-Fenster-1-Inhalte nicht mehr in Fenster 0 hineinragen), dann gezielt klären, wodurch ein echter
-v6-Interpreter Fenster 1 stattdessen positioniert. Bei Erfolg von Bug #49: Commit+Push und
-VERSION-Entscheidung ansprechen.*
+Build: 0 Fehler, 295/295 Tests grün. Commits `16f6261` (Bug #49), `dcf7a90`+`1144cc7` (Diagnose-
+Logging + CLAUDE.md-Formatfix), `54cfc06` (`--story`-Arg + PrintLine-Logging) — alle gepusht.
+
+**Zwei separate, unabhängige Befunde bleiben offen** (Details in Abschnitt 16, Bug #49s zweiter
+Teil und Bug #50):
+1. Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) überschreiben sich bei Ursprung (0,0),
+   weil Fenster 1 über `split_window`/`window_size`/`move_window` in JEDER bisherigen Trace-
+   Sitzung dieses Projekts nie eine Größe/Position ungleich dem Default (`Y=1 X=1 Height=0`)
+   bekommt — keine Regression, seit jeher so. Warum ZorkZero Fenster 1 nie explizit positioniert,
+   ist ungeklärt.
+2. Bild-neben-Text-Layout (Bug #50) — siehe oben, größere Architekturfrage.
+
+**Nächster Schritt in neuem Chat:** Mit Alexander klären, ob/welche der beiden offenen Punkte
+angegangen werden sollen, da beide über reine Bugfixes hinausgehende Architekturentscheidungen
+sind. `--story ZorkZero.z6` steht für weitere Diagnose-Sitzungen bereit.*
