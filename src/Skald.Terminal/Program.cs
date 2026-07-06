@@ -14,6 +14,7 @@ int    port    = 5000;
 string? lang   = null;
 string? theme  = null;
 string? graphicsMode = null;
+string? storyFile = null;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -21,6 +22,7 @@ for (var i = 0; i < args.Length; i++)
     if (args[i] == "--lang"     && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
     if (args[i] == "--theme"    && i + 1 < args.Length) { theme = args[i + 1]; i++; }
     if (args[i] == "--graphics" && i + 1 < args.Length) { graphicsMode = args[i + 1]; i++; }
+    if (args[i] == "--story"    && i + 1 < args.Length) { storyFile = args[i + 1]; i++; }
 }
 
 // ── Bootstrap services ────────────────────────────────────────────────────────
@@ -241,5 +243,5 @@ static int FindFreePort(int preferred)
 }
 
 // ── Terminal mode (default) ───────────────────────────────────────────────────
-var termApp = new TerminalApp(dirs, config, localizer);
+var termApp = new TerminalApp(dirs, config, localizer, storyFile);
 await termApp.RunAsync();

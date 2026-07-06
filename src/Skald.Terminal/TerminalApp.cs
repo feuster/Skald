@@ -21,6 +21,16 @@ public sealed class TerminalApp
     private readonly InterpreterConfig   _config;
     private          ILocalizer          _loc;   // mutable: rebuilt on language change
 
+    /// <summary>
+    /// Set via CLI (--story &lt;file&gt;) to skip the main menu and story-file
+    /// picker entirely and boot straight into a specific game — primarily a
+    /// diagnostic/automation aid (e.g. for SKALD_IO_TRACE debugging sessions)
+    /// so a fixed story can be launched without navigating Spectre.Console
+    /// SelectionPrompts, which GUI automation tools cannot reliably drive
+    /// (see CLAUDE.md §0.5). Not used during normal interactive play.
+    /// </summary>
+    private readonly string? _directStoryFile;
+
     private static readonly string Version =
         typeof(TerminalApp).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
@@ -28,15 +38,30 @@ public sealed class TerminalApp
             ? attrs[0].InformationalVersion.Split('+')[0]
             : "1.0.0";
 
-    public TerminalApp(AppDirectoryService dirs, InterpreterConfig config, ILocalizer loc)
+    public TerminalApp(AppDirectoryService dirs, InterpreterConfig config, ILocalizer loc, string? directStoryFile = null)
     {
         _dirs   = dirs;
         _config = config;
         _loc    = loc;
+        _directStoryFile = directStoryFile;
     }
 
     public async Task RunAsync()
     {
+        if (_directStoryFile is not null)
+        {
+            // Diagnostic/automation fast path (--story CLI arg): boot straight
+            // into the given game, no menu, no story-file picker. Exit once the
+            // session ends rather than falling back to the interactive menu —
+            // this mode exists for scripted/automated single-shot launches.
+            AnsiConsole.Clear();
+            AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+            AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
+            AnsiConsole.WriteLine();
+            await LoadAndPlayAsync(_directStoryFile);
+            return;
+        }
+
         while (true)
         {
             AnsiConsole.Clear();
@@ -229,7 +254,7 @@ public sealed class TerminalApp
 
     // -- Load and play ------------------------------------------------------
 
-    private async Task LoadAndPlayAsync()
+    private async Task LoadAndPlayAsync(string? presetStoryFile = null)
     {
         var storyFiles = Directory
             .GetFiles(_dirs.GamePath, "*.z*")
@@ -247,7 +272,20 @@ public sealed class TerminalApp
         }
 
         string storyPath;
-        if (storyFiles.Count == 1)
+        if (presetStoryFile is not null)
+        {
+            // --story CLI arg: accept either a bare filename (resolved against
+            // GamePath, e.g. "ZorkZero.z6") or a full/relative path as given.
+            storyPath = Path.IsPathRooted(presetStoryFile) || File.Exists(presetStoryFile)
+                ? presetStoryFile
+                : Path.Combine(_dirs.GamePath, presetStoryFile);
+            if (!File.Exists(storyPath))
+            {
+                AnsiConsole.MarkupLine($"[red]{_loc.T("Error.FileNotFound", storyPath)}[/]");
+                return;
+            }
+        }
+        else if (storyFiles.Count == 1)
         {
             storyPath = storyFiles[0];
         }
@@ -552,6 +590,7 @@ public class TerminalIO : IZMachineIO
     public void PrintLine()
     {
         FlushWordBuffer();
+        if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
         Console.Write('\n');
         _column = 0;
         _transcript?.WriteLine();
@@ -567,7 +606,7 @@ public class TerminalIO : IZMachineIO
 
     private void WriteStyledTracked(string text)
     {
-        if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')}");
+        if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')} consoleWidth={Console.WindowWidth} spectreWidth={AnsiConsole.Profile.Width} spectreOut={AnsiConsole.Profile.Out.IsTerminal}");
         var width = Math.Max(1, ScreenWidth);
         var i = 0;
         while (i < text.Length)
@@ -600,6 +639,7 @@ public class TerminalIO : IZMachineIO
 
             WriteStyled(chunk);
             _column += chunk.Length;
+            if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
             if (_column >= width) { Console.Write('\n'); _column = 0; }
             i = spaceEnd;
@@ -612,9 +652,11 @@ public class TerminalIO : IZMachineIO
                                && _currentFg.Index == 1
                                && _currentBg.Index == 1))
         {
+            if (IoTrace.Enabled) IoTrace.Log($"WriteStyled FASTPATH len={text.Length}");
             Console.Write(text);
             return;
         }
+        if (IoTrace.Enabled) IoTrace.Log($"WriteStyled MARKUPPATH len={text.Length} style={_currentStyle} fgIdx={_currentFg.Index} fgHex={_currentFg.Hex} bgIdx={_currentBg.Index} bgHex={_currentBg.Hex}");
 
         var parts = new System.Text.StringBuilder("[");
         if ((_currentStyle & TextStyle.Bold)    != 0) parts.Append("bold ");
