@@ -153,7 +153,7 @@ Bild-Compositing, Fenster-0-Anker, Halbblock-Compositing, Sixel-Spaltenversatz, 
 Compositing, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung, "Banquet Hall"-Zeilensprung)
 sind gefixt bzw. (im Fall von #50) als kein Bug aufgeklärt, jeweils live getestet und in
 Abschnitt 16 vollständig dokumentiert. Build: 0 Fehler, **295/295 Tests grün**. Letzter Push:
-Commit `9defa92`. Nicht von Null anfangen — die vollständige Diagnose-Historie inkl. aller
+Commit `6f33bfa`. Nicht von Null anfangen — die vollständige Diagnose-Historie inkl. aller
 Trace-Belege steht in Abschnitt 16; hier folgt nur der aktuelle Stand und der Plan.
 
 **Zwei unabhängige, offene Architekturfragen bleiben — beide gehen über reine Bugfixes hinaus.
