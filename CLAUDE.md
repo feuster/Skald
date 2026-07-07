@@ -146,152 +146,109 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43-#49 live getestet, Bug #50 als kein Bug aufgeklärt (Rendering-Strategie-Limitation), ZWEI separate Befunde offen (Fenster-1-Positionierung, Bild-neben-Text-Layout)
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bugs #43–#50 abgeschlossen, ZWEI offene Architekturfragen mit festgelegter Priorität
 
-**Zuletzt gepusht: Commit `54cfc06` (`--story`-CLI-Arg + PrintLine-Logging). Verlauf der bisherigen Fixes:**
+**Für den schnellen Einstieg in einen neuen Chat:** Alle Bugs #43 bis #50 (Transparenz beim
+Bild-Compositing, Fenster-0-Anker, Halbblock-Compositing, Sixel-Spaltenversatz, Sixel-
+Compositing, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung, "Banquet Hall"-Zeilensprung)
+sind gefixt bzw. (im Fall von #50) als kein Bug aufgeklärt, jeweils live getestet und in
+Abschnitt 16 vollständig dokumentiert. Build: 0 Fehler, **295/295 Tests grün**. Letzter Push:
+Commit `9defa92`. Nicht von Null anfangen — die vollständige Diagnose-Historie inkl. aller
+Trace-Belege steht in Abschnitt 16; hier folgt nur der aktuelle Stand und der Plan.
 
-**#43/#44 (vorvorige Sitzung, beide live bestätigt):** Transparenz fehlte in drei Schichten
-(PngDecoder tRNS, SixelEncoder P2, RenderHalfBlock Alpha) + Fenster-0-Bilder nutzten fälschlich
-den gepinnten Fenster-1-Anker. Beide gefixt, live bestätigt. Details in Abschnitt 16.
+**Zwei unabhängige, offene Architekturfragen bleiben — beide gehen über reine Bugfixes hinaus.
+Alexander hat die Bearbeitungsreihenfolge festgelegt: ERST Punkt 1, DANN Punkt 2.**
 
-**#45 (vorige Sitzung) — Halbblock-Fallback konnte mehrschichtige Bilder nicht korrekt darstellen:**
-`RenderHalfBlock` rief für jede der 9 Kompass-PNG-Ebenen einen eigenständigen `Console.Write()`
-an derselben Terminalposition auf. Eine Zeichenzelle hält nur EIN Glyph+Farbpaar — jede spätere
-Ebene überschrieb die frühere komplett. Fix: neue `Skald.Sound.ImageCompositor`-Klasse
-("src over dst"-Alpha-Blending, Console-frei, unit-testbar); persistenter Composite-Puffer in
-`TerminalGraphicIO`. 5 neue Tests (`ImageCompositorTests.cs`). **LIVE VERIFIZIERT:** Kompass
-zeigt jetzt korrekt N/E/S/W in mehrfarbiger Komposition statt einheitlichem Gelb/Schwarz.
-Commit `f69728d`.
+---
 
-**#46 — Sixel-Bilder in Fenster 1 erschienen systematisch ~20 Spalten zu weit rechts:**
+**PRIORITÄT 1 (zuerst bearbeiten): Fenster-1-Positionierung — Kompass/Wappen überschreiben sich**
 
-Diagnose (mehrere Sessions, Trace-bestätigt):
-- Pixel-präzise Screenshot-Messung: Kompass bei ~Spalte 20 statt Spalte 0 (`target=(0,0)` im
-  Trace), Fenster-0/7-Bilder korrekt, Fenster-1-Text ("Score:") korrekt rechtsbündig.
-- `ApplyWindowLayout`-Logging: 416 Einträge, alle mit `X=1` für ALLE Fenster. ZorkZero ruft
-  `put_wind_prop`/`move_window` niemals mit X≠1 auf. Fenster-Layout kein Bug.
-- `realAfter`-Logging: bestätigt Win32-Cursor landet bei `(0,0)` nach `SetCursorPosition(0,0)`.
-- **Root Cause:** `Console.SetCursorPosition` (Win32 `SetConsoleCursorPosition`) und stdout-
-  Pipe-Bytes laufen in Windows Terminals **ConPTY-Modell über ZWEI GETRENNTE KANÄLE** — Win32-
-  API-Handler und VT-Parser in unterschiedlichen Threads, ohne Reihenfolge-Garantie. Wenn
-  gepufferter Text (z.B. der Score-"0") kurz VOR dem Win32-Cursor-Move durch die Pipe geht,
-  steht der VT-Cursor noch auf der alten Spalte, wenn der Sixel-DCS verarbeitet wird → Sixel
-  startet am falschen (post-Text) VT-Cursor-Ort. Fenster 0/7 betroffen nicht, weil dort kein
-  gepufferter Text dem Bild unmittelbar vorausgeht.
+Kompass-Icon (Fenster 1, 9 PNG-Ebenen) und Wappen-Icon `pic=2` (Fenster 0) landen laut
+`SKALD_IO_TRACE` BEIDE bei Ursprung `(0,0)` und überschreiben sich sichtbar zu Sitzungsbeginn
+(Screenshot-bestätigt). **Kein Bug #48/#49-Regression** — dasselbe Muster (`Y=1 X=1 Height=0`
+für Fenster 1) findet sich identisch in JEDER bisherigen Trace-Sitzung dieses Projekts, auch
+lange vor Bug #48/#49.
 
-**Fix (Commit `e040322`):** `PositionCursor` ruft `Console.SetCursorPosition` (Win32) für
-Sixel-Bilder **nicht mehr** auf. Stattdessen: ANSI-CUP-Sequenz (`ESC[r;cH`) in denselben
-`Console.Out`-Buffer schreiben wie die nachfolgenden Sixel-Bytes, und alles in **einem einzigen
-Flush** durch die Pipe senden. `_pictureTargetRow`/`_pictureTargetCol` als Instanzfelder halten
-die Zielposition für `RenderSixel` (statt `Console.CursorTop`, das ohne Win32-Call veraltet
-wäre). Post-Sixel-Repositionierung ebenfalls via CUP. Ein abschließendes Win32
-`SetCursorPosition` NACH dem Flush synchronisiert die Win32-Seite für nachfolgende Textausgaben.
+*Root Cause (bestätigt, aber noch nicht behoben):* Fenster 1 bekommt über
+`split_window`/`window_size`/`move_window` in KEINER bisherigen Trace-Aufzeichnung eine Höhe
+oder Position ungleich dem `WindowManager`-Default (`Y=1 X=1 Height=0`). `ApplyWindowLayout`
+(mit Trace-Logging seit dieser Sitzung, zeigt Roh- UND Zellen-Werte) bestätigt das über
+mehrere Spielsitzungen und Tage hinweg konsistent. Fenster 0 wird dadurch NIE nach unten
+verschoben, um Platz für Fenster 1 zu reservieren — beide Fenster starten bei derselben
+physischen Bildschirmzeile.
 
-**NOCH NICHT live verifiziert gewesen — in DIESER Sitzung nachgeholt:** Frischer `SKALD_IO_TRACE`-Lauf
-(neue ZorkZero-Sitzung, `$env:SKALD_IO_TRACE` gesetzt) zeigt für ALLE 9 `DrawPicture`-Aufrufe
-des Kompass-Icons konsistent `PositionCursor ... -> target=(0,0)` — keine Spalten-Drift mehr
-zwischen den Ebenen. Screenshot bestätigt: Icon sitzt jetzt an der erwarteten Stelle. Bug #46
-gilt damit als live verifiziert. **Verbleibendes Symptom war ausschließlich Farbe/Compositing,
-nicht Position — siehe Bug #47 unten.**
+*Offene Fragen für den nächsten Chat:*
+- Ruft ZorkZero `move_window`/`window_size` für Fenster 1 überhaupt jemals auf? (Noch nicht
+  direkt instrumentiert — nur das RESULTAT über `ApplyWindowLayout` beobachtet, nicht der
+  Opcode-Aufruf selbst. `Op_MoveWindow`/`Op_WindowSize` in `ExecutionLoop.cs` haben noch KEIN
+  Logging; `Skald.Core` hat aktuell keinen generischen Trace-Mechanismus, `IoTrace` ist
+  Terminal-spezifisch — ein Hook müsste neu geschaffen werden, z.B. ein optionales
+  `Action<string>?`-Callback auf `MachinePluginBase`, das `TerminalApp`/`WebSocketHandler` mit
+  `IoTrace.Log` verdrahten.)
+- Falls die Opcodes NIE aufgerufen werden: positioniert ein echter v6-Interpreter Fenster 1
+  rein aus den PICTURE-Koordinaten selbst (impliziter Bounding-Box aus den `draw_picture`-
+  Aufrufen), statt aus expliziten Fenster-Opcodes? Das wäre ein fundamental anderes Modell als
+  das aktuelle (Fenster-Geometrie separat von Bild-Geometrie).
+- Falls die Opcodes DOCH aufgerufen werden, aber mit Werten, die `WindowManager.SetSize`/
+  `SetPosition` nicht wie erwartet übernimmt: liegt der Fehler in `WindowManager` selbst?
 
-**#47 (DIESE Sitzung) — Sixel-Pfad hatte kein In-Memory-Compositing:** Mit Position (#46) und
-PNG-Decoding (#43) beide zweifelsfrei korrekt (per direktem PowerShell-Test gegen die echten
-ZorkZero.blb-Bytes verifiziert: jede der 9 Ebenen dekodiert einzeln mit den erwarteten,
-unterschiedlichen Farben und 95-96% transparenten Pixeln), blieb nur eine Erklärung: das
-Compositing selbst. `RenderHalfBlock` bekam in Bug #45 einen persistenten In-Memory-Compositor
-spendiert, `RenderSixel` aber NIE — es verliess sich vollständig auf das Terminal, um die 9
-separaten Sixel-DCS-Sequenzen an derselben Position pixelgenau zu überlagern (P2=1, Bug #43).
-Ein eigenständiges Testprogramm (`ClaudeTools/SixelLayerTest`, siehe Abschnitt 0.7) sendet die
-9 ECHTEN Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition — komplett ohne
-`TerminalGraphicIO` drumherum — und reproduziert exakt denselben einfarbigen Fleck. Damit ist
-bewiesen: Windows Terminal komponiert viele schnelle, gleich-positionierte Sixel-Bilder nicht
-zuverlässig, obwohl ein einfacher 2-Bilder-Test das in Bug #43 noch zeigte. **Fix:** Sixel-Pfad
-nutzt jetzt denselben `ImageCompositor`-Puffer wie Halbblock (Methode `CompositeForHalfBlock` zu
-generischem `CompositeLayer` umbenannt) — `RenderSixel` bekommt bei jedem Aufruf bereits das
-vollständig komponierte Bild, kein Verlass mehr auf Terminal-seitiges Cross-Image-Compositing.
-Build: 0 Fehler, 292/292 Tests grün. **NICHT commited/gepusht, NICHT live im Spiel bestätigt.**
+*Empfohlener erster Schritt:* Instrumentierung von `Op_MoveWindow`/`Op_WindowSize` (siehe oben),
+dann frischer Trace via `--story ZorkZero.z6` (s.u.), um zu sehen, ob/wann/mit welchen Werten
+diese Opcodes für Fenster 1 tatsächlich aufgerufen werden. **Nicht spekulativ patchen.**
 
-**Nächster Schritt in neuem Chat (falls noch offen):** Alexander bittet, ZorkZero neu zu
-starten (`dotnet run`, NICHT `publish\skald.exe`/`dist\win-x64\skald.exe`) und den Kompass zu
-prüfen. Falls jetzt korrekt bunt: Commit + Push, VERSION-Entscheidung ansprechen. Falls
-WEITERHIN falsch: `SKALD_IO_TRACE` erneut aufzeichnen und prüfen, ob `CompositeLayer`
-tatsächlich denselben Key für alle 9 Aufrufe verwendet (`_pictureTargetCol`/`_pictureTargetRow`
-müssten pro Ebene identisch sein, wie im Trace bereits bestätigt) — NICHT spekulativ weiter
-patchen, siehe Abschnitt 0.7 für den vollständigen Diagnoseweg.
+---
 
-**UPDATE nach Live-Rückmeldung:** Bug #47 wirkt — Kompass ist jetzt als bunter Kompass erkennbar
-(Screenshot bestätigt, nicht mehr nur Gelb/Schwarz). ABER: Alexander meldet, dass Position UND
-Größe weiterhin nicht zur WinFrotz-Referenz passen — und zwar bei ALLEN Text- UND
-Grafikelementen, nicht nur beim Kompass. Neue Arbeitshypothese (Code-Beleg gefunden, siehe
-`GraphicMachine.WriteInterpreterHeader`, Kommentar "We model '1 pixel unit = 1 character cell'"):
-Skald meldet dem Spiel eine winzige "Bildschirmgröße" in reinen Zeichen-Einheiten (z.B. 80x24),
-nicht die tatsächliche Pixelauflösung eines echten v6-Bildschirms. ZorkZeros eigene interne
-Fensterlayout-Entscheidungen (Bannerhöhe, Kompass-Statuszeilenhöhe etc., via `window_size`/
-`split_window`) basieren auf DIESER gemeldeten Größe. Bug #42 führte SEPARAT eine
-Reso-basierte (320x200 -> echte Terminal-Pixelfläche) Skalierung NUR für das Bild-BLITTING
-ein, bewusst OHNE die Text-Fenstergeometrie anzufassen ("nichts Funktionierendes riskieren").
-Ergebnis: Bilder werden jetzt proportional zur ECHTEN Terminalgröße skaliert, aber die
-FENSTERGRENZEN (die bestimmen, wo Text umbricht, wie hoch Fenster 1/7 sind) bleiben in der
-WINZIGEN Zeichen-Einheit verankert — zwei inkonsistente Maßstäbe für denselben visuellen Raum.
-Das würde exakt erklären, warum ALLE Elemente (nicht nur Bilder) falsch proportioniert wirken.
-**Noch NICHT verifiziert** (fehlt: tatsächliche Spalten/Zeilen-Zahl von Alexanders Terminal, um
-die Diskrepanz zu quantifizieren, bevor ein größerer Fix am Koordinatensystem angegangen wird
-— das würde die in Bug #35-41 hart erarbeitete, bereits funktionierende Text-Cursor-Logik
-berühren). **UPDATE:** Alexander lieferte die Zahl (120x30) und bestätigte, dass eine generische
-Lösung über `Console.WindowWidth/Height` (bereits vorhanden) gewünscht ist, nicht ein manueller
-PowerShell-Weg. Als Bug #48 umgesetzt: `IGraphicIO.FontPixelWidth/FontPixelHeight` (neu, Default
-1x1, `TerminalGraphicIO` meldet 8x16 wie `PicPixelScale()`), `WriteInterpreterHeader` meldet jetzt
-echt pixeläquivalente Größe, `WindowManager.Initialise` bekommt dieselben Pixel-Dimensionen,
-`GetWindowOrigin`/`GetWindowWidth` konvertieren beim Lesen zurück zu Zellen. Per Z-Machine
-Standard §8.8.4.1/§8.8.3.2 verifiziert: `split_window` ist in v6 in denselben "units" wie alle
-Fenstereigenschaften (NICHT wie in v3-5 hartkodiert "Zeilen") — Umstellung ist spec-konform,
-`TileSplit` braucht keine Sonderbehandlung. 3 neue Tests, 295/295 grün. **NICHT live verifiziert
-— nächster Schritt in neuem Chat, falls noch offen:** Alexander startet ZorkZero mit frischem
-`SKALD_IO_TRACE` neu, wir prüfen ob `ApplyWindowLayout`/`DrawPicture`-Werte jetzt zur
-WinFrotz-Referenz passen. Falls das Spiel window_size/split_window weiterhin mit KONSTANTEN,
-an Reso 320x200 gebundenen Absolutwerten aufruft (analog zur für draw_picture in Bug #42
-empirisch nachgewiesenen Eigenheit) statt sie proportional zur gemeldeten Größe zu berechnen,
-reicht der Header-Fix allein NICHT — dann müsste Fenstergeometrie zusätzlich Reso-basiert
-(wie Bilder) statt nur pixel-basiert skaliert werden. Siehe Abschnitt 16, Bug #48.
+**PRIORITÄT 2 (danach): Text-Umfließen von Bildern in Fenster 0 ("Bild-neben-Text"-Layout)**
 
-**UPDATE nach Live-Test:** Bug #48 wurde getestet. Ergebnis per frischem `SKALD_IO_TRACE`: Die
-Header-Theorie war zumindest teilweise richtig — `@set_cursor`s Operanden kommen jetzt
-nachweislich in PIXELN (z.B. `row=9 col=129`, plausibel für eine 960x480-Leinwand), nicht mehr
-in Zellen. ABER `SetCursor` selbst hatte einen Folgefehler: es addierte diese PIXEL-Operanden
-weiterhin ungewandelt zum bereits korrekt umgerechneten ZELLEN-Ursprung. Trace-Beweis: `row=9
-col=129` → `target=(119,8)`, acht Zeilen tief im Haupttext statt in der Statuszeile — erklärt
-die schwarzen Block-Artefakte und den verrutschten `>`-Prompt aus Alexanders Screenshot. Als
-Bug #49 gefixt: `SetCursor` rechnet row/column jetzt VOR der bestehenden Logik von Pixeln zu
-Zellen um. **Noch NICHT live neu getestet.**
+ZorkZero sendet nach dem Einleitungsabsatz absichtlich sechs `@new_line`-Aufrufe, bevor die
+Raumüberschrift ("Banquet Hall") gedruckt wird (zweifelsfrei per Trace bewiesen, s. Bug #50 in
+Abschnitt 16 — `PrintLine()` hatte als einzige Ausgabemethode kein Trace-Logging, das war die
+eigentliche blinde Stelle). Vermutlich reserviert das Spiel damit Platz für die Wappen-Grafik,
+in der Annahme, ein ECHTER v6-Interpreter (wie WinFrotz) lässt Text NEBEN Bildern laufen statt
+sie zu stapeln. Skald zeichnet Bilder aktuell IMMER VOR dem nachfolgenden Text (Bild komplett,
+dann Text darunter) — dieselbe Leerraum-Reservierung wird dadurch zu sichtbar verschenkter
+vertikaler Lücke.
 
-**Zweiter, UNABHÄNGIGER Befund (noch offen, NICHT durch obiges erklärt):** Fenster 1 selbst
-bekommt über `split_window`/`window_size`/`move_window` ÜBERHAUPT NIE eine Größe/Position
-ungleich dem Default (`Y=1 X=1 Height=0`) — bestätigt über ALLE bisherigen Trace-Sitzungen
-hinweg (auch lange vor Bug #48/#49, also KEINE Regression davon). Kompass (Fenster 1) und
-Wappen-Icon `pic=2` (Fenster 0) landen dadurch beide bei Ursprung (0,0) und überschreiben sich,
-da Fenster 0 nie nach unten verschoben wird, um Platz für Fenster 1 zu reservieren. **NICHT
-spekulativ patchen.** Nächster Schritt: nach Bestätigung von Bug #49 prüfen, ob/wie stark das
-Überlappen noch stört, dann gezielt klären, wodurch ein echter v6-Interpreter Fenster 1
-stattdessen positioniert. Siehe Bug #49 in Abschnitt 16 für den vollen Befund.
+*Was ein echter Fix bräuchte (grobe Skizze, nicht im Detail geplant):*
+- Fenster 0 müsste erkennen, dass ein Bild eine bestimmte Zeilen-Spanne UND Spalten-Spanne
+  belegt (aus `draw_picture`s x/y/Breite/Höhe in Reso-Koordinaten, bereits über `PicCellScale`
+  verfügbar).
+- Solange die aktuelle Text-Cursor-Zeile innerhalb dieser Zeilen-Spanne liegt, müsste
+  `WriteStyledTracked`s Wortumbruch-Breite (`ScreenWidth`) auf `ScreenWidth - Bildbreite`
+  reduziert werden, UND Text müsste rechts/links vom Bild beginnen statt bei Spalte 0.
+  UND die "sechs Leerzeilen", die das Spiel jetzt sendet, dürften den Cursor dann NICHT mehr
+  nach unten schieben, sondern müssten (weil das Spiel von Nebeneinander-Layout ausgeht)
+  ignoriert oder anders interpretiert werden — hier ist noch unklar, ob ZorkZero das erkennen
+  und sich anpassen würde, oder ob die 6 Zeilen so oder so gesendet werden.
+- Das betrifft mindestens `WriteStyledTracked`, `PositionCursor`, `EffectiveScreenTopRow`,
+  vermutlich auch `WindowManager` — ein Umbau mit spürbarem Risiko für die in Bug #35–41 hart
+  erarbeitete, bereits funktionierende Text-Cursor-Logik.
 
-**UPDATE — dritter Befund ("Banquet Hall"-Sprung) AUFGEKLÄRT, kein Bug:** `PrintLine()` (das
-`@new_line`-Opcode) hatte als einzige Text-Ausgabemethode KEIN Trace-Logging. Nach Ergänzung
-zeigt ein `--story`-Direktstart zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)`
-— GENAU wo die Spalten-Rechnung es vorhersagt — und das Spiel ruft DANACH sechsmal `@new_line`
-auf, bevor "Banquet Hall" bei Zeile 14 landet. Identischer 8-Zeilen-Sprung mit Sixel UND mit
-`--graphics halfBlock` reproduziert — schließt ConPTY/Sixel-Eigenheiten aus. Das Spiel sendet
-ABSICHTLICH 6 Leerzeilen, mutmaßlich damit bei einem ECHTEN v6-Interpreter (Bild und Text
-NEBENEINANDER, wie WinFrotz) der Text unterhalb der Wappen-Grafik fortgesetzt wird — Skald
-STAPELT Bild und Text stattdessen, wodurch dieselbe Reservierung zu sichtbarer Lücke wird. Ein
-Rendering-Strategie-Unterschied, kein Cursor-Bug — echter Fix wäre Text-Umfließen von Bildern,
-deutlich größer im Umfang als ein Bugfix. Siehe Bug #50 in Abschnitt 16. **Nicht umgesetzt,
-Priorisierung liegt bei Alexander.**
+*Empfohlener erster Schritt:* NACH Priorität 1 — zunächst klären, ob das Spiel bei JEDEM
+Bild diese Art Padding sendet oder nur bei diesem einen (Raumwechsel könnten sich anders
+verhalten). Mit `--story ZorkZero.z6` mehrere Räume durchspielen und `PrintLine`-Häufungen im
+Trace zählen, BEVOR am Rendering-Modell etwas geändert wird.
 
-**Zusätzlich NEU:** CLI-Argument `--story <Datei>` startet ein Spiel direkt ohne Hauptmenü/
-Story-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.
-Console-SelectionPrompts ließen sich nie zuverlässig automatisieren). Für künftige Diagnose-
-Sitzungen: `dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6`
-(optional `--graphics halfBlock` zum Sixel-Vergleich).
+---
+
+**Empfohlener Diagnose-Workflow für den nächsten Chat (aus dieser Sitzung etabliert):**
+
+```powershell
+# Direktstart ohne Menü-Navigation (löst das GUI-Automatisierungsproblem aus Abschnitt 0.5
+# dauerhaft — Claude kann jetzt SELBST testen, ohne Alexander für jeden Versuch zu bitten):
+cd C:\AI\Skald
+$env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
+dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6
+# Optional zum Sixel/Halbblock-Vergleich: --graphics halfBlock anhängen
+```
+
+Danach `ClaudeTools\Screenshot.exe` (s. 0.6) + `Filesystem:copy_file_user_to_claude` + `view`,
+sowie `Select-String` gegen das Trace-Log. `ApplyWindowLayout`, `Print`, `WriteStyledTracked`,
+`PrintLine`, `WriteStyled`, `PositionCursor`, `SetCursor` loggen inzwischen alle ausführlich
+(Roh- UND Zellen-Werte, Länge, Zeilenumbrüche, Fastpath/Markup-Pfad). Bei GUI-Navigation
+IMMER `wt.exe new-tab --title X 'powershell' -NoExit '-File' 'C:\...\script.ps1'` verwenden
+(ein `.ps1`-Skript-FILE, NICHT ein `-Command`-Inline-String mit verschachtelten
+Anführungszeichen über mehrere Prozessebenen — das schlägt zuverlässig fehl, siehe Abschnitt 0.5).
 
 ### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (etabliert in vorvoriger Sitzung)
 
@@ -357,7 +314,30 @@ verifiziert) vs. "Rendert die Live-App es korrekt?" (nein, trotzdem — das war 
 dass der Fehler NICHT im Decoder/Encoder selbst lag, sondern in der Positionierungslogik
 rund um Fenster 0 vs. Fenster 1, siehe Bug #44 und den offenen Befund in 0.3).
 
-### 0.5 GUI-Automatisierungs-Fallstricke auf dieser Maschine (NEU, kostete diese Sitzung viel Zeit)
+### 0.5 GUI-Automatisierungs-Fallstricke auf dieser Maschine (kostete mehrere Sitzungen viel Zeit)
+
+**Wichtigste Lektion dieser Sitzung: Spectre.Console-SelectionPrompts (Hauptmenü, Story-Datei-
+Auswahl) lassen sich NIE zuverlässig per `AppActivate`/`SendKeys` navigieren** — blinde
+Pfeiltasten-Zählung ist fehleranfällig, und selbst mit exaktem Code-Wissen über die Menü-
+Reihenfolge kostet die Verifikation pro Schritt einen Screenshot-Zyklus. **Lösung: das neue
+`--story <Datei>`-CLI-Argument** (s. Abschnitt 0.6) umgeht das Menü komplett — für JEDE
+künftige Diagnose-Sitzung IMMER zuerst `--story ZorkZero.z6` nutzen, NIEMALS mehr versuchen,
+die Menüs blind zu navigieren.
+
+**`wt.exe new-tab` mit einem `-Command`-Inline-String scheitert zuverlässig bei
+verschachtelten Anführungszeichen** (drei Prozessebenen: `Start-Process` → `wt.exe` →
+`powershell.exe`) — der Prozess startet gar nicht erst bzw. bricht sofort ab, OHNE klare
+Fehlermeldung (kein Trace-File wird erzeugt, `Get-Process` zeigt nichts Neues). **Lösung:
+IMMER eine `.ps1`-Skriptdatei schreiben** (`Filesystem:write_file`) und `wt.exe new-tab
+'powershell' -NoExit '-File' 'C:\Pfad\zum\skript.ps1'` aufrufen — keine verschachtelten
+Anführungszeichen mehr nötig, funktioniert zuverlässig:
+```powershell
+# Skriptdatei einmalig schreiben (z.B. via Filesystem:write_file):
+# cd C:\AI\Skald
+# $env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
+# dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6
+Start-Process wt.exe -ArgumentList '-w','0','new-tab','--title','Debug','powershell','-NoExit','-File','C:\AI\Skald\ClaudeTools\launch-banner-debug.ps1'
+```
 
 **Kritische Erkenntnis (Bug #46): `Console.SetCursorPosition` (Win32) und stdout-Pipe-Bytes sind in Windows Terminal NICHT synchron.** In Windows Terminals ConPTY-Modell laufen Win32-API-Calls und VT-Parser-Eingaben über ZWEI getrennte Kanäle / Threads ohne Reihenfolge-Garantie. Das bedeutet: `Console.Out.Flush()` (sendet Bytes durch die Pipe) + sofortiger `Console.SetCursorPosition`-Win32-Call können am Terminal in beliebiger Reihenfolge ankommen. Für Sixel-Rendering gilt daher: **NIE Win32 für die Cursor-Positionierung vor einem Sixel-DCS nutzen.** Stattdessen ANSI-CUP-Sequenz in denselben `Console.Out`-Buffer schreiben wie die Sixel-Daten und EINMALIG flushen — so ist garantierte Reihenfolge.
 
@@ -415,14 +395,23 @@ behalten, nicht löschen.
 
 ### 0.6 Bestehende Diagnose-Werkzeuge (aus vorigen Sitzungen, weiterhin gültig)
 
+**`--story <Datei>` CLI-Argument (NEU, löst Abschnitt 0.5s GUI-Automatisierungsproblem dauerhaft):**
+Startet direkt ins angegebene Spiel, komplett ohne Hauptmenü und Story-Datei-Auswahl — Claude
+kann damit SELBST testen (via `wt.exe new-tab` + `.ps1`-Skriptdatei, s. Abschnitt 0.5), ohne
+fragile Spectre.Console-SelectionPrompt-Navigation und ohne Alexander um jeden Testlauf bitten
+zu müssen. Akzeptiert einen bloßen Dateinamen (wird gegen `GAME/` aufgelöst) oder einen vollen
+Pfad. Nach Sitzungsende (Spielende) beendet sich das Programm, statt ins Menü zurückzukehren —
+gedacht für Diagnose-/Automatisierungsläufe, nicht für normales interaktives Spielen.
+
 **`SKALD_IO_TRACE`-Umgebungsvariable** (siehe `src/Skald.Terminal/IoTrace.cs`): Auf einen
-Dateipfad gesetzt, protokolliert sie jeden `SetCursor`/`Print`/`SetWindow`/`DrawPicture`/
-`PositionCursor`/`RenderSixel`-Aufruf inkl. berechneter Zielposition in eine separate Datei,
-OHNE die Spiel-Konsolenausgabe zu beeinflussen. Nutzung (im Terminal des Benutzers, NICHT in
-Claudes PowerShell-Session — Env-Vars sind pro Sitzung):
+Dateipfad gesetzt, protokolliert sie jeden `SetCursor`/`Print`/`PrintLine`/`WriteStyled`/
+`WriteStyledTracked`/`SetWindow`/`DrawPicture`/`ApplyWindowLayout`/`PositionCursor`/`RenderSixel`-
+Aufruf inkl. berechneter Zielposition (Roh- UND Zellen-Werte) in eine separate Datei, OHNE die
+Spiel-Konsolenausgabe zu beeinflussen. Empfohlene Kombination mit `--story` für reproduzierbare,
+selbst durchführbare Diagnose-Läufe:
 ```powershell
 $env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
-dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj
+dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6
 ```
 **Wichtig:** Bei JEDEM neuen PowerShell-Tab muss die Variable neu gesetzt werden. Vor dem Lesen
 immer prüfen, ob die Datei seit dem letzten Build/Lauf neu geschrieben wurde
@@ -1154,10 +1143,15 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 Bildrendering: Bugs #35–#46 (Positionierung, Skalierung, Transparenz, Halbblock-Kompositing,
-  VT/Win32-Race-Condition) gefixt. Letzter Commit: `e040322`. `pic=2` und Kompass-Icon live
-  verifiziert. **Bug #46 (Sixel-Spaltenversatz) NOCH NICHT live verifiziert** — nächster
-  Schritt: `dotnet run` + Banner-Screenshot (Details Abschnitt 0.3).
+- v6 Bildrendering: Bugs #35–#50 (Positionierung, Skalierung, Transparenz, Halbblock- UND
+  Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung)
+  gefixt und live getestet. **Zwei offene Architekturfragen mit von Alexander festgelegter
+  Priorität (voller Befund + Diagnose-Workflow in Abschnitt 0.3):**
+  1. **Zuerst:** Fenster-1-Positionierung — Kompass/Wappen überschreiben sich bei Ursprung (0,0),
+     da Fenster 1 nie eine Größe/Position vom Spiel bekommt.
+  2. **Danach:** Text-Umfließen von Bildern in Fenster 0 — ZorkZero reserviert Leerzeilen für
+     Bild-neben-Text-Layout (echter v6-Interpreter), Skald stapelt Bild und Text stattdessen.
+  Letzter Commit: `9defa92`. 295/295 Tests grün.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -1329,7 +1323,7 @@ src/Skald.Core/
   IO/
     IZMachineIO.cs                   ✅
     ISoundPlayer.cs                  ✅
-    IGraphicIO.cs                    ✅ `SetPictureReference(resoW,resoH)` neu (Bug #42)
+    IGraphicIO.cs                    ✅ `SetPictureReference(resoW,resoH)` (Bug #42); `FontPixelWidth`/`FontPixelHeight` (Bug #48)
   Localization/
     ILocalizer.cs                    ✅
     NullLocalizer.cs                 ✅
@@ -1358,7 +1352,7 @@ src/Skald.Large/
 src/Skald.Graphic/
   Skald.Graphic.csproj
   GraphicMachine.cs                  ✅ (PC+1 nach Routinen-Resolve, Screen-/Font-Size-Header,
-                                        s. Bug #31/#32)
+                                        s. Bug #31/#32); echte Pixel-Header-Werte statt 1x1 (Bug #48)
 
 src/Skald.Sound/
   Skald.Sound.csproj
@@ -1380,9 +1374,9 @@ src/Skald.Persistence/
 src/Skald.Terminal/
   Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
-                                         Cache-Control-Middleware, ShutdownTimeout-Fix
-  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36)
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); CompositeForHalfBlock-Alpha-Puffer (Bug #45)
+                                         Cache-Control-Middleware, ShutdownTimeout-Fix; `--story <Datei>`-Flag (Direktstart, umgeht Hauptmenü)
+  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `CompositeLayer`-Alpha-Puffer für BEIDE Renderpfade (Bug #45/#47); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
@@ -1403,7 +1397,7 @@ src/Skald.Web/
 
 src/Skald.Tests/
   Skald.Tests.csproj
-  MockIO.cs                          ✅ (LastFg/LastBg-Tracking für SetColour-Tests)
+  MockIO.cs                          ✅ (LastFg/LastBg-Tracking für SetColour-Tests; `FontPixelWidth/Height` settable + `LastWindowLayout`-Tracking, Bug #48)
   ResultTests.cs                     ✅
   LocaleDetectorTests.cs             ✅
   RuntimeErrorPolicyTests.cs         ✅
@@ -1419,9 +1413,10 @@ src/Skald.Tests/
   SixelCapabilityTests.cs             ✅ 10 Tests (Env-Var-Heuristik, WT_SESSION, Override)
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
   PngDecoderTests.cs                   ✅ 4 Tests (tRNS-Transparenz Color-Type 3, 4-Bit-Packing, kurzer tRNS-Chunk) — gegen echte ZorkZero.blb-Bytes verifiziert
+  GraphicMachineHeaderTests.cs          ✅ 3 Tests (Bug #48: pixeläquivalente Header-Werte bei realem Font-Pixel-Host vs. 1x1-Default-Fallback, WindowManager-Initialise mit echten Pixel-Dimensionen)
   ImageCompositorTests.cs              ✅ 5 Tests (Over: opak, voll transparent, beide transparent,
                                         9-Ebenen-Regression, Size-Mismatch-Throw) (Bug #45)
-  ... (weitere Testdateien, 292 Tests gesamt)
+  ... (weitere Testdateien, 295 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -1447,6 +1442,8 @@ ClaudeTools/Screenshot.exe           Vom Benutzer bereitgestelltes Screenshot-CL
 ClaudeTools/Screenshot_README.md     Anleitung dazu
 ClaudeTools/fallback-screenshot.ps1  Von Claude erstellt: PrintWindow-basierter Notnagel falls Screenshot.exe abstuerzt (s. 0.5)
 ClaudeTools/SixelLayerTest/          Von Claude erstelltes Wegwerf-Testprojekt (Bug #47, s. 0.7): isoliert Sixel-Compositing-Test der 9 echten ZorkZero-Kompass-Ebenen
+ClaudeTools/launch-banner-debug.ps1  Von Claude erstelltes Startskript für `--story ZorkZero.z6` (umgeht verschachtelte-Anführungszeichen-Fallstrick bei wt.exe, s. Abschnitt 0.5)
+ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBlock` für Sixel-vs-Halbblock-Vergleich (Bug #50)
 ```
 
 **Legende:** ✅ vollständig · ⚠️ veraltet/unsicher · 🔄 ausstehend
