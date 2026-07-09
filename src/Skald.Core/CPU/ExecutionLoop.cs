@@ -60,6 +60,17 @@ public sealed class ExecutionLoop
     public Skald.Graphics.WindowManager? Windows           { get; set; }
 
     /// <summary>
+    /// Optional diagnostic trace sink (wired by the host to IoTrace.Log or
+    /// equivalent). Skald.Core has no trace mechanism of its own -- this hook
+    /// lets GraphicMachine forward window-opcode diagnostics (move_window,
+    /// window_size, split_window, set_window) to whatever the host provides,
+    /// without Skald.Core depending on Skald.Terminal. Null = no-op (zero
+    /// overhead beyond one null check per call). Added to instrument the
+    /// open Window-1-positioning question in CLAUDE.md section 0.3.
+    /// </summary>
+    public Action<string>? TraceLog { get; set; }
+
+    /// <summary>
     /// Called by the execution loop for non-fatal runtime errors.
     /// Returns Fail only when ErrorLevel = Fatal.
     /// </summary>
@@ -629,12 +640,14 @@ public sealed class ExecutionLoop
         _io.SplitWindow(ops[0]);
         Windows?.TileSplit((int)ops[0]);
         NotifyLayout();
+        TraceLog?.Invoke($"Op_SplitWindow lines={ops[0]} -> win1={DescribeWin(1)} win0={DescribeWin(0)}");
         return Continue();
     }
     private Result<bool> Op_SetWindow(ushort[] ops)
     {
         _io.SetWindow(ops[0]);
         Windows?.SetActive(ops[0]);
+        TraceLog?.Invoke($"Op_SetWindow win={ops[0]}");
         return Continue();
     }
     private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); return Continue(); }
@@ -1103,18 +1116,30 @@ public sealed class ExecutionLoop
     // EXT 0x10 — move_window window y x
     private Result<bool> Op_MoveWindow(ushort[] ops)
     {
-        Windows?.SetPosition((int)ops[0], (int)ops[1], (int)ops[2]);
+        var win = (int)ops[0];
+        TraceLog?.Invoke($"Op_MoveWindow win={win} y={(int)ops[1]} x={(int)ops[2]} before={DescribeWin(win)}");
+        Windows?.SetPosition(win, (int)ops[1], (int)ops[2]);
         NotifyLayout();
+        TraceLog?.Invoke($"Op_MoveWindow win={win} after={DescribeWin(win)}");
         return Continue();
     }
 
     // EXT 0x11 — window_size window y x
     private Result<bool> Op_WindowSize(ushort[] ops)
     {
-        Windows?.SetSize((int)ops[0], (int)ops[1], (int)ops[2]);
+        var win = (int)ops[0];
+        TraceLog?.Invoke($"Op_WindowSize win={win} h={(int)ops[1]} w={(int)ops[2]} before={DescribeWin(win)}");
+        Windows?.SetSize(win, (int)ops[1], (int)ops[2]);
         NotifyLayout();
+        TraceLog?.Invoke($"Op_WindowSize win={win} after={DescribeWin(win)}");
         return Continue();
     }
+
+    /// <summary>Diagnostic helper for TraceLog — formats a window's current geometry.</summary>
+    private string DescribeWin(int w) =>
+        Windows is null ? "n/a" :
+        $"Y={Windows.Get(w, Skald.Graphics.WindowManager.P_Y)} X={Windows.Get(w, Skald.Graphics.WindowManager.P_X)} " +
+        $"H={Windows.Get(w, Skald.Graphics.WindowManager.P_HEIGHT)} W={Windows.Get(w, Skald.Graphics.WindowManager.P_WIDTH)}";
 
     // EXT 0x12 — window_style window flags operation
     private Result<bool> Op_WindowStyle(ushort[] ops)

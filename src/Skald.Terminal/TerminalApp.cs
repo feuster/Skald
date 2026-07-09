@@ -334,6 +334,7 @@ public sealed class TerminalApp
                 var gfxIo       = new TerminalGraphicIO(_config);
                 var gm          = new GraphicMachine();
                 gm.SetIO(gfxIo);
+                gm.TraceLog     = IoTrace.Log;
                 var v6GameId    = Path.GetFileNameWithoutExtension(storyPath);
                 var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
                 if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
@@ -730,7 +731,7 @@ public class TerminalIO : IZMachineIO
 
     public void SplitWindow(int lines) => _upperLines = lines;
 
-    public void SetWindow(int window)
+    public virtual void SetWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
         FlushWordBuffer();

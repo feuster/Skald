@@ -36,6 +36,22 @@ public sealed class GraphicMachine : MachinePluginBase
     public void SetSoundPlayer(ISoundPlayer sound)                 => _sound = sound;
     public void SetBlorbResources(Skald.Sound.BlorbResourceMap b)  => _blorb = b;
 
+    private Action<string>? _traceLog;
+
+    /// <summary>
+    /// Optional diagnostic trace sink, forwarded to the underlying
+    /// ExecutionLoop's TraceLog hook (see CLAUDE.md 0.3: instruments
+    /// move_window/window_size/split_window/set_window to diagnose why
+    /// Window 1 never receives a non-default size/position from the game).
+    /// Can be set before or after Boot() -- stored and (re-)applied to
+    /// _loop whenever it exists.
+    /// </summary>
+    public Action<string>? TraceLog
+    {
+        get => _traceLog;
+        set { _traceLog = value; if (_loop is not null) _loop.TraceLog = value; }
+    }
+
     /// <summary>
     /// Wires up Quetzal save/restore for this v6 session.
     /// Must be called after Boot().
@@ -89,6 +105,7 @@ public sealed class GraphicMachine : MachinePluginBase
         _dispatcher = new OpcodeDispatcher(_mem, _stack);
         _loop       = new ExecutionLoop(_mem, _stack, _dispatcher, _objects,
                                         _text, _dict, _io, _sound);
+        _loop.TraceLog = _traceLog;
         // v6: InitialPC in the header is a PACKED routine address, not a byte
         // address (Z-Machine Standard 1.1 §5.2). Must be resolved before use.
         // ResolveRoutineAddress() yields the routine's HEADER address (the

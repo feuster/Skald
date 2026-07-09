@@ -42,6 +42,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private int? _screenTopRow;
 
+    // Saved cursor position for window 0 (save on leave, restore on re-enter).
+    // -1 = not yet initialized (use window-0 origin as minimum on first entry).
+    private int _savedWin0Col = 0;
+    private int _savedWin0Row = -1;
+
     /// <summary>
     /// Target row/col stored by PositionCursor so that RenderSixel can use
     /// it as the Sixel startRow without reading Console.CursorTop (which
@@ -291,6 +296,57 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) realAfter={IoTrace.Cursor()}");
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) EXCEPTION {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// v6-correct cursor save/restore for window switching (Z-Machine Standard
+    /// 1.1 §8.4: cursor position is preserved per window). The base-class
+    /// TerminalIO.SetWindow uses Math.Max(_upperLines+1, CursorTop) which in
+    /// v6 (where _upperLines is typically 0) always resolves to row 1 --
+    /// causing window 0 text and prompts to start in the banner/status area
+    /// instead of below it (confirmed via SKALD_IO_TRACE, Bug #49).
+    /// Strategy:
+    ///   Leaving window 0 (to any window): save Console cursor as win0 cursor.
+    ///   Entering window 0 (from any window): restore saved win0 cursor, but
+    ///   clamp to at least the window 0 Y-origin so we never land inside the
+    ///   status-bar region even on the very first entry.
+    ///   All other window transitions: just update _activeWindow (game code
+    ///   always follows set_window(1..7) with explicit set_cursor calls).
+    /// </summary>
+    public override void SetWindow(int window)
+    {
+        if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
+        FlushWordBuffer();
+
+        // Save window 0 cursor whenever we leave window 0
+        if (_activeWindow == 0 && window != 0)
+        {
+            _savedWin0Col = IoTrace.SafeCursorLeft();
+            _savedWin0Row = IoTrace.SafeCursorTop();
+        }
+
+        _activeWindow = window;
+        _column       = 0;
+
+        if (window == 0)
+        {
+            // The minimum valid row for window 0 is the first row below the
+            // status/banner region (window-0 Y-origin from the current layout).
+            var (win0OriginRow, _) = GetWindowOrigin(0);
+            var minRow    = ScreenTopRow() + win0OriginRow;
+            var targetRow = _savedWin0Row >= minRow ? _savedWin0Row : minRow;
+            var targetCol = _savedWin0Row >= minRow ? _savedWin0Col : 0;
+            // Use ANSI CUP (VT channel) rather than Console.SetCursorPosition
+            // (Win32 channel): ConPTY does NOT propagate Win32 SetCursorPosition
+            // back to the VT cursor, so text output would still start from the
+            // old VT position (typically row 1) regardless of the Win32 call.
+            // This is the same ConPTY race/desync documented as Bug #46.
+            // 1-based row/col for ANSI CUP.
+            try { Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H"); Console.Out.Flush(); } catch { }
+            _column = targetCol;
+        }
+
+        if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
     }
 
     /// <summary>
