@@ -177,14 +177,68 @@ stand. Folge: der `>`-Prompt und der nachfolgende Text beim nächsten `@read` st
 `Print win=0 real=(0,12) text=">"` ✔ — Prompt landet jetzt direkt nach dem Raumtext.
 Build: 0 Fehler, **295/295 Tests grün**.
 
-**OFFEN — Fenster-1-Layout: ZorkZero positioniert Fenster 1 nie explizit**
-Alle bisherigen Trace-Sitzungen zeigen: Fenster 1 bekommt über `split_window`/`window_size`/
-`move_window` NIE eine Größe/Position ungleich dem `WindowManager`-Default (`Y=1 X=1 Height=0`).
-Fenster 0 wird dadurch nie nach unten verschoben, Kompass-Icon (Fenster 1) und Wappen-Icon
-`pic=2` (Fenster 0) überschreiben sich bei Ursprung (0,0). Der neue `TraceLog`-Hook auf
-`ExecutionLoop` loggt jetzt `Op_SplitWindow`/`Op_MoveWindow`/`Op_WindowSize` — ein frischer
-Trace (Zeilen 35–402 der Setup-Phase nach dem Banner-Zeichnen) sollte zeigen, ob und mit welchen
-Werten diese Opcodes jemals aufgerufen werden. **Nicht spekulativ patchen.**
+**OFFEN — WIDERLEGT + NEUER BEFUND: Fenster-1/Fenster-0-Bildkollision ist kein fehlender Opcode-Aufruf, sondern eine Sixel-Ebenen-Kollision bei zufaellig gleicher Bildschirmzeile**
+
+Die fruehere Hypothese "ZorkZero ruft move_window/window_size fuer Fenster 1 nie auf" ist per
+frischem Trace (dank des neuen `TraceLog`-Hooks aus Bug #51) **widerlegt**: ZorkZero ruft
+`Op_MoveWindow win=1 y=1 x=1` UND `Op_WindowSize win=1 h=0 w=960` explizit auf (Trace-Zeilen 47/57
+dieser Sitzung) — Hoehe wird bewusst auf 0 gesetzt, es ist kein fehlender Aufruf.
+
+**Tatsaechlicher Mechanismus (Code+Trace-belegt):** Die 9 Kompass-Ebenen (Fenster 1, x=1 y=1,
+45x40px nativ -> 135x96px skaliert) UND `pic=2` (Wappen, Fenster 0, x=1 y=1, 42x35px nativ ->
+126x84px skaliert) werden beide auf `PositionCursor -> target=(0,0)` aufgeloest (Trace-Zeilen
+349 bzw. 409). `CompositeLayer` (TerminalGraphicIO.cs ~516) selbst verhaelt sich dabei KORREKT:
+da die Puffer-Groesse abweicht (135x96 vs. 126x84), wird fuer pic=2 ein NEUER, leerer Puffer
+angelegt (Trace: "CompositeLayer NEW buffer key=(0,0) 126x84px", NICHT "merged" mit dem alten
+Kompass-Inhalt) — die beiden Bilder werden intern NICHT miteinander vermischt.
+
+Das eigentliche Problem liegt eine Ebene hoeher: BEIDE fertigen Composite-Ergebnisse werden
+per JEWEILS EIGENSTAENDIGER Sixel-Escape-Sequenz an dieselbe physische Bildschirmzeile 0
+geschickt (`RenderSixel ... startRow=0` fuer beide). Sixel kompositiert nicht ueber mehrere
+unabhaengige Escape-Sequenzen hinweg (P2=1 aus Bug #43 sorgt nur dafuer, dass innerhalb EINER
+Sequenz transparente Pixel den Bildschirm durchscheinen lassen) — das zeitlich spaeter gesendete
+pic=2 ueberschreibt auf dem echten Terminal schlicht die bereits gezeichneten Kompass-Pixel,
+ueberall dort, wo pic=2 selbst nicht vollstaendig transparent ist.
+
+**Warum beide auf Zeile 0 landen:** `GetWindowOrigin(0)` (live, Bug #44) und der gepinnte
+Fenster-1-Anker (Bug #37) fallen zu DIESEM frühen Zeitpunkt (Sessionstart/Banner-Aufbau, noch
+kein Fenster-0-Scrollen erfolgt) zufaellig beide auf Zeile 0 zusammen. Ob dasselbe pic=2 spaeter
+im Spiel (nach Fenster-0-Scrollen, andere Zeile) noch betroffen ist, ist NICHT verifiziert —
+der in Bug #44 "live verifizierte" pic=2-Fall koennte ein ANDERER, spaeterer Aufruf (nach
+Raumtext-Scrolling) gewesen sein als dieser fruehe hier.
+
+**Offene Architekturfrage (Design-Entscheidung, NICHT eigenstaendig getroffen):** Per Trace
+bestaetigt (`Op_MoveWindow`/`Op_WindowSize` fuer win=0, win=1, win=7 in dieser Sitzung) bekommen
+ALLE DREI Fenster identisch `Y=1 X=1` — nur Breite/Hoehe unterscheiden sich (Fenster 0:
+480x960, Fenster 1: 0x960, Fenster 7: 480x960). **Das ist kein Fehler unserer Origin-Berechnung**
+— ZorkZero verankert bewusst mehrere v6-Fenster am selben Ursprung und verlaesst sich auf die
+ZEICHNEN-REIHENFOLGE + Bild-Transparenz fuer die visuelle Komposition, exakt wie die 9
+Kompass-Ebenen INNERHALB von Fenster 1 das bereits erfolgreich tun (Bug #43/#47). ZorkZero
+behandelt Fenster 0/1/7 hier also NICHT als sich gegenseitig ausschliessende Kacheln, sondern
+als uebereinanderliegende Ebenen — ein legitimes v6-Modell, das unser aktuelles Rendering
+(jedes `DrawPicture` schickt sofort eine EIGENE, unabhaengige Sixel-Sequenz direkt an den
+Terminal) nicht abbildet: `CompositeLayer`s Puffer-Reset-Bedingung ("anderer Key ODER andere
+Groesse" -> neuer, leerer Puffer) trennt pic=2 korrekterweise von den Kompass-Ebenen INTERN,
+aber genau DESHALB komponieren sich beide NICHT zu einem gemeinsamen Bild, sondern pic=2
+ueberschreibt den Kompass beim Sixel-Senden an der gleichen Bildschirmzeile.
+
+**Zwei denkbare Loesungsrichtungen, beide mit spuerbarem Architekturrisiko — Alexanders
+Entscheidung noetig, bevor implementiert wird:**
+1. Fenster-uebergreifendes Compositing: `CompositeLayer`-Puffer nicht pro Bildgroesse zuruecksetzen,
+   sondern EIN persistenter Bildschirm-Puffer pro betroffener physischer Screen-Region, in den
+   ALLE Fenster (0/1/7/...) ihre Bilder in Zeichen-Reihenfolge hineinkomponieren, bevor EINMAL
+   pro "Frame" gerendert wird. Risiko: wann ist ein "Frame" fertig? Reine Draw-Reihenfolge hat
+   kein explizites Ende-Signal in v6.
+2. Persistente Pro-Fenster-Bildpuffer + expliziter Z-Order-Compositing-Schritt vor jedem
+   tatsaechlichen Sixel-Send (Fenster 7 unten, dann 1, dann 0, o.ae.). Sauberer, aber deutlich
+   groesserer Umbau der Rendering-Pipeline (aktuell: sofortiges Zeichnen pro Aufruf).
+
+**Noch ungeklaert (naechster Schritt, rein diagnostisch, kein Patch):** Ob `pic=2` und die
+Kompass-Ebenen im selben Spielzustand GLEICHZEITIG sichtbar sein sollen (dann ist Richtung 1/2
+noetig), oder ob eines von beiden zu diesem fruehen Zeitpunkt eigentlich noch gar nicht sichtbar
+sein sollte (dann waere die Lösung ein fehlender `erase_picture`/Sichtbarkeits-Zustand an
+anderer Stelle). Kein `erase_picture`-Aufruf zwischen beiden im Trace gefunden — spricht fuer
+"sollen gleichzeitig sichtbar sein", ist aber keine sichere Bestaetigung.
 
 **OFFEN — Text-Umfließen von Bildern (Bug #50, niedrigere Priorität laut Alexander):**
 ZorkZero sendet sechs `@new_line`-Aufrufe nach dem Einleitungsabsatz, um bei einem ECHTEN
@@ -1111,8 +1165,10 @@ Byte-Adresse.
   UND #51 (SetWindow(0)-Cursor-Wiederherstellung, ebenfalls ein ConPTY-VT/Win32-Desync wie #46)
   gefixt und live getestet. **Zwei offene Architekturfragen mit von Alexander festgelegter
   Priorität (voller Befund + Diagnose-Workflow in Abschnitt 0.3):**
-  1. **Zuerst:** Fenster-1-Positionierung — Kompass/Wappen überschreiben sich bei Ursprung (0,0),
-     da Fenster 1 nie eine Größe/Position vom Spiel bekommt.
+  1. **Zuerst:** Fenster-1/0/7-Bildkollision — Kompass (Fenster 1) und Wappen-Icon `pic=2`
+     (Fenster 0) landen auf derselben physischen Bildschirmzeile und ueberschreiben sich beim
+     Sixel-Senden. Kein Origin-Bug: ZorkZero verankert alle Fenster bewusst am selben Ursprung
+     (Layer-Modell) — echte Architekturfrage zum Rendering-Compositing, s. Abschnitt 0.3.
   2. **Danach:** Text-Umfließen von Bildern in Fenster 0 — ZorkZero reserviert Leerzeilen für
      Bild-neben-Text-Layout (echter v6-Interpreter), Skald stapelt Bild und Text stattdessen.
   Letzter Commit: `836f0da`. 295/295 Tests grün.
@@ -1447,13 +1503,18 @@ Build: 0 Fehler, 295/295 Tests gruen. Commit `836f0da` (Bug #51) gepusht.
 
 **Zwei offene, unabhaengige Architekturfragen bleiben** (voller Befund in Abschnitt 0.3):
 1. **Prioritaet 1:** Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) ueberschreiben sich
-   bei Ursprung (0,0), weil Fenster 1 nie eine Groesse/Position ungleich dem Default bekommt.
-   Der neue `TraceLog`-Hook sollte im naechsten Chat direkt zeigen, ob/wann ZorkZero
-   `move_window`/`window_size`/`split_window` fuer Fenster 1 ueberhaupt aufruft.
+   auf derselben physischen Bildschirmzeile beim Sixel-Senden. **Kein Origin-/Positionierungsbug**
+   — per frischem Trace bestaetigt: ZorkZero verankert Fenster 0, 1 UND 7 bewusst alle am selben
+   Ursprung `Y=1 X=1` und unterscheidet nur ueber Breite/Hoehe (Layer-Modell, wie die 9
+   Kompass-Ebenen es intern bereits vormachen). Echte offene Frage: unser Rendering schickt pro
+   `DrawPicture`-Aufruf sofort eine eigenstaendige Sixel-Sequenz direkt an den Terminal: dadurch
+   ueberschreibt ein spaeter gezeichnetes Fenster ein frueher gezeichnetes an derselben Stelle,
+   statt sich damit zu einem Bild zu vermischen. Zwei Loesungsrichtungen (fensteruebergreifendes
+   Compositing vs. Pro-Fenster-Puffer + Z-Order-Compositing-Schritt) mit Alexander abzustimmen,
+   bevor implementiert wird — beide sind ein spuerbarer Umbau der Rendering-Pipeline.
 2. **Prioritaet 2 (danach):** Text-Umfliessen von Bildern (Bug #50) — groessere Architekturfrage,
    siehe Abschnitt 0.3/16.
 
-**Nächster Schritt in neuem Chat:** Priorität 1 direkt angehen — frischen `SKALD_IO_TRACE`-Lauf
-mit `--story ZorkZero.z6` starten und die Trace-Zeilen mit `Op_SplitWindow`/`Op_MoveWindow`/
-`Op_WindowSize` auswerten (jetzt dank TraceLog-Hook direkt sichtbar, vorher nur indirekt ueber
-`ApplyWindowLayout`-Snapshots erschliessbar). Nicht spekulativ patchen.*
+**Naechster Schritt in neuem Chat:** Mit Alexander eine der zwei Compositing-Richtungen aus
+Abschnitt 0.3 abstimmen, dann implementieren. Nicht spekulativ patchen, ohne dass klar ist, ob
+Kompass und Wappen gleichzeitig sichtbar sein sollen.*
