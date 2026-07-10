@@ -48,45 +48,43 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int _savedWin0Row = -1;
 
     /// <summary>
-    /// Target row/col stored by PositionCursor so that RenderSixel can use
-    /// it as the Sixel startRow without reading Console.CursorTop (which
-    /// reflects only Win32 state and would be stale if we skip the Win32
-    /// SetCursorPosition call — see Bug #46 fix).
+    /// One v6 window's own accumulated picture content, keyed by window
+    /// number (Bug #52 — see CLAUDE.md 0.3 for the full background). Replaces
+    /// the earlier single, GLOBALLY-shared _compositeKey/_compositeBuffer
+    /// (Bug #45/#47), which kept only ONE buffer total regardless of which
+    /// window a picture belonged to: a picture from window 0 arriving right
+    /// after window 1's compass layers has a different size, so it correctly
+    /// started a FRESH buffer internally — but that also meant window 0's
+    /// picture and window 1's compass were never combined into one image,
+    /// and each was sent to the terminal as its own independent Sixel/half-
+    /// block output at the SAME screen position, so whichever was drawn
+    /// LAST simply overwrote the other on screen.
+    ///
+    /// Per-window buffers fix the DATA side of that: window 0 and window 1
+    /// each keep their own accumulated picture, never interfering with each
+    /// other's reset/merge logic. The RENDER side — combining overlapping
+    /// windows' buffers into one actually-sent image — is handled separately
+    /// by Skald.Sound.ImageCompositor.ComposeOverlapping, called from
+    /// DrawPicture after updating the relevant window's buffer here.
+    ///
+    /// Each buffer also retains its NativeLayers (the decoded PNGs BEFORE
+    /// PicPixelScale) and the raw (x,y) / window it was drawn with, so a
+    /// future live-resize-repaint feature could rebuild every window's
+    /// picture from scratch at a new console size without needing to
+    /// un-scale an already-scaled buffer (not implemented yet — no resize
+    /// event hook exists currently — but this is what makes adding one
+    /// straightforward later; see CLAUDE.md 0.3).
     /// </summary>
-    private int _pictureTargetRow;
-    private int _pictureTargetCol;
+    private sealed class WindowPictureBuffer
+    {
+        public int Col, Row;
+        public Skald.Sound.PngDecoder.PngImage Merged = null!;
+        public readonly List<Skald.Sound.PngDecoder.PngImage> NativeLayers = new();
+        public long Seq;
+    }
 
-    /// <summary>
-    /// Persistent alpha-composite buffer, keyed by the absolute screen
-    /// (col,row) a layer was positioned at — used by BOTH render paths (see
-    /// Bug #45 for half-block, Bug #47 for Sixel). A NEW key (different
-    /// position, first layer, or size mismatch) starts a fresh, fully
-    /// transparent buffer; the SAME key as the previous call means "another
-    /// layer of the same composite" and gets alpha-blended on top via
-    /// Skald.Sound.ImageCompositor.Over.
-    ///
-    /// Half-block (Bug #45): a terminal CHARACTER CELL can only ever hold ONE
-    /// glyph + one fg/bg colour pair, so several separate Console.Write()
-    /// calls to the same cell cannot layer — whichever is written LAST always
-    /// wins the whole cell.
-    ///
-    /// Sixel (Bug #47): a real Sixel terminal composites transparency
-    /// PIXEL-BY-PIXEL on its own side (DCS P2=1), so N separate images at the
-    /// same position should layer correctly on their own — and an isolated
-    /// 2-image test during Bug #43 confirmed that. But Zork Zero's window-1
-    /// compass icon draws NINE separate images at the same position within
-    /// ~40ms, and that reproducibly renders as a flat one-colour blob instead
-    /// of the full composition — confirmed via a standalone test
-    /// (ClaudeTools/SixelLayerTest) that sends the 9 real Blorb layers via
-    /// SixelEncoder directly, fully independent of TerminalGraphicIO's
-    /// positioning/timing code, and shows the identical wrong result.
-    /// PngDecoder/SixelEncoder were independently verified correct. Rather
-    /// than depend on the terminal's cross-image transparency handling for
-    /// MANY rapid same-position layers, we composite in memory ourselves and
-    /// send one already-fully-merged image per layer update.
-    /// </summary>
-    private (int col, int row)? _compositeKey;
-    private Skald.Sound.PngDecoder.PngImage? _compositeBuffer;
+    private readonly Dictionary<int, WindowPictureBuffer> _windowBuffers = new();
+    private long _drawSeq;
 
     private int ScreenTopRow()
     {
@@ -357,8 +355,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) _screenTopRow = null;
-        if (window is -1 or -2 or 1) { _compositeKey = null; _compositeBuffer = null; }
+        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); }
+        else if (window >= 0) _windowBuffers.Remove(window);
         base.EraseWindow(window);
     }
 
@@ -381,28 +379,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (img is not null)
             {
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
-                PositionCursor(x, y);
+                var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
-                if (ShouldUseSixel())
-                {
-                    // See _compositeBuffer doc comment / Bug #47: don't rely on
-                    // the terminal's own cross-image Sixel transparency handling
-                    // for multiple rapid same-position layers — merge in memory
-                    // first and send one already-complete image instead.
-                    var key = (_pictureTargetCol, _pictureTargetRow);
-                    RenderSixel(CompositeLayer(key, scaled));
-                }
-                else
-                {
-                    // See _compositeBuffer doc comment / Bug #45: the half-block
-                    // path cannot correctly layer separate Console.Write() calls
-                    // onto the same cell, so every picture drawn at the same
-                    // screen position is alpha-composited into a persistent
-                    // buffer FIRST, and the buffer's current merged state (not
-                    // just this one layer) is what actually gets rendered.
-                    var key = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
-                    RenderHalfBlock(CompositeLayer(key, scaled));
-                }
+                // Bug #52: update THIS window's own persistent buffer, then
+                // ask ComposeAndRender whether any OTHER window's buffer
+                // currently overlaps it on screen -- if so, the two (or more)
+                // get merged into one image before anything is actually sent
+                // to the terminal, instead of each window's Sixel/half-block
+                // output independently overwriting the other's screen cells.
+                UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
+                var (composed, col, row) = ComposeAndRender(_activeWindow);
+                if (ShouldUseSixel()) RenderSixel(composed, col, row);
+                else RenderHalfBlock(composed, col, row);
                 return;
             }
         }
@@ -435,7 +423,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// which stacks unrelated picture tiles vertically in column 0 instead of
     /// composing them into the banner/border the game intends (see Bug #35).
     /// </summary>
-    private void PositionCursor(int x, int y)
+    private (int col, int row) PositionCursor(int x, int y)
     {
         FlushWordBuffer();
         // Bug #46 investigation: window 1's Sixel pictures (Zork Zero's compass
@@ -491,43 +479,83 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // as the subsequent Sixel bytes, flush them TOGETHER in RenderSixel,
             // and do NOT issue a Win32 SetCursorPosition at all. Both CUP and
             // Sixel then travel through the same pipe, in the correct order,
-            // with no Win32 channel interference. We store the target in instance
-            // fields for RenderSixel to use as startRow/Col (Console.CursorTop
-            // cannot be used since we no longer make the Win32 call that would
-            // update it).
-            _pictureTargetRow = targetRow;
-            _pictureTargetCol = targetCol;
+            // with no Win32 channel interference. The resolved target is
+            // RETURNED (rather than stashed in an instance field) so the
+            // caller can pass it on — e.g. to UpdateWindowBuffer/RenderSixel,
+            // or to ComposeOverlapping's union position if another window's
+            // buffer overlaps this one (Bug #52).
             Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H");
             // Do NOT call Console.SetCursorPosition here — see above.
+            return (targetCol, targetRow);
         }
-        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}"); }
+        catch (Exception ex)
+        {
+            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor EXCEPTION {ex.Message}");
+            return (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
+        }
     }
 
     /// <summary>
-    /// Alpha-composites <paramref name="layer"/> onto the persistent
-    /// <see cref="_compositeBuffer"/> for the half-block fallback path (see
-    /// the field's doc comment / Bug #45) using the same "src over dst"
-    /// blending PIL's alpha_composite uses, then returns the buffer's new
-    /// merged state. A different <paramref name="key"/> than last time (a
-    /// different screen position, the very first layer, or a size mismatch)
-    /// starts a fresh, fully-transparent buffer instead of blending onto
-    /// whatever the previous, unrelated composite happened to leave behind.
+    /// Alpha-composites <paramref name="scaledLayer"/> into the persistent,
+    /// PER-WINDOW buffer for <paramref name="window"/> (see the
+    /// _windowBuffers field doc comment / Bug #52), using the same "src over
+    /// dst" blending PIL's alpha_composite uses. A different (col,row) than
+    /// this window's last draw, the very first draw for this window, or a
+    /// size mismatch starts a FRESH, fully-transparent buffer for THIS
+    /// window — identical reset heuristic to the pre-Bug-#52 single shared
+    /// buffer (Bug #45/#47), and still what makes Zork Zero's 9-layer
+    /// compass icon accumulate correctly within window 1, and what makes a
+    /// NEW room's icon replace (not blend with) the PREVIOUS room's icon in
+    /// the SAME window. What's different from before Bug #52: a picture from
+    /// a DIFFERENT window never resets or gets silently discarded by this
+    /// method, because each window now has its own entry. Cross-window
+    /// compositing happens separately, at render time, in ComposeAndRender.
     /// </summary>
-    private Skald.Sound.PngDecoder.PngImage CompositeLayer(
-        (int col, int row) key, Skald.Sound.PngDecoder.PngImage layer)
+    private WindowPictureBuffer UpdateWindowBuffer(
+        int window, int col, int row,
+        Skald.Sound.PngDecoder.PngImage nativeLayer, Skald.Sound.PngDecoder.PngImage scaledLayer)
     {
-        if (_compositeKey != key || _compositeBuffer is null ||
-            _compositeBuffer.Width != layer.Width || _compositeBuffer.Height != layer.Height)
+        if (!_windowBuffers.TryGetValue(window, out var wb) ||
+            wb.Col != col || wb.Row != row ||
+            wb.Merged.Width != scaledLayer.Width || wb.Merged.Height != scaledLayer.Height)
         {
-            _compositeKey    = key;
-            _compositeBuffer = new Skald.Sound.PngDecoder.PngImage(
-                layer.Width, layer.Height, new byte[layer.Width * layer.Height * 4]);
-            if (IoTrace.Enabled) IoTrace.Log($"CompositeLayer NEW buffer key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
+            wb = new WindowPictureBuffer
+            {
+                Col = col,
+                Row = row,
+                Merged = new Skald.Sound.PngDecoder.PngImage(
+                    scaledLayer.Width, scaledLayer.Height, new byte[scaledLayer.Width * scaledLayer.Height * 4]),
+            };
+            _windowBuffers[window] = wb;
+            if (IoTrace.Enabled) IoTrace.Log($"WindowBuffer win={window} NEW key=({col},{row}) {scaledLayer.Width}x{scaledLayer.Height}px");
         }
 
-        _compositeBuffer = Skald.Sound.ImageCompositor.Over(layer, _compositeBuffer);
-        if (IoTrace.Enabled) IoTrace.Log($"CompositeLayer merged key=({key.col},{key.row}) {layer.Width}x{layer.Height}px");
-        return _compositeBuffer;
+        wb.Merged = Skald.Sound.ImageCompositor.Over(scaledLayer, wb.Merged);
+        wb.NativeLayers.Add(nativeLayer);
+        wb.Seq = ++_drawSeq;
+        if (IoTrace.Enabled) IoTrace.Log($"WindowBuffer win={window} merged key=({col},{row}) {wb.Merged.Width}x{wb.Merged.Height}px seq={wb.Seq}");
+        return wb;
+    }
+
+    /// <summary>
+    /// Builds the Skald.Sound.ImageCompositor.WindowLayer list from the
+    /// current _windowBuffers and delegates to ComposeOverlapping (Bug #52)
+    /// to find and merge any OTHER window whose picture currently overlaps
+    /// <paramref name="triggerWindow"/> on screen. Returns the merged image
+    /// plus its top-left screen-cell position, ready to render as-is — when
+    /// nothing overlaps (the common case), this is just the trigger window's
+    /// own buffer, identical to what CompositeLayer returned before Bug #52.
+    /// </summary>
+    private (Skald.Sound.PngDecoder.PngImage Image, int Col, int Row) ComposeAndRender(int triggerWindow)
+    {
+        var layers = new List<Skald.Sound.ImageCompositor.WindowLayer>(_windowBuffers.Count);
+        foreach (var (w, wb) in _windowBuffers)
+            layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
+
+        var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, FontPixelWidth, FontPixelHeight);
+        if (IoTrace.Enabled && layers.Count > 1)
+            IoTrace.Log($"ComposeAndRender trigger=win{triggerWindow} layers={layers.Count} -> union=({result.Col},{result.Row}) {result.Image.Width}x{result.Image.Height}px");
+        return result;
     }
 
     /// <summary>
@@ -580,12 +608,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     };
 
     /// <summary>
-    /// Renders a PngImage as a DEC Sixel escape sequence via Skald.Sound.SixelEncoder.
-    /// The image is downscaled first so the escape sequence stays a reasonable
-    /// size and the picture fits the visible terminal area (approximated from
-    /// the character-cell window size, assuming a roughly 8×16px monospace font).
+    /// Renders a PngImage as a DEC Sixel escape sequence via Skald.Sound.SixelEncoder,
+    /// starting at the given screen cell (<paramref name="startCol"/>, <paramref name="startRow"/>)
+    /// -- explicit rather than implicit (Bug #52): the image passed in may be
+    /// a cross-window ComposeAndRender union, whose top-left can differ from
+    /// wherever THIS call's own picture would have positioned alone, so this
+    /// method writes its own authoritative CUP rather than trusting a
+    /// previous PositionCursor call to have already placed the cursor
+    /// correctly. The image is downscaled first so the escape sequence stays
+    /// a reasonable size and the picture fits the visible terminal area
+    /// (approximated from the character-cell window size, assuming a
+    /// roughly 8×16px monospace font).
     /// </summary>
-    private void RenderSixel(Skald.Sound.PngDecoder.PngImage img)
+    private void RenderSixel(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
         var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  - 2 : 78);
         var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight - 2 : 22);
@@ -611,13 +646,14 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // the same assumed 16px/row used for the downscale budget above and
         // explicitly position the cursor below the image rather than relying
         // on a single bare '\n'.
-        var startRow = _pictureTargetRow;
         var rowsOccupied = Math.Max(1, (src.Height + 15) / 16);
         if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
-        // CUP was already written to Console.Out buffer by PositionCursor (not
-        // yet flushed). We write the Sixel bytes into the SAME buffer and flush
-        // ONCE so CUP + Sixel travel through the pipe in a single write, with
-        // guaranteed ordering and no Win32 interference (see Bug #46 fix).
+        // Write CUP + Sixel bytes into the SAME (not-yet-flushed) Console.Out
+        // buffer and flush ONCE, so they travel through the pipe together, in
+        // order, with no Win32 channel interference (see Bug #46 fix). This
+        // CUP is authoritative for THIS render call regardless of whatever
+        // PositionCursor wrote earlier in the same unflushed buffer.
+        Console.Write($"\x1b[{startRow + 1};{startCol + 1}H");
         Console.Write(sixel);
         // Post-Sixel repositioning: also use CUP (not Win32) so this too goes
         // through the pipe in order. After the flush, the VT cursor is wherever
@@ -673,10 +709,17 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// half-block path is used instead). A cell with only ONE half transparent
     /// uses the matching upper/lower half-block glyph with just a foreground
     /// colour set (no background escape), so it doesn't paint over its other half.
+    /// Starts at the given screen cell (Bug #52, same reasoning as RenderSixel:
+    /// the image may be a cross-window ComposeAndRender union whose position
+    /// can differ from a single picture's own target) via ANSI CUP — not
+    /// Console.SetCursorPosition, for the same Win32/VT-channel-ordering
+    /// reason documented for Sixel at Bug #46 (half-block output is ANSI/VT
+    /// content exactly like Sixel bytes are).
     /// </summary>
-    private static void RenderHalfBlock(Skald.Sound.PngDecoder.PngImage img)
+    private static void RenderHalfBlock(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
-        if (IoTrace.Enabled) IoTrace.Log($"RenderHalfBlock {img.Width}x{img.Height}px");
+        if (IoTrace.Enabled) IoTrace.Log($"RenderHalfBlock {img.Width}x{img.Height}px startCol={startCol} startRow={startRow}");
+        Console.Write($"\x1b[{startRow + 1};{startCol + 1}H");
         // Scale to at most 80 columns / 24 rows
         var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  - 2 : 78);
         var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight / 2 - 2 : 22);
