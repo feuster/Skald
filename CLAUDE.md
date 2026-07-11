@@ -150,95 +150,96 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bug #51 gefixt (SetWindow-Cursor), Fenster-1-Layout-Frage offen
+### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bug #52 gefixt (fensteruebergreifendes Compositing), Bug #53 neu entdeckt (offen)
 
-**Zuletzt gepuscht: Commit `836f0da` (Bug #51, im git-Commit-Message irrtümlich als #49 bezeichnet).**
-Bugs #43–#50 aus vorigen Sitzungen sind abgeschlossen. In der aktuellen Sitzung wurde ein weiterer
-positionierungs-kritischer Bug gefunden und gefixt:
+**Zuletzt gepuscht: Commit `e3b7751` (Bug #52).** Bugs #43–#51 aus vorigen Sitzungen sind
+abgeschlossen (Bug #51: `SetWindow(0)` sprang faelschlich immer auf Zeile 1 statt zur zuletzt
+aktiven Fenster-0-Position zurueck — gefixt via `virtual SetWindow` + Save/Restore per ANSI CUP,
+siehe Abschnitt 16 fuer Details). In dieser Sitzung wurde die in 0.3 zuvor als offene
+Architekturfrage dokumentierte Fenster-1/0/7-Bildkollision gefixt:
 
-**#51 — `SetWindow(0)` stellte den Cursor fälschlich immer an Zeile 1 (innerhalb der Statuszeile/Banner)**
-`TerminalIO.SetWindow(0)` verwendete `Math.Max(_upperLines+1, Console.CursorTop)` — in v6, wo
-`_upperLines` typisch 0 ist, ergibt das immer Zeile 1, unabhängig davon, wo Fenster-0-Text zuletzt
-stand. Folge: der `>`-Prompt und der nachfolgende Text beim nächsten `@read` starteten an Zeile 1
-(innerhalb des Banner-Bereichs, nicht nach dem Raumtext). Per Trace zweifelsfrei bestätigt:
-`SetWindow 1->0 done real=(0,1)` statt `real=(0,12)`. Fix:
-- `TerminalIO.SetWindow` als `virtual` deklariert.
-- Override in `TerminalGraphicIO`: beim Verlassen von Fenster 0 Cursor-Position speichern
-  (`SafeCursorLeft()/SafeCursorTop()`); beim Betreten von Fenster 0 über **ANSI CUP**
-  (`Console.Write("\x1b[r;cH")` + Flush) wiederherstellen, NICHT `Console.SetCursorPosition`
-  (Win32-Channel propagiert Position nicht zuverlässig in den ConPTY-VT-Cursor zurück —
-  identisches Problem wie Bug #46; die Falle ist extra dokumentiert).
-- Clamping auf mindestens Fenster-0-Y-Ursprung verhindert, dass der Cursor vor der ersten
-  Zuweisung in den Status-/Banner-Bereich fällt.
-- Zusätzlich: `Action<string>? TraceLog`-Hook auf `ExecutionLoop`, durchgereicht über
-  `GraphicMachine.TraceLog` und verdrahtet mit `IoTrace.Log` in `TerminalApp` — instrumentiert
-  `split_window`/`set_window`/`move_window`/`window_size` im Trace ohne `Skald.Core`-Abhängigkeit.
-**Trace-Verifikation:** `SetWindow 1->0 done real=(0,12)` ✔ und
-`Print win=0 real=(0,12) text=">"` ✔ — Prompt landet jetzt direkt nach dem Raumtext.
-Build: 0 Fehler, **295/295 Tests grün**.
+**#52 — Fensteruebergreifendes Bild-Compositing (Architekturentscheidung von Alexander getroffen)**
+Wurzelursache (bereits vor dieser Sitzung per Trace bestaetigt, s. Bug-Tabelle #52 unten):
+ZorkZero verankert Fenster 0, 1 UND 7 bewusst alle am selben Ursprung `Y=1 X=1` (Layer-Modell,
+genau wie die 9 Kompass-Ebenen es INNERHALB von Fenster 1 bereits vormachen) — kein Bug in
+unserer Origin-Berechnung. Der EIGENTLICHE Fehler: `DrawPicture` schickte pro Aufruf sofort eine
+eigenstaendige Sixel-/Halbblock-Sequenz an den Terminal; ein spaeter gezeichnetes Fenster
+ueberschrieb dadurch ein frueher gezeichnetes an derselben Bildschirmzeile, statt sich damit zu
+einem Bild zu vermischen.
 
-**OFFEN — WIDERLEGT + NEUER BEFUND: Fenster-1/Fenster-0-Bildkollision ist kein fehlender Opcode-Aufruf, sondern eine Sixel-Ebenen-Kollision bei zufaellig gleicher Bildschirmzeile**
+**Alexanders Entscheidung:** "Waehle die technisch flexiblere Loesung, die zukunftssicher ist.
+Beruecksichtige auch, dass ggfs. das Konsolenfenster sich in der Groesse aendern koennte." →
+Richtung 2 aus der vorherigen Auswahl gewaehlt: **persistente Pro-Fenster-Bildpuffer +
+expliziter Z-Order-Compositing-Schritt**, NICHT ein einzelner global-geteilter Puffer.
 
-Die fruehere Hypothese "ZorkZero ruft move_window/window_size fuer Fenster 1 nie auf" ist per
-frischem Trace (dank des neuen `TraceLog`-Hooks aus Bug #51) **widerlegt**: ZorkZero ruft
-`Op_MoveWindow win=1 y=1 x=1` UND `Op_WindowSize win=1 h=0 w=960` explizit auf (Trace-Zeilen 47/57
-dieser Sitzung) — Hoehe wird bewusst auf 0 gesetzt, es ist kein fehlender Aufruf.
+Implementierung:
+- `Skald.Sound.ImageCompositor` (Console-frei, wie bisher) bekommt `OverAt(src,dst,offsetX,offsetY)`
+  — Compositing an einem BELIEBIGEN Pixel-Offset (im Gegensatz zu `Over`, das identische Groessen
+  verlangt) — und `ComposeOverlapping(layers, triggerWindow, cellPixelWidth, cellPixelHeight)`:
+  findet alle Fenster, deren aktuelles Bild den Trigger ueberlappt (AABB in Zellen-Koordinaten),
+  und komponiert sie in Seq-Reihenfolge (Z-Order, spaeter gezeichnet = oben) zu EINEM Bild.
+  Beides vollstaendig unit-getestet (9 neue Tests), keine Terminal-Abhaengigkeit.
+- `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch
+  `_windowBuffers` (`Dictionary<int, WindowPictureBuffer>`, EINER pro v6-Fenster). Dieselbe
+  Pro-Fenster-Reset-Heuristik wie vorher (Positions- oder Groessenwechsel → neuer Puffer) bleibt
+  UNVERAENDERT — bewahrt das gesamte bestehende, getestete Verhalten (Kompass-Akkumulation
+  INNERHALB eines Fensters, Raum-Icon-Ersetzung zwischen Raeumen). `DrawPicture` aktualisiert
+  jetzt erst den EIGENEN Fensterpuffer, dann fragt `ComposeAndRender`, ob ein ANDERES Fenster
+  gerade ueberlappt — falls ja, werden BEIDE vor dem Sixel-/Halbblock-Senden vereint.
+  `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine EXPLIZITE `(col,row)`-Zielposition entgegen
+  (statt sich auf `PositionCursor`s Ziel zu verlassen), da die Union-Position bei einer
+  Fenster-Ueberlappung von der Position des einzelnen Bildes abweichen kann.
+- **Zukunftssicherheit / Konsolengroessen-Aenderung:** Jeder Fensterpuffer haelt zusaetzlich
+  seine `NativeLayers` (die dekodierten PNGs VOR `PicPixelScale`), damit eine kuenftige
+  Live-Resize-Repaint-Funktion jedes Fenster bei neuer Konsolengroesse aus den Rohdaten neu
+  aufbauen koennte, statt einen bereits skalierten Puffer zurueckskalieren zu muessen — noch
+  NICHT implementiert (kein Resize-Event-Hook vorhanden), aber genau das macht das Nachruesten
+  spaeter einfach.
+- `EraseWindow` verallgemeinert: `-1`/`-2` leert ALLE Fensterpuffer, `EraseWindow(n)` fuer
+  beliebiges `n >= 0` leert nur den Puffer dieses einen Fensters (vorher hartcodiert nur
+  Fenster 1).
 
-**Tatsaechlicher Mechanismus (Code+Trace-belegt):** Die 9 Kompass-Ebenen (Fenster 1, x=1 y=1,
-45x40px nativ -> 135x96px skaliert) UND `pic=2` (Wappen, Fenster 0, x=1 y=1, 42x35px nativ ->
-126x84px skaliert) werden beide auf `PositionCursor -> target=(0,0)` aufgeloest (Trace-Zeilen
-349 bzw. 409). `CompositeLayer` (TerminalGraphicIO.cs ~516) selbst verhaelt sich dabei KORREKT:
-da die Puffer-Groesse abweicht (135x96 vs. 126x84), wird fuer pic=2 ein NEUER, leerer Puffer
-angelegt (Trace: "CompositeLayer NEW buffer key=(0,0) 126x84px", NICHT "merged" mit dem alten
-Kompass-Inhalt) — die beiden Bilder werden intern NICHT miteinander vermischt.
+**Trace-Verifikation (ohne Spekulation, direkt nachgerechnet):** Fenster-1-Puffer zu diesem
+Zeitpunkt 30x17px bei Zelle (0,0) (colSpan=4,rowSpan=2 bei 8x16px/Zelle), Fenster-0-Puffer
+(`pic=2`) 126x84px bei Zelle (0,0) (colSpan=16,rowSpan=6). Berechnete Union: 16x6 Zellen =
+**128x96px**. Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle — kein Zufall, sondern
+der rechnerisch korrekte Beweis, dass beide Fenster tatsaechlich zu EINEM Bild vereint wurden,
+statt dass eines das andere ueberschrieben haette.
 
-Das eigentliche Problem liegt eine Ebene hoeher: BEIDE fertigen Composite-Ergebnisse werden
-per JEWEILS EIGENSTAENDIGER Sixel-Escape-Sequenz an dieselbe physische Bildschirmzeile 0
-geschickt (`RenderSixel ... startRow=0` fuer beide). Sixel kompositiert nicht ueber mehrere
-unabhaengige Escape-Sequenzen hinweg (P2=1 aus Bug #43 sorgt nur dafuer, dass innerhalb EINER
-Sequenz transparente Pixel den Bildschirm durchscheinen lassen) — das zeitlich spaeter gesendete
-pic=2 ueberschreibt auf dem echten Terminal schlicht die bereits gezeichneten Kompass-Pixel,
-ueberall dort, wo pic=2 selbst nicht vollstaendig transparent ist.
+Build: 0 Fehler. **304/304 Tests gruen** (295 + 9 neue: 4 `OverAt`, 5 `ComposeOverlapping`).
+Commit `e3b7751`, gepusht.
 
-**Warum beide auf Zeile 0 landen:** `GetWindowOrigin(0)` (live, Bug #44) und der gepinnte
-Fenster-1-Anker (Bug #37) fallen zu DIESEM frühen Zeitpunkt (Sessionstart/Banner-Aufbau, noch
-kein Fenster-0-Scrollen erfolgt) zufaellig beide auf Zeile 0 zusammen. Ob dasselbe pic=2 spaeter
-im Spiel (nach Fenster-0-Scrollen, andere Zeile) noch betroffen ist, ist NICHT verifiziert —
-der in Bug #44 "live verifizierte" pic=2-Fall koennte ein ANDERER, spaeterer Aufruf (nach
-Raumtext-Scrolling) gewesen sein als dieser fruehe hier.
+**#53 — NEU ENTDECKT, NOCH NICHT GEFIXT: Kompass-9.-Ebene (`pic=481`) setzt die anderen 8
+Ebenen INNERHALB von Fenster 1 zurueck, BEVOR Bug #52 ueberhaupt greift**
 
-**Offene Architekturfrage (Design-Entscheidung, NICHT eigenstaendig getroffen):** Per Trace
-bestaetigt (`Op_MoveWindow`/`Op_WindowSize` fuer win=0, win=1, win=7 in dieser Sitzung) bekommen
-ALLE DREI Fenster identisch `Y=1 X=1` — nur Breite/Hoehe unterscheiden sich (Fenster 0:
-480x960, Fenster 1: 0x960, Fenster 7: 480x960). **Das ist kein Fehler unserer Origin-Berechnung**
-— ZorkZero verankert bewusst mehrere v6-Fenster am selben Ursprung und verlaesst sich auf die
-ZEICHNEN-REIHENFOLGE + Bild-Transparenz fuer die visuelle Komposition, exakt wie die 9
-Kompass-Ebenen INNERHALB von Fenster 1 das bereits erfolgreich tun (Bug #43/#47). ZorkZero
-behandelt Fenster 0/1/7 hier also NICHT als sich gegenseitig ausschliessende Kacheln, sondern
-als uebereinanderliegende Ebenen — ein legitimes v6-Modell, das unser aktuelles Rendering
-(jedes `DrawPicture` schickt sofort eine EIGENE, unabhaengige Sixel-Sequenz direkt an den
-Terminal) nicht abbildet: `CompositeLayer`s Puffer-Reset-Bedingung ("anderer Key ODER andere
-Groesse" -> neuer, leerer Puffer) trennt pic=2 korrekterweise von den Kompass-Ebenen INTERN,
-aber genau DESHALB komponieren sich beide NICHT zu einem gemeinsamen Bild, sondern pic=2
-ueberschreibt den Kompass beim Sixel-Senden an der gleichen Bildschirmzeile.
+Waehrend der Verifikation von Bug #52 fiel auf: `pic=481` (die letzte der 9 Kompass-Ebenen) hat
+eine ABWEICHENDE native Groesse (10x7px) gegenueber den anderen 8 (jeweils 45x40px) — vermutlich,
+weil dieser Layer nur ein kleines Teilelement (einen einzelnen Stern-Zacken) enthaelt und im
+Blorb auf die kleinstmoegliche Bounding-Box zugeschnitten wurde (uebliche Sprite-Optimierung).
+Das triggert die (unveraenderte, bereits vor Bug #52 bestehende) Pro-Fenster-Reset-Heuristik
+"Positions- ODER Groessenwechsel → neuer, leerer Puffer" — der Fenster-1-Puffer wird dadurch auf
+NUR die 9. Ebene zurueckgesetzt, die anderen 8 (den eigentlichen bunten Kompass) verwirft er
+vollstaendig, BEVOR Bug #52s fensteruebergreifendes Compositing ueberhaupt zum Zug kommt. Per
+Trace bestaetigt: `WindowBuffer win=1 NEW key=(0,0) 30x17px` (30x17 = 10x7 skaliert) direkt NACH
+den 8 vorherigen `merged`-Eintraegen bei 135x96px.
 
-**Zwei denkbare Loesungsrichtungen, beide mit spuerbarem Architekturrisiko — Alexanders
-Entscheidung noetig, bevor implementiert wird:**
-1. Fenster-uebergreifendes Compositing: `CompositeLayer`-Puffer nicht pro Bildgroesse zuruecksetzen,
-   sondern EIN persistenter Bildschirm-Puffer pro betroffener physischer Screen-Region, in den
-   ALLE Fenster (0/1/7/...) ihre Bilder in Zeichen-Reihenfolge hineinkomponieren, bevor EINMAL
-   pro "Frame" gerendert wird. Risiko: wann ist ein "Frame" fertig? Reine Draw-Reihenfolge hat
-   kein explizites Ende-Signal in v6.
-2. Persistente Pro-Fenster-Bildpuffer + expliziter Z-Order-Compositing-Schritt vor jedem
-   tatsaechlichen Sixel-Send (Fenster 7 unten, dann 1, dann 0, o.ae.). Sauberer, aber deutlich
-   groesserer Umbau der Rendering-Pipeline (aktuell: sofortiges Zeichnen pro Aufruf).
-
-**Noch ungeklaert (naechster Schritt, rein diagnostisch, kein Patch):** Ob `pic=2` und die
-Kompass-Ebenen im selben Spielzustand GLEICHZEITIG sichtbar sein sollen (dann ist Richtung 1/2
-noetig), oder ob eines von beiden zu diesem fruehen Zeitpunkt eigentlich noch gar nicht sichtbar
-sein sollte (dann waere die Lösung ein fehlender `erase_picture`/Sichtbarkeits-Zustand an
-anderer Stelle). Kein `erase_picture`-Aufruf zwischen beiden im Trace gefunden — spricht fuer
-"sollen gleichzeitig sichtbar sein", ist aber keine sichere Bestaetigung.
+**Warum das nicht einfach durch Entfernen der Groessen-Bedingung gefixt werden kann:** Dieselbe
+Groessen-Pruefung ist auch das, was Bug #44s Raum-Icon-Ersetzung funktionieren laesst (Fenster 0:
+neues Zimmer, neues Icon in ANDERER Groesse → muss den ALTEN Raum-Icon ERSETZEN, nicht damit
+vermischen — sonst Geister-Artefakte des alten Raums). Nur nach POSITION zu gehen (ohne
+Groesse) wuerde Bug #44 wieder aufreissen. Die 9 Kompass-Ebenen (sollen sich mischen, trotz
+Groessenunterschied) und aufeinanderfolgende Raum-Icons (sollen sich ERSETZEN, bei
+Groessenunterschied) sehen aus Puffer-Sicht identisch aus — nur der zeitliche Kontext
+unterscheidet sie: die 9 Kompass-Ebenen zeichnen innerhalb von ~2 Sekunden VOR dem ersten
+Spieler-Zug, waehrend Raum-Icons durch SEPARATE Spielzuege (vermutlich `@read`/`@read_char`-
+Zuggrenzen) getrennt sind. **Hypothese fuer den naechsten Chat (NICHT umgesetzt, nur diagnostisch
+zu pruefen):** ein Turn-Grenzen-basiertes statt Groessen-basiertes Reset-Signal (z.B. "reset nur
+nach einem `@read`/`@read_char`-Aufruf seit dem letzten Draw in diesem Fenster", statt bei jedem
+Groessenwechsel) koennte beide Faelle richtig unterscheiden — birgt aber das Risiko, Bug #44
+versehentlich zu regressieren, falls die Hypothese falsch ist. **Nicht spekulativ patchen** —
+erst pruefen: liegt zwischen den 9 Kompass-Draws und dem naechsten Raum-Icon-Draw tatsaechlich
+IMMER ein `@read`/`@read_char` (Trace nach `ReadLineAsync`/`ReadCharAsync`-Aufrufen absuchen),
+bevor irgendetwas an der Reset-Heuristik geaendert wird.
 
 **OFFEN — Text-Umfließen von Bildern (Bug #50, niedrigere Priorität laut Alexander):**
 ZorkZero sendet sechs `@new_line`-Aufrufe nach dem Einleitungsabsatz, um bei einem ECHTEN
@@ -246,26 +247,33 @@ v6-Interpreter (Text neben Bild statt darunter, wie WinFrotz) Platz für die Wap
 reservieren. Skald stapelt Bild und Text stattdessen — Bug #50 in Abschnitt 16 hat das
 aufgeklärt (kein Cursor-Fehler, kein Bug #48/#49/#51-Zusammenhang), aber der eigentliche
 Rendering-Strategie-Unterschied ist noch nicht behoben. Größerer Umbau (Fenster 0 müsste Text
-mit reduzierter Breite neben aktiven Bild-Spans laufen lassen) — nach Priorität 1 angehen.
+mit reduzierter Breite neben aktiven Bild-Spans laufen lassen) — nach Bug #53 angehen.
 
-**Empfohlener Diagnose-Workflow für den nächsten Chat (aus dieser Sitzung etabliert):**
+**Empfohlener Diagnose-Workflow für den nächsten Chat (Bug #53, aus dieser Sitzung etabliert):**
 
 ```powershell
 # Direktstart ohne Menü-Navigation (löst das GUI-Automatisierungsproblem aus Abschnitt 0.5
-# dauerhaft — Claude kann jetzt SELBST testen, ohne Alexander für jeden Versuch zu bitten):
+# dauerhaft):
 cd C:\AI\Skald
 $env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
 dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6
-# Optional zum Sixel/Halbblock-Vergleich: --graphics halfBlock anhängen
 ```
+
+Für Bug #53: nach dem Kompass-Aufbau mindestens EINEN Spielzug ausführen (z.B. `look` + Enter),
+dann Trace nach `ReadLineAsync`/`ReadCharAsync` UND `WindowBuffer win=0 NEW` (ein neues
+Raum-Icon) absuchen — liegt zwischen dem letzten Kompass-`merged`-Eintrag und dem nächsten
+Raum-Icon-`NEW`-Eintrag mindestens ein `ReadLineAsync`/`ReadCharAsync`-Aufruf? Falls JA bei
+mehreren verschiedenen Räumen konsistent: Turn-Grenzen-Hypothese bestätigt, Reset-Heuristik
+kann darauf umgestellt werden. Falls NEIN: Hypothese verworfen, neue Diagnose nötig.
 
 Danach `ClaudeTools\Screenshot.exe` (s. 0.6) + `Filesystem:copy_file_user_to_claude` + `view`,
 sowie `Select-String` gegen das Trace-Log. `ApplyWindowLayout`, `Print`, `WriteStyledTracked`,
-`PrintLine`, `WriteStyled`, `PositionCursor`, `SetCursor` loggen inzwischen alle ausführlich
-(Roh- UND Zellen-Werte, Länge, Zeilenumbrüche, Fastpath/Markup-Pfad). Bei GUI-Navigation
-IMMER `wt.exe new-tab --title X 'powershell' -NoExit '-File' 'C:\...\script.ps1'` verwenden
-(ein `.ps1`-Skript-FILE, NICHT ein `-Command`-Inline-String mit verschachtelten
-Anführungszeichen über mehrere Prozessebenen — das schlägt zuverlässig fehl, siehe Abschnitt 0.5).
+`PrintLine`, `WriteStyled`, `PositionCursor`, `SetCursor`, `WindowBuffer`, `ComposeAndRender`
+loggen inzwischen alle ausführlich (Roh- UND Zellen-Werte, Länge, Zeilenumbrüche,
+Fastpath/Markup-Pfad). Bei GUI-Navigation IMMER `wt.exe new-tab --title X 'powershell' -NoExit
+'-File' 'C:\...\script.ps1'` verwenden (ein `.ps1`-Skript-FILE, NICHT ein `-Command`-Inline-String
+mit verschachtelten Anführungszeichen über mehrere Prozessebenen — das schlägt zuverlässig fehl,
+siehe Abschnitt 0.5).
 
 ### 0.4 Diagnose-Technik: "Ground-Truth-Komposit aus dem rohen Blorb" (etabliert in vorvoriger Sitzung)
 
@@ -506,7 +514,7 @@ sichtbar wurde.
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 295/295 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 304/304 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -879,11 +887,12 @@ unit-testbar — siehe `SixelEncoderTests.cs`):
 
 **Status (s. Abschnitt 0.3 für Details):** Encoder-Algorithmus unit-getestet; Positionierungs-
 und Skalierungsbugs #35–#42 sowie Transparenz-Bug #43, Fenster-0-Positionierung #44,
-Halbblock-Multi-Layer-Kompositing #45 und VT/Win32-Race-Condition-Positionierung #46 alle
-gefixt, Commits `7a765a2`…`e040322`. `pic=2` (Inline-Raumicon, Fenster 0) live verifiziert:
-korrekt positioniert, voll farbig. Kompass-Icon (Fenster 1, 9 PNG-Ebenen, Bug #45) live
-verifiziert: korrekte bunte Komposition. **Bug #46 (Sixel ~20-Spalten-Versatz) noch NICHT live
-verifiziert** — nächster Schritt: `dotnet run` starten, Banner prüfen (Abschnitt 0.3).
+Halbblock-Multi-Layer-Kompositing #45, VT/Win32-Race-Condition-Positionierung #46,
+Header-/Fenster-Maßstab #48, SetCursor-Pixelumrechnung #49, SetWindow(0)-Cursor #51 UND
+fensteruebergreifendes Compositing #52 (Fenster 0/1/7 werden jetzt korrekt zu einem Bild
+vereint statt sich zu ueberschreiben) alle gefixt, live getestet bzw. per Trace verifiziert.
+Commits `7a765a2`…`e3b7751`. **Bug #53 (Kompass-9.-Ebene setzt die anderen 8 innerhalb von
+Fenster 1 zurueck) neu entdeckt, noch offen** — voller Befund in Abschnitt 0.3.
 
 ---
 
@@ -1160,18 +1169,16 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
-- v6 Bildrendering: Bugs #35–#50 (Positionierung, Skalierung, Transparenz, Halbblock- UND
-  Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung)
-  UND #51 (SetWindow(0)-Cursor-Wiederherstellung, ebenfalls ein ConPTY-VT/Win32-Desync wie #46)
-  gefixt und live getestet. **Zwei offene Architekturfragen mit von Alexander festgelegter
-  Priorität (voller Befund + Diagnose-Workflow in Abschnitt 0.3):**
-  1. **Zuerst:** Fenster-1/0/7-Bildkollision — Kompass (Fenster 1) und Wappen-Icon `pic=2`
-     (Fenster 0) landen auf derselben physischen Bildschirmzeile und ueberschreiben sich beim
-     Sixel-Senden. Kein Origin-Bug: ZorkZero verankert alle Fenster bewusst am selben Ursprung
-     (Layer-Modell) — echte Architekturfrage zum Rendering-Compositing, s. Abschnitt 0.3.
-  2. **Danach:** Text-Umfließen von Bildern in Fenster 0 — ZorkZero reserviert Leerzeilen für
-     Bild-neben-Text-Layout (echter v6-Interpreter), Skald stapelt Bild und Text stattdessen.
-  Letzter Commit: `836f0da`. 295/295 Tests grün.
+- v6 Bildrendering: Bugs #35–#52 (Positionierung, Skalierung, Transparenz, Halbblock- UND
+  Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung,
+  SetWindow(0)-Cursor-Wiederherstellung, fensteruebergreifendes Compositing) gefixt und live/per
+  Trace getestet. **EINE offene, neu entdeckte Frage bleibt (voller Befund in Abschnitt 0.3):**
+  Kompass-9.-Ebene (`pic=481`, andere native Groesse als die anderen 8) setzt den Fenster-1-
+  Puffer zurueck, BEVOR Bug #52s Compositing greift — Kompass zeigt deshalb weiterhin nicht
+  seine volle Farbkomposition. Turn-Grenzen-Hypothese (statt Groessen-basiertes Reset) zu
+  pruefen, Regressionsrisiko gegen Bug #44 (Raum-Icon-Ersetzung) beachten. **Danach:**
+  Text-Umfliessen von Bildern (Bug #50) — groessere, separate Architekturfrage.
+  Letzter Commit: `e3b7751`. 304/304 Tests grün.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -1259,13 +1266,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 49 | **`TerminalGraphicIO.SetCursor` addierte `@set_cursor`s row/column-Operanden weiterhin direkt als Zeichenzellen zum (nach Bug #48 jetzt korrekt in Zellen umgerechneten) Fenster-Ursprung** — aber seit Bug #48 sendet das Spiel diese Operanden in ECHTEN PIXELN (dieselben "units" wie Fensterursprung/-größe, Standard §8.8), nicht mehr in Zellen. Per frischem `SKALD_IO_TRACE` zweifelsfrei nachgewiesen: `SetCursor(v6) win=1 row=9 col=129 ... -> target=(119,8)` — Spalte 119 von 120 (fast am rechten Rand) UND Zeile 8 (acht Zeilen TIEF im Haupttext von Fenster 0) statt der beabsichtigten Statuszeile. Sichtbar als schwarze Textblock-Artefakte, ein verrutschter `>`-Eingabeprompt mitten im Ausgabetext, und generell verwürfelte Cursor-Positionen — PositionCursor (für Bilder) war NICHT betroffen, da es über `PicCellScale()` einen komplett separaten, von Bug #48 unberührten Reso-basierten Umrechnungsweg nutzt | `SetCursor` konvertiert `row`/`column` jetzt direkt nach den `-1`/`-2`-Sonderfällen (Cursor aus/an) von Pixeln zu Zellen (`(row-1)/FontPixelHeight+1`, analog für column über `FontPixelWidth`), BEVOR die unveränderte, bereits zellenbasierte Logik darunter (negative Spalte = rechtsbündig, Fenster-Ursprung-Addition) läuft. Negative Spalten (Bug #39s Rechtsbündig-Konvention) werden als Pixel-Delta skaliert (`column/FontPixelWidth`), nicht als 1-basierte Position. Rechnung gegen den Trace verifiziert: row=9,col=129 ergibt jetzt Zelle row=1,col=17 statt der kaputten (8,119). Kein dedizierter Unit-Test (Console-Interaktion, wie bei `TerminalGraphicIO`s anderen Rendering-Methoden üblich nur per Live-Trace/Screenshot verifizierbar, nicht per Mock) — Build: 0 Fehler, 295/295 Tests grün (unverändert). **Live getestet: Statuszeile zeigt jetzt "Flatheadia"/Score korrekt oben rechts (vorher leer)** — klarer Fortschritt. **Separater, davon UNABHÄNGIGER Befund (noch offen, nicht gefixt):** Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) landen laut Trace BEIDE bei Ursprung (0,0) und überschreiben sich direkt zu Sitzungsbeginn — NICHT neu durch Bug #48 verursacht (dasselbe Muster findet sich identisch in JEDER früheren Trace-Sitzung dieses Projekts, auch lange vor Bug #48). Ursache: Fenster 1 bekommt über `split_window`/`window_size`/`move_window` NIE eine Höhe/Position ungleich dem Default (`Y=1 X=1 Height=0`) — bestätigt durch `ApplyWindowLayout`-Logübereinstimmung über ALLE bisherigen Testsitzungen hinweg. Fenster 0 wird dadurch nie nach unten verschoben, um Platz für Fenster 1 zu reservieren. Warum ZorkZero Fenster 1 nie explizit positioniert/dimensioniert, ist ungeklärt. **DRITTER, ebenfalls unabhängiger Befund (noch offen, NEU entdeckt beim selben Live-Test):** Die "Banquet Hall"-Überschrift in Fenster 0 landet bei `real=(0,14)` statt der erwarteten ~Zeile 9 (direkt nach dem 3-zeiligen Einleitungsabsatz) — sichtbar als große Lücke im Screenshot. Anders als beim Statuszeilen-Text (Fenster 1) gibt es hier KEINEN expliziten `SetCursor`-Aufruf im Trace zwischen dem letzten `WriteStyledTracked WRAP` (Zeile 7) und dem `Print`-Aufruf für "Banquet Hall" — die Zeile wird also rein durch NATÜRLICHEN Textfluss (vermutlich eingebettete Zeilenumbrüche im gedruckten String, oder Zeilen-Vorschub durch ein vorangehendes Bild) erreicht, NICHT durch Bug #49s Mechanismus. Zum Vergleich: VOR Bug #48/#49 lag dieselbe Stelle bei `real=(0,29)` (ganz unten im 30-Zeilen-Fenster) — der Wert hat sich also durch die Änderungen verschoben (nicht identisch geblieben), ist aber weiterhin falsch. Verdächtige Stellen für die nächste Untersuchung: `RenderSixel`s `rowsOccupied`-Berechnung (hängt an `FontPixelHeight`) oder `WriteStyledTracked`s Wortumbruch-Tracking (nutzt `GetWindowWidth`, seit Bug #48 pixel-konvertiert). **NICHT spekulativ patchen** — nächster Schritt: vollständigen (nicht auf "…" gekürzten) Print-Text zwischen Absatz und Überschrift einsehen bzw. gezielt zählen, wie viele Zeilenvorschübe zwischen `real=(115,7)` und `real=(0,14)` tatsächlich verarbeitet werden, um den Mechanismus zu isolieren |
 | 50 | **AUFGEKLÄRT (kein Bug):** `PrintLine()` (das `@new_line`-Opcode, Z-Machine-Standard §15) hatte als EINZIGE der Text-Ausgabe-Methoden KEIN `IoTrace`-Logging — anders als `Print()`/`WriteStyledTracked()`. Nach Ergänzung des Loggings zeigt ein `--story`-Direktstart (s. rechte Spalte) zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)` — GENAU wo die eigene Spalten-Rechnung es vorhersagt (2 Umbrüche, beide korrekt nachvollzogen) — und das Spiel ruft DANACH sechsmal `@new_line` auf (`PrintLine real=(0,9)` bis `real=(0,13)`), bevor "Banquet Hall" bei Zeile 14 gedruckt wird. Kein Cursor-Rechenfehler, keine Bug-#48/#49-Regression, keine ConPTY-Eigenheit (identischer 8-Zeilen-Sprung sowohl mit Sixel ALS AUCH mit `--graphics halfBlock` reproduziert, schließt Sixel-spezifische Ursachen aus). Das Spiel sendet ABSICHTLICH 6 Leerzeilen — mutmaßlich, damit bei einem ECHTEN v6-Interpreter (der Bild und Text NEBENEINANDER fließt, wie WinFrotz) der Text unterhalb der links stehenden Wappen-Grafik fortgesetzt wird. Skald STAPELT Bild und Text stattdessen (Bild zuerst, dann Text darunter) — dieselbe Leerraum-Reservierung wird dadurch zu sichtbar verschenktem Platz. **Das ist ein Rendering-Strategie-Unterschied (Bild-neben-Text vs. Bild-vor-Text), keine schnelle Korrektur** — ein echter Fix bedeutet, dass Fenster 0 während ein Bild in einer bestimmten Zeilen-Spanne aktiv ist, Text mit reduzierter Breite neben das Bild fließen lassen müsste statt es abzuwarten; nicht eigenständig umgesetzt, da deutlich größer im Umfang als ein Bugfix — Priorisierung liegt bei Alexander | `PrintLine()` loggt jetzt `win=`/`col=`/`real=` (vorher gar nicht instrumentiert). Zusätzlich NEU: CLI-Argument `--story <Datei>` (`Program.cs`/`TerminalApp.cs`) startet ein Spiel DIREKT ohne Hauptmenü und Story-Datei-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.Console-SelectionPrompts ließen sich nie zuverlässig per `AppActivate`/`SendKeys` navigieren; `--story ZorkZero.z6` macht das komplett überflüssig). `WriteStyled()` loggt jetzt FASTPATH/MARKUPPATH (bestätigt: Intro-Text nutzt durchgängig den Plain-`Console.Write`-Fastpath, kein Spectre-Markup beteiligt). Build: 0 Fehler, 295/295 Tests grün, Commit `54cfc06` |
 | 51 | **`TerminalIO.SetWindow(0)` verwendete `Console.SetCursorPosition(0, Math.Max(_upperLines+1, Console.CursorTop))`** — in v6 ist `_upperLines` (aus dem alten v3-5 Zwei-Fenster-Modell) praktisch immer 0, sodass der Ausdruck bei JEDEM Wechsel zurueck zu Fenster 0 auf Zeile 1 kollabierte, unabhaengig davon, wo Fenster-0-Text zuletzt tatsaechlich stand. Sichtbar als Text/Prompt, der nach jedem `set_window(1)`->`set_window(0)`-Wechsel (z.B. fuer die Statuszeilen-Aktualisierung nach jedem Zug) faelschlich in die Banner-/Statuszeile statt an die zuletzt aktive Fenster-0-Position sprang. Per `SKALD_IO_TRACE` zweifelsfrei bestaetigt: `SetWindow 1->0 done real=(0,1)` statt des erwarteten `real=(0,12)`. Trace-Instrumentierung (neuer `Action<string>? TraceLog`-Hook auf `ExecutionLoop`, durchgereicht ueber `GraphicMachine`, verdrahtet mit `IoTrace.Log` in `TerminalApp`) fuer `split_window`/`set_window`/`move_window`/`window_size` in dieser Sitzung ergaenzt, um die noch offene Fenster-1-Layout-Frage (s. Abschnitt 0.3) im naechsten Chat direkt untersuchen zu koennen | `TerminalIO.SetWindow` zu `virtual` gemacht. Override in `TerminalGraphicIO`: beim Verlassen von Fenster 0 wird die Cursor-Position gespeichert (`SafeCursorLeft()/SafeCursorTop()`); beim Betreten von Fenster 0 wird sie wiederhergestellt, geclampt auf mindestens den Fenster-0-Y-Ursprung (verhindert Landung in der Statuszeile beim allerersten Eintritt). Wiederherstellung ueber ANSI CUP (`Console.Write("\x1b[r;cH")` + expliziter `Flush()`), NICHT `Console.SetCursorPosition` — derselbe ConPTY Win32/VT-Desync wie Bug #46 verhinderte sonst, dass die Win32-Cursor-Bewegung beim VT-Kanal (und damit beim naechsten Text-Write) ankam. Build: 0 Fehler, **295/295 Tests gruen**, Commit `836f0da` |
+| 52 | **Fenster 0, 1 UND 7 werden von ZorkZero bewusst alle am selben Ursprung `Y=1 X=1` verankert** (per Trace bestaetigt: `Op_MoveWindow`/`Op_WindowSize` fuer alle drei Fenster, nur Breite/Hoehe unterscheiden sich) — ein legitimes v6-Layer-Modell, kein Origin-Bug. Der eigentliche Fehler: `DrawPicture` sandte pro Aufruf sofort eine EIGENSTAENDIGE Sixel-/Halbblock-Sequenz an den Terminal; der (bereits vor dieser Sitzung bestehende) EINZELNE global-geteilte Composite-Puffer (`_compositeKey`/`_compositeBuffer`, Bug #45/#47) trennte Bilder aus VERSCHIEDENEN Fenstern korrekt intern (unterschiedliche Groesse -> neuer Puffer), aber GENAU DESHALB wurden sie NIE zu einem gemeinsamen Bild vereint — das Fenster, das zuletzt zeichnete (z.B. Wappen-Icon `pic=2` in Fenster 0), ueberschrieb auf dem echten Terminal einfach die bereits gezeichneten Pixel eines FRUEHER gezeichneten Fensters (z.B. Kompass in Fenster 1) an derselben Bildschirmzeile. Alexanders Entscheidung bei der Architekturfrage: "Waehle die technisch flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-Aenderung" | `Skald.Sound.ImageCompositor` bekommt `OverAt(src,dst,offsetX,offsetY)` (Compositing an beliebigem Pixel-Offset, im Gegensatz zu `Over`s Gleichgroessen-Pflicht) und `ComposeOverlapping(layers,triggerWindow,cellW,cellH)` (findet ueberlappende Fenster in Zellen-AABB, vereint sie in Seq-Z-Order zu einem Bild) — beides console-frei, 9 neue Tests. `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch `_windowBuffers` (`Dictionary<int,WindowPictureBuffer>`, EINER pro Fenster, inkl. `NativeLayers` fuer kuenftige Resize-Repaints); dieselbe Pro-Fenster-Reset-Heuristik wie vorher bleibt unveraendert (kein Risiko fuer bestehendes Kompass-/Raum-Icon-Verhalten). `DrawPicture` aktualisiert den eigenen Fensterpuffer, `ComposeAndRender` fragt danach `ImageCompositor.ComposeOverlapping`, ob ein ANDERES Fenster ueberlappt, und rendert im Ueberlappungsfall die vereinte Union statt nur des eigenen Bildes. `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine explizite `(col,row)`-Zielposition (statt sich auf `PositionCursor`s Ziel zu verlassen) und schreiben ihre eigene ANSI-CUP-Positionierung. `EraseWindow` verallgemeinert (`-1`/`-2` leert alle Fensterpuffer, `EraseWindow(n)` nur den von Fenster `n`, vorher hartcodiert nur Fenster 1). **Trace-verifiziert:** Fenster-1-Puffer 30x17px + Fenster-0-Puffer (`pic=2`) 126x84px, beide bei Zelle (0,0) -> berechnete Union 16x6 Zellen = 128x96px; Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle. Build: 0 Fehler, **304/304 Tests gruen** (295+9 neue), Commit `e3b7751`. **Neuer, unabhaengiger Folgebefund (Bug #53, noch offen):** Kompass-9.-Ebene setzt die anderen 8 innerhalb von Fenster 1 selbst zurueck, bevor dieser Fix ueberhaupt greift — s. Abschnitt 0.3 |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (295 Tests)
+- **Tests:** `dotnet test Skald.sln` (304 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1387,8 +1395,9 @@ src/Skald.Sound/
                                         Colour-Types 0/2/3/4/6; tRNS-Transparenz (Bug #43)
   SixelEncoder.cs                    ✅ 6x6x6-Farbwuerfel-Quantisierung, RLE, Alpha-Schwelle,
                                         DCS-Einleitung mit P2=1 (Bug #43) (siehe Abschnitt 6)
-  ImageCompositor.cs                  ✅ Alpha-Compositing ("src over dst") fuer Halbblock-
-                                        Mehrfach-Ebenen-Bilder, Console-frei & testbar (Bug #45)
+  ImageCompositor.cs                  ✅ Alpha-Compositing ("src over dst") + `OverAt` (beliebiger
+                                        Offset) + `ComposeOverlapping` (fensteruebergreifende
+                                        Z-Order-Vereinigung), console-frei & testbar (Bug #45/#52)
 
 src/Skald.Persistence/
   Skald.Persistence.csproj
@@ -1400,7 +1409,7 @@ src/Skald.Terminal/
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix; `--story <Datei>`-Flag (Direktstart, umgeht Hauptmenü)
   TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `CompositeLayer`-Alpha-Puffer für BEIDE Renderpfade (Bug #45/#47); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung für Fenster 0 (Bug #51)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
@@ -1438,9 +1447,12 @@ src/Skald.Tests/
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
   PngDecoderTests.cs                   ✅ 4 Tests (tRNS-Transparenz Color-Type 3, 4-Bit-Packing, kurzer tRNS-Chunk) — gegen echte ZorkZero.blb-Bytes verifiziert
   GraphicMachineHeaderTests.cs          ✅ 3 Tests (Bug #48: pixeläquivalente Header-Werte bei realem Font-Pixel-Host vs. 1x1-Default-Fallback, WindowManager-Initialise mit echten Pixel-Dimensionen)
-  ImageCompositorTests.cs              ✅ 5 Tests (Over: opak, voll transparent, beide transparent,
-                                        9-Ebenen-Regression, Size-Mismatch-Throw) (Bug #45)
-  ... (weitere Testdateien, 295 Tests gesamt)
+  ImageCompositorTests.cs              ✅ 14 Tests: `Over` (opak, voll transparent, beide
+                                        transparent, 9-Ebenen-Regression, Size-Mismatch-Throw,
+                                        Bug #45); `OverAt`/`ComposeOverlapping` (4+5 Tests,
+                                        Offset-Compositing, Clipping, Ueberlappungs-Erkennung,
+                                        Z-Order nach Seq, Fast-Path ohne Ueberlappung, Bug #52)
+  ... (weitere Testdateien, 304 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -1485,36 +1497,48 @@ ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBloc
 
 ---
 
-*Letzte Aktualisierung: Bug #51 gefunden, gefixt und live per SKALD_IO_TRACE verifiziert.
-`TerminalIO.SetWindow(0)` setzte den Cursor ueber `Math.Max(_upperLines+1, Console.CursorTop)`,
-was in v6 (`_upperLines` praktisch immer 0) bei jedem Ruecksprung zu Fenster 0 auf Zeile 1
-kollabierte, statt an die zuletzt aktive Fenster-0-Position zurueckzukehren. Fix: `SetWindow`
-virtual gemacht, `TerminalGraphicIO`-Override speichert/restauriert die Cursor-Position beim
-Fenster-0-Wechsel, Wiederherstellung ueber ANSI CUP statt `Console.SetCursorPosition` (derselbe
-ConPTY Win32/VT-Desync wie Bug #46). Trace-Beweis: `SetWindow 1->0 done real=(0,12)` statt
-vorher `real=(0,1)`; `>`-Prompt landet jetzt korrekt nach dem Raumtext (Screenshot bestaetigt).
+*Letzte Aktualisierung: Bug #52 gefunden, gefixt, per Trace verifiziert und gepusht.
+ZorkZero verankert Fenster 0, 1 UND 7 bewusst am selben Ursprung `Y=1 X=1` (Layer-Modell,
+kein Origin-Bug) — der eigentliche Fehler war, dass `DrawPicture` pro Aufruf sofort eine
+eigenstaendige Sixel-/Halbblock-Sequenz an den Terminal schickte, sodass ein spaeter
+gezeichnetes Fenster ein frueher gezeichnetes an derselben Bildschirmzeile ueberschrieb, statt
+sich damit zu einem Bild zu vermischen. Auf Alexanders Anweisung ("waehle die technisch
+flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-
+Aenderung") umgesetzt: persistente Pro-Fenster-Bildpuffer (`_windowBuffers`, ersetzt den
+frueheren einzelnen globalen Puffer) + expliziter Z-Order-Compositing-Schritt
+(`Skald.Sound.ImageCompositor.ComposeOverlapping`, neu, console-frei & unit-getestet) direkt
+vor dem tatsaechlichen Sixel-/Halbblock-Senden. Jeder Fensterpuffer haelt zusaetzlich seine
+unskalierten `NativeLayers`, damit eine kuenftige Live-Resize-Repaint-Funktion jedes Fenster
+bei neuer Konsolengroesse aus den Rohdaten neu aufbauen koennte, statt einen bereits skalierten
+Puffer zurueckskalieren zu muessen — noch nicht aktiv genutzt (kein Resize-Event-Hook
+vorhanden), aber als Grundlage bewusst mitgebaut.
 
-**Neu, fuer kuenftige Sitzungen nuetzlich:** `Action<string>? TraceLog`-Hook auf `ExecutionLoop`
-(durchgereicht ueber `GraphicMachine`, verdrahtet mit `IoTrace.Log` in `TerminalApp`) loggt jetzt
-`split_window`/`set_window`/`move_window`/`window_size` direkt im Trace, ohne dass `Skald.Core`
-von `Skald.Terminal` abhaengen muss.
+**Trace-Beweis (nachgerechnet, nicht nur beobachtet):** Fenster-1-Puffer (30x17px, Zelle (0,0))
++ Fenster-0-Puffer `pic=2` (126x84px, Zelle (0,0)) → berechnete Union 16x6 Zellen = 128x96px;
+Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle — der rechnerische Beweis, dass
+beide Fenster tatsaechlich vereint wurden, statt dass eines das andere ueberschrieben haette.
 
-Build: 0 Fehler, 295/295 Tests gruen. Commit `836f0da` (Bug #51) gepusht.
+Build: 0 Fehler, **304/304 Tests gruen** (295 + 9 neue: 4 `OverAt`, 5 `ComposeOverlapping`).
+Commit `e3b7751` (Bug #52) gepusht, `CLAUDE.md`-Update in Commit `5343dcb`.
 
-**Zwei offene, unabhaengige Architekturfragen bleiben** (voller Befund in Abschnitt 0.3):
-1. **Prioritaet 1:** Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) ueberschreiben sich
-   auf derselben physischen Bildschirmzeile beim Sixel-Senden. **Kein Origin-/Positionierungsbug**
-   — per frischem Trace bestaetigt: ZorkZero verankert Fenster 0, 1 UND 7 bewusst alle am selben
-   Ursprung `Y=1 X=1` und unterscheidet nur ueber Breite/Hoehe (Layer-Modell, wie die 9
-   Kompass-Ebenen es intern bereits vormachen). Echte offene Frage: unser Rendering schickt pro
-   `DrawPicture`-Aufruf sofort eine eigenstaendige Sixel-Sequenz direkt an den Terminal: dadurch
-   ueberschreibt ein spaeter gezeichnetes Fenster ein frueher gezeichnetes an derselben Stelle,
-   statt sich damit zu einem Bild zu vermischen. Zwei Loesungsrichtungen (fensteruebergreifendes
-   Compositing vs. Pro-Fenster-Puffer + Z-Order-Compositing-Schritt) mit Alexander abzustimmen,
-   bevor implementiert wird — beide sind ein spuerbarer Umbau der Rendering-Pipeline.
-2. **Prioritaet 2 (danach):** Text-Umfliessen von Bildern (Bug #50) — groessere Architekturfrage,
-   siehe Abschnitt 0.3/16.
+**Bug #53 (NEU entdeckt waehrend der Bug-#52-Verifikation, noch NICHT gefixt):** Die 9.
+Kompass-Ebene (`pic=481`) hat eine abweichende native Groesse (10x7px statt 45x40px wie die
+anderen 8) — das triggert die (unveraenderte) Pro-Fenster-Reset-Heuristik "Positions- ODER
+Groessenwechsel → neuer Puffer" und verwirft dadurch die anderen 8 Ebenen INNERHALB von
+Fenster 1, BEVOR Bug #52s fensteruebergreifendes Compositing ueberhaupt zum Zug kommt — der
+Kompass zeigt deshalb weiterhin nicht seine volle Farbkomposition. Dieselbe Groessen-Pruefung
+ist aber auch das, was Bug #44s Raum-Icon-Ersetzung (neues Zimmer, neues Icon in anderer
+Groesse → muss das alte ERSETZEN, nicht damit vermischen) funktionieren laesst — ein simples
+Entfernen der Groessen-Bedingung wuerde Bug #44 mutmasslich regressieren. Hypothese: ein
+Turn-Grenzen-basiertes (statt Groessen-basiertes) Reset-Signal koennte beide Faelle richtig
+unterscheiden, da die 9 Kompass-Ebenen innerhalb weniger Sekunden VOR dem ersten Spielerzug
+zeichnen, waehrend Raum-Icons durch separate `@read`/`@read_char`-Zuggrenzen getrennt sind —
+NICHT umgesetzt, nur diagnostisch zu pruefen (voller Befund + Diagnose-Workflow in Abschnitt 0.3).
 
-**Naechster Schritt in neuem Chat:** Mit Alexander eine der zwei Compositing-Richtungen aus
-Abschnitt 0.3 abstimmen, dann implementieren. Nicht spekulativ patchen, ohne dass klar ist, ob
-Kompass und Wappen gleichzeitig sichtbar sein sollen.*
+**Offen bleibt danach:** Text-Umfliessen von Bildern (Bug #50) — groessere, separate
+Architekturfrage, s. Abschnitt 0.3/16.
+
+**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — frischen Trace mit mindestens
+einem Spielzug aufzeichnen und pruefen, ob zwischen Kompass-Aufbau und dem naechsten
+Raum-Icon-Draw tatsaechlich immer ein `@read`/`@read_char` liegt, BEVOR die Reset-Heuristik
+angefasst wird. Nicht spekulativ patchen.*
