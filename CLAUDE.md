@@ -150,11 +150,70 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: v6-Grafik-Debugging (ZorkZero) — Bug #52 gefixt (fensteruebergreifendes Compositing), Bug #53 neu entdeckt (offen)
+### 0.3 Aktueller Stand: KRITISCHER Absturz-Bug #54 gefixt (v6 `pull`-Opcode), Bug #53 (Kompass-Ebene) weiterhin offen
 
-**Zuletzt gepuscht: Commit `e3b7751` (Bug #52).** Bugs #43–#51 aus vorigen Sitzungen sind
-abgeschlossen (Bug #51: `SetWindow(0)` sprang faelschlich immer auf Zeile 1 statt zur zuletzt
-aktiven Fenster-0-Position zurueck — gefixt via `virtual SetWindow` + Save/Restore per ANSI CUP,
+**Zuletzt gepuscht: Commit `debbff1` (Bug #54).**
+
+**#54 — v6-`pull`-Opcode wurde IMMER nach v1-5-Semantik behandelt — zerstoerte den PC-Alignment
+fuer den Rest der Routine, Absturz oft erst VIELE Opcodes spaeter** (höchste Priorität dieser
+Sitzung, ENTDECKT beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren; Alexander
+lieferte den entscheidenden Hinweis, dass es sich um einen ECHTEN Absturz handelte, NICHT um
+ein fehlgeschlagenes Eingabe-Zustellungsproblem, wie zunaechst vermutet).
+
+Standard 1.1 §15 "pull" hat GRUNDVERSCHIEDENE Semantik je nach Version:
+- v1–5: `pull (variable)` — der EINE Operand IST direkt die Zielvariable. KEIN Store-Byte danach.
+- v6: `pull stack -> (result)` — der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener
+  Stack); der Wert wird in eine Variable geschrieben, die durch ein NACHFOLGENDES STORE-BYTE
+  angegeben wird — genau wie bei jedem anderen Store-Opcode (`add`, `loadw`, ...).
+
+`Op_Pull` lief immer den v1-5-Zweig, unabhaengig von der Version. Bei v6-Spielen bedeutete das:
+(1) die Stack-Tabellen-Adresse wurde faelschlich als rohe Variablennummer interpretiert, UND
+(2) das nachfolgende Store-Byte wurde nie gelesen — der PC blieb ein Byte zu kurz hinter der
+wahren naechsten Instruktion zurueck. JEDE weitere Dekodierung in dieser Routine las ab da
+stillschweigend Muell als vermeintlich neue Instruktion, bis der Fehler viele Opcodes spaeter
+als voellig unzusammenhaengender "Unknown opcode"-Absturz auftauchte — live reproduziert beim
+`south`-Befehl in ZorkZeros Banquet Hall:
+```
+Error: Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4 | trace: ... -> 0xF1D1:Op2/0x00(80,0)
+```
+`0xF1D1 + 3 Bytes = 0xF1D4` passt exakt zu einer 3-Byte-Langform-2OP-Instruktion, die aus dem
+STORE-BYTE der vorherigen (faelschlich verkuerzten) `pull`-Instruktion missdekodiert wurde.
+
+**Fix:** `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper
+fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet,
+Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-
+Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert (identischer Codepfad wie
+vorher).
+
+**Test-Fallstrick (fuer kuenftige Sitzungen dokumentiert):** Ein `MakeLoop(byte version, params
+byte[] code)`-UEBERLADUNG haette stillschweigend das ERSTE Opcode-Byte JEDES bestehenden
+`MakeLoop(0xNN, ...)`-Aufrufs als "version" statt als Code interpretiert (C# bevorzugt
+Normalform-Parametermatch gegenueber Params-Expansion) — fiel bei der Entwicklung als
+32-Test-Regression auf, behoben durch eigenen Methodennamen `MakeLoopVersioned` statt Ueberladung.
+
+**Trace-Verifikation:** Nach dem Fix uebersteht ZorkZero MEHRERE vollstaendige Spielzuege
+("south", "west", jeweils mit "You can't go that way"-Antwort + Ambiente-Text) ohne Absturz —
+vorher stuerzte es beim ALLERERSTEN Bewegungsversuch zuverlaessig ab. Build: 0 Fehler,
+**306/306 Tests gruen** (304 + 2 neue: v6-Default-Stack-`pull`, v6-benannter-Stack-`pull`).
+Commit `debbff1`, gepusht.
+
+**Einordnung:** Dieser Bug betraf vermutlich NICHT nur "south" in der Banquet Hall, sondern
+JEDE Verwendung von `pull` in JEDEM v6-Spiel — die Routine, die abstuerzte, hat vermutlich mit
+der Bewegungs-/Raumwechsel-Logik gar nichts direkt zu tun; `pull` wird vermutlich an vielen
+Stellen im Spielcode verwendet (z.B. fuer Timer-Queues, Statuszeilen-Buchhaltung). Ein
+spielbeendender Fehler dieser Art haette JEDEN weiteren Fortschritt in ZorkZero blockiert,
+unabhaengig von Bug #53 — daher hoechste Prioritaet, vor Bug #53 gefixt.
+
+**Bug #53 (Kompass-9.-Ebene) bleibt offen** — durch Bug #54 konnte noch kein Raumwechsel live
+verifiziert werden ("south"/"west" beide "You can't go that way" in der Banquet Hall, keine
+neue Raumbeschreibung erreicht); die Turn-Grenzen-Hypothese aus der letzten Sitzung ist damit
+WEITERHIN ungeprueft. Voller Befund unten (unveraendert seit letzter Sitzung).
+
+---
+
+**Vorherige Sitzung (Bug #52, weiterhin gueltig): Fensteruebergreifendes Compositing.**
+Bugs #43–#51 abgeschlossen (Bug #51: `SetWindow(0)` sprang faelschlich immer auf Zeile 1 statt zur
+zuletzt aktiven Fenster-0-Position zurueck — gefixt via `virtual SetWindow` + Save/Restore per ANSI CUP,
 siehe Abschnitt 16 fuer Details). In dieser Sitzung wurde die in 0.3 zuvor als offene
 Architekturfrage dokumentierte Fenster-1/0/7-Bildkollision gefixt:
 
@@ -418,6 +477,26 @@ Falls `Screenshot.exe` zwischenzeitlich wieder funktioniert (vom Benutzer repara
 hat es Vorrang (einfacher, kein COM-Overhead) — das Fallback-Skript als Notnagel im Hinterkopf
 behalten, nicht löschen.
 
+**NEU (Bug-#54-Sitzung): `wt.exe new-tab --title X` setzt nur den ANFANGS-Titel — sobald
+`dotnet run` den Prozess uebernimmt, benennt Windows Terminal den Tab automatisch um** (z.B. zu
+"pwsh in Skald.Terminal", basierend auf Shell-Name + aktuellem Arbeitsverzeichnis). Ein
+`AppActivate("MeinTitel")` mit dem URSPRUENGLICH gesetzten `--title`-Wert kann dadurch NACH
+Sitzungsbeginn ploetzlich `False` zurueckgeben, obwohl das Fenster existiert — IMMER kurz vor
+jedem `AppActivate`-Versuch `Screenshot.exe --list-windows` aufrufen und den AKTUELLEN Titel
+verwenden, nicht blind den urspruenglich gesetzten.
+
+**Wichtige Korrektur (ebenfalls Bug-#54-Sitzung): Ein scheinbar "fehlgeschlagener"
+Eingabe-Zustellungsversuch (Trace-Datei waechst nach `AppActivate`+`SendKeys` nicht weiter) kann
+auch bedeuten, dass die Eingabe SEHR WOHL ankam, aber einen ECHTEN Interpreter-Absturz ausgeloest
+hat** — nach einem Absturz kehrt `TerminalApp` zum "Spiel beendet, beliebige Taste..."-Bildschirm
+zurueck, der NICHT durch die getracte `IZMachineIO` laeuft, wodurch die Trace-Datei fuer immer
+stillsteht, obwohl die App normal reagiert. **Bevor man auf ein Eingabe-Zustellungsproblem
+schliesst: IMMER zuerst per Screenshot pruefen, ob eine Fehlermeldung/"Spiel beendet"-Bildschirm
+sichtbar ist**, statt mehrere Zustellungs-Workarounds (Click, `Windows-MCP:Type`, erneutes
+`SendKeys`) blind durchzuprobieren — in dieser Sitzung fuehrte genau diese Fehlannahme dazu,
+dass ein echter, kritischer Bug (#54) zunaechst als Tooling-Problem missgedeutet wurde, bis
+Alexander den Bildschirminhalt direkt mitteilte.
+
 ### 0.6 Bestehende Diagnose-Werkzeuge (aus vorigen Sitzungen, weiterhin gültig)
 
 **`--story <Datei>` CLI-Argument (NEU, löst Abschnitt 0.5s GUI-Automatisierungsproblem dauerhaft):**
@@ -514,7 +593,7 @@ sichtbar wurde.
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 304/304 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 306/306 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -1169,16 +1248,19 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
+- **KRITISCH, gefixt:** Bug #54 (v6-`pull`-Opcode-Absturz) — spielbeendender "Unknown opcode"-
+  Crash bei JEDER Verwendung von `pull` in v6, gefunden beim Versuch, Bug #53 zu verifizieren.
+  Gefixt, live per Trace bestaetigt (mehrere Spielzuege ohne Absturz). Commit `debbff1`.
 - v6 Bildrendering: Bugs #35–#52 (Positionierung, Skalierung, Transparenz, Halbblock- UND
   Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung,
   SetWindow(0)-Cursor-Wiederherstellung, fensteruebergreifendes Compositing) gefixt und live/per
-  Trace getestet. **EINE offene, neu entdeckte Frage bleibt (voller Befund in Abschnitt 0.3):**
-  Kompass-9.-Ebene (`pic=481`, andere native Groesse als die anderen 8) setzt den Fenster-1-
-  Puffer zurueck, BEVOR Bug #52s Compositing greift — Kompass zeigt deshalb weiterhin nicht
-  seine volle Farbkomposition. Turn-Grenzen-Hypothese (statt Groessen-basiertes Reset) zu
-  pruefen, Regressionsrisiko gegen Bug #44 (Raum-Icon-Ersetzung) beachten. **Danach:**
-  Text-Umfliessen von Bildern (Bug #50) — groessere, separate Architekturfrage.
-  Letzter Commit: `e3b7751`. 304/304 Tests grün.
+  Trace getestet. **EINE offene Frage bleibt (voller Befund in Abschnitt 0.3):** Kompass-9.-Ebene
+  (`pic=481`, andere native Groesse als die anderen 8) setzt den Fenster-1-Puffer zurueck, BEVOR
+  Bug #52s Compositing greift — Kompass zeigt deshalb weiterhin nicht seine volle Farbkomposition.
+  Turn-Grenzen-Hypothese noch UNGEPRUEFT (Bug #54 blockierte den geplanten Verifikations-
+  Spielzug; "south"/"west" in der Banquet Hall beide "You can't go that way", kein Raumwechsel
+  erreicht). **Danach:** Text-Umfliessen von Bildern (Bug #50) — groessere, separate
+  Architekturfrage. Letzter Commit: `debbff1`. 306/306 Tests grün.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -1267,13 +1349,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 50 | **AUFGEKLÄRT (kein Bug):** `PrintLine()` (das `@new_line`-Opcode, Z-Machine-Standard §15) hatte als EINZIGE der Text-Ausgabe-Methoden KEIN `IoTrace`-Logging — anders als `Print()`/`WriteStyledTracked()`. Nach Ergänzung des Loggings zeigt ein `--story`-Direktstart (s. rechte Spalte) zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)` — GENAU wo die eigene Spalten-Rechnung es vorhersagt (2 Umbrüche, beide korrekt nachvollzogen) — und das Spiel ruft DANACH sechsmal `@new_line` auf (`PrintLine real=(0,9)` bis `real=(0,13)`), bevor "Banquet Hall" bei Zeile 14 gedruckt wird. Kein Cursor-Rechenfehler, keine Bug-#48/#49-Regression, keine ConPTY-Eigenheit (identischer 8-Zeilen-Sprung sowohl mit Sixel ALS AUCH mit `--graphics halfBlock` reproduziert, schließt Sixel-spezifische Ursachen aus). Das Spiel sendet ABSICHTLICH 6 Leerzeilen — mutmaßlich, damit bei einem ECHTEN v6-Interpreter (der Bild und Text NEBENEINANDER fließt, wie WinFrotz) der Text unterhalb der links stehenden Wappen-Grafik fortgesetzt wird. Skald STAPELT Bild und Text stattdessen (Bild zuerst, dann Text darunter) — dieselbe Leerraum-Reservierung wird dadurch zu sichtbar verschenktem Platz. **Das ist ein Rendering-Strategie-Unterschied (Bild-neben-Text vs. Bild-vor-Text), keine schnelle Korrektur** — ein echter Fix bedeutet, dass Fenster 0 während ein Bild in einer bestimmten Zeilen-Spanne aktiv ist, Text mit reduzierter Breite neben das Bild fließen lassen müsste statt es abzuwarten; nicht eigenständig umgesetzt, da deutlich größer im Umfang als ein Bugfix — Priorisierung liegt bei Alexander | `PrintLine()` loggt jetzt `win=`/`col=`/`real=` (vorher gar nicht instrumentiert). Zusätzlich NEU: CLI-Argument `--story <Datei>` (`Program.cs`/`TerminalApp.cs`) startet ein Spiel DIREKT ohne Hauptmenü und Story-Datei-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.Console-SelectionPrompts ließen sich nie zuverlässig per `AppActivate`/`SendKeys` navigieren; `--story ZorkZero.z6` macht das komplett überflüssig). `WriteStyled()` loggt jetzt FASTPATH/MARKUPPATH (bestätigt: Intro-Text nutzt durchgängig den Plain-`Console.Write`-Fastpath, kein Spectre-Markup beteiligt). Build: 0 Fehler, 295/295 Tests grün, Commit `54cfc06` |
 | 51 | **`TerminalIO.SetWindow(0)` verwendete `Console.SetCursorPosition(0, Math.Max(_upperLines+1, Console.CursorTop))`** — in v6 ist `_upperLines` (aus dem alten v3-5 Zwei-Fenster-Modell) praktisch immer 0, sodass der Ausdruck bei JEDEM Wechsel zurueck zu Fenster 0 auf Zeile 1 kollabierte, unabhaengig davon, wo Fenster-0-Text zuletzt tatsaechlich stand. Sichtbar als Text/Prompt, der nach jedem `set_window(1)`->`set_window(0)`-Wechsel (z.B. fuer die Statuszeilen-Aktualisierung nach jedem Zug) faelschlich in die Banner-/Statuszeile statt an die zuletzt aktive Fenster-0-Position sprang. Per `SKALD_IO_TRACE` zweifelsfrei bestaetigt: `SetWindow 1->0 done real=(0,1)` statt des erwarteten `real=(0,12)`. Trace-Instrumentierung (neuer `Action<string>? TraceLog`-Hook auf `ExecutionLoop`, durchgereicht ueber `GraphicMachine`, verdrahtet mit `IoTrace.Log` in `TerminalApp`) fuer `split_window`/`set_window`/`move_window`/`window_size` in dieser Sitzung ergaenzt, um die noch offene Fenster-1-Layout-Frage (s. Abschnitt 0.3) im naechsten Chat direkt untersuchen zu koennen | `TerminalIO.SetWindow` zu `virtual` gemacht. Override in `TerminalGraphicIO`: beim Verlassen von Fenster 0 wird die Cursor-Position gespeichert (`SafeCursorLeft()/SafeCursorTop()`); beim Betreten von Fenster 0 wird sie wiederhergestellt, geclampt auf mindestens den Fenster-0-Y-Ursprung (verhindert Landung in der Statuszeile beim allerersten Eintritt). Wiederherstellung ueber ANSI CUP (`Console.Write("\x1b[r;cH")` + expliziter `Flush()`), NICHT `Console.SetCursorPosition` — derselbe ConPTY Win32/VT-Desync wie Bug #46 verhinderte sonst, dass die Win32-Cursor-Bewegung beim VT-Kanal (und damit beim naechsten Text-Write) ankam. Build: 0 Fehler, **295/295 Tests gruen**, Commit `836f0da` |
 | 52 | **Fenster 0, 1 UND 7 werden von ZorkZero bewusst alle am selben Ursprung `Y=1 X=1` verankert** (per Trace bestaetigt: `Op_MoveWindow`/`Op_WindowSize` fuer alle drei Fenster, nur Breite/Hoehe unterscheiden sich) — ein legitimes v6-Layer-Modell, kein Origin-Bug. Der eigentliche Fehler: `DrawPicture` sandte pro Aufruf sofort eine EIGENSTAENDIGE Sixel-/Halbblock-Sequenz an den Terminal; der (bereits vor dieser Sitzung bestehende) EINZELNE global-geteilte Composite-Puffer (`_compositeKey`/`_compositeBuffer`, Bug #45/#47) trennte Bilder aus VERSCHIEDENEN Fenstern korrekt intern (unterschiedliche Groesse -> neuer Puffer), aber GENAU DESHALB wurden sie NIE zu einem gemeinsamen Bild vereint — das Fenster, das zuletzt zeichnete (z.B. Wappen-Icon `pic=2` in Fenster 0), ueberschrieb auf dem echten Terminal einfach die bereits gezeichneten Pixel eines FRUEHER gezeichneten Fensters (z.B. Kompass in Fenster 1) an derselben Bildschirmzeile. Alexanders Entscheidung bei der Architekturfrage: "Waehle die technisch flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-Aenderung" | `Skald.Sound.ImageCompositor` bekommt `OverAt(src,dst,offsetX,offsetY)` (Compositing an beliebigem Pixel-Offset, im Gegensatz zu `Over`s Gleichgroessen-Pflicht) und `ComposeOverlapping(layers,triggerWindow,cellW,cellH)` (findet ueberlappende Fenster in Zellen-AABB, vereint sie in Seq-Z-Order zu einem Bild) — beides console-frei, 9 neue Tests. `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch `_windowBuffers` (`Dictionary<int,WindowPictureBuffer>`, EINER pro Fenster, inkl. `NativeLayers` fuer kuenftige Resize-Repaints); dieselbe Pro-Fenster-Reset-Heuristik wie vorher bleibt unveraendert (kein Risiko fuer bestehendes Kompass-/Raum-Icon-Verhalten). `DrawPicture` aktualisiert den eigenen Fensterpuffer, `ComposeAndRender` fragt danach `ImageCompositor.ComposeOverlapping`, ob ein ANDERES Fenster ueberlappt, und rendert im Ueberlappungsfall die vereinte Union statt nur des eigenen Bildes. `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine explizite `(col,row)`-Zielposition (statt sich auf `PositionCursor`s Ziel zu verlassen) und schreiben ihre eigene ANSI-CUP-Positionierung. `EraseWindow` verallgemeinert (`-1`/`-2` leert alle Fensterpuffer, `EraseWindow(n)` nur den von Fenster `n`, vorher hartcodiert nur Fenster 1). **Trace-verifiziert:** Fenster-1-Puffer 30x17px + Fenster-0-Puffer (`pic=2`) 126x84px, beide bei Zelle (0,0) -> berechnete Union 16x6 Zellen = 128x96px; Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle. Build: 0 Fehler, **304/304 Tests gruen** (295+9 neue), Commit `e3b7751`. **Neuer, unabhaengiger Folgebefund (Bug #53, noch offen):** Kompass-9.-Ebene setzt die anderen 8 innerhalb von Fenster 1 selbst zurueck, bevor dieser Fix ueberhaupt greift — s. Abschnitt 0.3 |
+| 54 | **v6-`pull`-Opcode (Standard 1.1 §15) wurde IMMER nach v1-5-Semantik behandelt.** v1-5: `pull (variable)` -- der EINE Operand ist direkt die Zielvariable, kein Store-Byte. v6: `pull stack -> (result)` -- der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener Stack), der Wert wird via NACHFOLGENDEM STORE-BYTE gespeichert, genau wie bei jedem anderen Store-Opcode. `Op_Pull` lief immer den v1-5-Zweig: die Stack-Adresse wurde faelschlich als rohe Variablennummer interpretiert UND das Store-Byte nie gelesen -- der PC blieb ein Byte zu kurz, jede weitere Dekodierung in der Routine las ab da Muell, bis viele Opcodes spaeter ein voellig unzusammenhaengender `Unknown opcode`-Absturz auftauchte. Live reproduziert beim `south`-Befehl in ZorkZeros Banquet Hall (`Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4`, wobei `0xF1D1+3=0xF1D4` exakt zu einer aus dem fehlenden Store-Byte missdekodierten 2OP-Instruktion passt). Entdeckt beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren -- zunaechst faelschlich als Eingabe-Zustellungsproblem missgedeutet (Trace wuchs nach dem Absturz nicht weiter, da die `Spiel beendet`-Bildschirmanzeige nicht durch die getracte `IZMachineIO` laeuft), bis Alexander den tatsaechlichen Bildschirminhalt mitteilte | `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet, Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert. Testfallstrick dokumentiert: eine `MakeLoop(byte version, params byte[] code)`-Ueberladung haette stillschweigend das erste Opcode-Byte JEDES bestehenden `MakeLoop(0xNN,...)`-Aufrufs als 'version' interpretiert (C# bevorzugt Normalform-Match ueber Params-Expansion) -- als 32-Test-Regression aufgefallen, behoben durch eigenen Methodennamen `MakeLoopVersioned`. **Live-verifiziert:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege (""south"", ""west"") ohne Absturz. 2 neue Tests. Build: 0 Fehler, **306/306 Tests gruen**, Commit `debbff1` |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (304 Tests)
+- **Tests:** `dotnet test Skald.sln` (306 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1343,7 +1426,8 @@ src/Skald.Core/
     ExecutionLoop.cs                 ✅ (ReadChar-Timeout, buf[1]-Fix; Instruktions-Trace-Ringpuffer
                                         für "Unknown opcode"/Div-durch-Null-Diagnose, s. unten;
                                         `TraceLog`-Hook (Bug #51) auf split_window/set_window/
-                                        move_window/window_size)
+                                        move_window/window_size; `Op_Pull` versions-verzweigt +
+                                        `PopUserStack`-Helper fuer v6 (Bug #54))
     OpcodeDispatcher.cs              ✅
     ZStack.cs                        ✅
   Config/
@@ -1437,7 +1521,11 @@ src/Skald.Tests/
   NullSoundPlayerTests.cs            ✅
   QuetzalServiceTests.cs             ✅
   ZHeaderTests.cs                    ✅
-  ExecutionLoopTests.cs              ✅
+  ExecutionLoopTests.cs              ✅ `MakeLoopVersioned`-Helper (Bug #54, bewusst KEINE
+                                        Ueberladung von `MakeLoop` — haette bestehende
+                                        `MakeLoop(0xNN,...)`-Aufrufe stillschweigend korrumpiert);
+                                        2 neue Tests: v6-Default-Stack-`pull`, v6-benannter-
+                                        Stack-`pull`
   ClassicMachineIntegrationTests.cs  ✅
   TerminalIOTests.cs                 ✅
   RealStoryTests.cs                   ✅ `FindStory()` robuste Aufwärtssuche (Bug #33);
@@ -1452,7 +1540,7 @@ src/Skald.Tests/
                                         Bug #45); `OverAt`/`ComposeOverlapping` (4+5 Tests,
                                         Offset-Compositing, Clipping, Ueberlappungs-Erkennung,
                                         Z-Order nach Seq, Fast-Path ohne Ueberlappung, Bug #52)
-  ... (weitere Testdateien, 304 Tests gesamt)
+  ... (weitere Testdateien, 306 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -1497,48 +1585,41 @@ ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBloc
 
 ---
 
-*Letzte Aktualisierung: Bug #52 gefunden, gefixt, per Trace verifiziert und gepusht.
-ZorkZero verankert Fenster 0, 1 UND 7 bewusst am selben Ursprung `Y=1 X=1` (Layer-Modell,
-kein Origin-Bug) — der eigentliche Fehler war, dass `DrawPicture` pro Aufruf sofort eine
-eigenstaendige Sixel-/Halbblock-Sequenz an den Terminal schickte, sodass ein spaeter
-gezeichnetes Fenster ein frueher gezeichnetes an derselben Bildschirmzeile ueberschrieb, statt
-sich damit zu einem Bild zu vermischen. Auf Alexanders Anweisung ("waehle die technisch
-flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-
-Aenderung") umgesetzt: persistente Pro-Fenster-Bildpuffer (`_windowBuffers`, ersetzt den
-frueheren einzelnen globalen Puffer) + expliziter Z-Order-Compositing-Schritt
-(`Skald.Sound.ImageCompositor.ComposeOverlapping`, neu, console-frei & unit-getestet) direkt
-vor dem tatsaechlichen Sixel-/Halbblock-Senden. Jeder Fensterpuffer haelt zusaetzlich seine
-unskalierten `NativeLayers`, damit eine kuenftige Live-Resize-Repaint-Funktion jedes Fenster
-bei neuer Konsolengroesse aus den Rohdaten neu aufbauen koennte, statt einen bereits skalierten
-Puffer zurueckskalieren zu muessen — noch nicht aktiv genutzt (kein Resize-Event-Hook
-vorhanden), aber als Grundlage bewusst mitgebaut.
+*Letzte Aktualisierung: KRITISCHER Absturz-Bug #54 gefunden, gefixt, per Trace verifiziert und
+gepusht. Beim Versuch, Bug #53 (Kompass-Frage) mit einem echten Spielzug zu verifizieren, stuerzte
+ZorkZero beim `south`-Befehl mit "Unknown opcode: class=Op2 op=0x00" ab — zunaechst faelschlich
+als Eingabe-Zustellungsproblem missgedeutet, bis Alexander den tatsaechlichen Absturz-Bildschirm
+mitteilte. Ursache: `Op_Pull` behandelte den v6-`pull`-Opcode (Standard 1.1 §15) IMMER nach
+v1-5-Semantik. v6s `pull stack -> (result)` hat aber ein NACHFOLGENDES STORE-BYTE (wie jeder
+andere Store-Opcode), das nie gelesen wurde — der PC blieb ein Byte zu kurz, jede weitere
+Dekodierung in der Routine las ab da Muell, bis der Fehler viele Opcodes spaeter als voellig
+unzusammenhaengender Absturz auftauchte. Fix: `Op_Pull` verzweigt jetzt auf `_mem.Header.Version
+>= 6`; neuer `PopUserStack`-Helper mit demselben Tabellen-Layout, das der bestehende
+`Op_PushStack` (EXT 0x18) bereits voraussetzt. v1-5-Verhalten unveraendert.
 
-**Trace-Beweis (nachgerechnet, nicht nur beobachtet):** Fenster-1-Puffer (30x17px, Zelle (0,0))
-+ Fenster-0-Puffer `pic=2` (126x84px, Zelle (0,0)) → berechnete Union 16x6 Zellen = 128x96px;
-Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle — der rechnerische Beweis, dass
-beide Fenster tatsaechlich vereint wurden, statt dass eines das andere ueberschrieben haette.
+**Trace-Verifikation:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege
+("south", "west", jeweils mit Antwort + Ambiente-Text) ohne Absturz — vorher stuerzte es beim
+ALLERERSTEN Bewegungsversuch zuverlaessig ab. Build: 0 Fehler, **306/306 Tests gruen**
+(304 + 2 neue). Commit `debbff1`, gepusht.
 
-Build: 0 Fehler, **304/304 Tests gruen** (295 + 9 neue: 4 `OverAt`, 5 `ComposeOverlapping`).
-Commit `e3b7751` (Bug #52) gepusht, `CLAUDE.md`-Update in Commit `5343dcb`.
+**Einordnung:** Dieser Bug betraf vermutlich JEDE Verwendung von `pull` in JEDEM v6-Spiel, nicht
+nur "south" in der Banquet Hall — ein spielbeendender Fehler dieser Art haette jeden weiteren
+Fortschritt blockiert, unabhaengig von Bug #53. Daher hoechste Prioritaet, vor Bug #53 gefixt.
 
-**Bug #53 (NEU entdeckt waehrend der Bug-#52-Verifikation, noch NICHT gefixt):** Die 9.
-Kompass-Ebene (`pic=481`) hat eine abweichende native Groesse (10x7px statt 45x40px wie die
-anderen 8) — das triggert die (unveraenderte) Pro-Fenster-Reset-Heuristik "Positions- ODER
-Groessenwechsel → neuer Puffer" und verwirft dadurch die anderen 8 Ebenen INNERHALB von
-Fenster 1, BEVOR Bug #52s fensteruebergreifendes Compositing ueberhaupt zum Zug kommt — der
-Kompass zeigt deshalb weiterhin nicht seine volle Farbkomposition. Dieselbe Groessen-Pruefung
-ist aber auch das, was Bug #44s Raum-Icon-Ersetzung (neues Zimmer, neues Icon in anderer
-Groesse → muss das alte ERSETZEN, nicht damit vermischen) funktionieren laesst — ein simples
-Entfernen der Groessen-Bedingung wuerde Bug #44 mutmasslich regressieren. Hypothese: ein
-Turn-Grenzen-basiertes (statt Groessen-basiertes) Reset-Signal koennte beide Faelle richtig
-unterscheiden, da die 9 Kompass-Ebenen innerhalb weniger Sekunden VOR dem ersten Spielerzug
-zeichnen, waehrend Raum-Icons durch separate `@read`/`@read_char`-Zuggrenzen getrennt sind —
-NICHT umgesetzt, nur diagnostisch zu pruefen (voller Befund + Diagnose-Workflow in Abschnitt 0.3).
+**Bug #53 (Kompass-9.-Ebene, `pic=481` setzt die anderen 8 zurueck) bleibt offen** — durch Bug #54
+konnte noch kein Raumwechsel live verifiziert werden ("south"/"west" beide "You can't go that
+way" in der Banquet Hall). Die Turn-Grenzen-Hypothese aus der letzten Sitzung ist damit
+WEITERHIN ungeprueft. Voller Befund in Abschnitt 0.3.
 
-**Offen bleibt danach:** Text-Umfliessen von Bildern (Bug #50) — groessere, separate
-Architekturfrage, s. Abschnitt 0.3/16.
+**Neuer GUI-Automatisierungs-Fallstrick dokumentiert (Abschnitt 0.5):** `wt.exe new-tab --title X`
+setzt nur den Anfangstitel — Windows Terminal benennt den Tab nach `dotnet run`-Start automatisch
+um (z.B. "pwsh in Skald.Terminal"). Und: ein scheinbar fehlgeschlagener Eingabe-Zustellungsversuch
+(Trace waechst nicht weiter) kann auch bedeuten, dass die Eingabe ankam, aber einen ECHTEN Absturz
+ausloeste — der "Spiel beendet"-Bildschirm laeuft nicht durch die getracte `IZMachineIO`. Immer
+zuerst per Screenshot pruefen, bevor man auf ein Tooling-Problem schliesst.
 
-**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — frischen Trace mit mindestens
-einem Spielzug aufzeichnen und pruefen, ob zwischen Kompass-Aufbau und dem naechsten
-Raum-Icon-Draw tatsaechlich immer ein `@read`/`@read_char` liegt, BEVOR die Reset-Heuristik
-angefasst wird. Nicht spekulativ patchen.*
+**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — einen Weg finden, in ZorkZero
+tatsaechlich den Raum zu wechseln (South/West werden in der Banquet Hall blockiert; ggf. andere
+Richtungen oder Interaktionen probieren), dann Trace nach `ReadLineAsync`/`ReadCharAsync` UND
+`WindowBuffer win=0 NEW` absuchen, um die Turn-Grenzen-Hypothese endlich zu pruefen. Nicht
+spekulativ patchen.*
