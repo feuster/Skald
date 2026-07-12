@@ -150,9 +150,60 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: KRITISCHER Absturz-Bug #54 gefixt (v6 `pull`-Opcode), Bug #53 (Kompass-Ebene) weiterhin offen
+### 0.3 Aktueller Stand: ZWEITER kritischer Absturz-Bug #55 gefixt (v6 `@restart`), Bug #53 (Kompass-Ebene) und Story-Skript-Kontext offen
 
-**Zuletzt gepuscht: Commit `debbff1` (Bug #54).**
+**Zuletzt gepuscht: Commit `687f4b6` (Bug #55).**
+
+**Wichtiger Kontext von Alexander zur Spielstory (fuer kuenftige Bug-#53-Verifikation):**
+ZorkZero beginnt als Diener am Hof von Lord Dimwit Flathead. Bewegung ist anfangs NICHT frei
+moeglich — man muss den vom Spieltext vorgegebenen Richtungen folgen, bis der Zauberer Megaboz
+auftaucht ("gaunt, bearded man"). `examine` ihn. Wenn alle unter die Tische tauchen, dasselbe tun.
+Nach dem Feuerball aufstehen und das Pergament nehmen. Nach wenigen weiteren Zuegen wechselt die
+Szene zum eigentlichen Spiel, 94 Jahre spaeter, als Nachfahre dieses Dieners. **Das erklaert,
+warum "south"/"west" in der Banquet Hall bisher "You can't go that way" ergaben** — kein Bug,
+sondern das Spiel-Skript selbst. Fuer den naechsten Bug-#53-Verifikationsversuch: dem Skript
+folgen (examine Megaboz, unter Tische tauchen, Pergament nehmen), NICHT beliebige Richtungen
+probieren.
+
+**#55 — ZWEITER kritischer Absturz-Bug: `@restart` in v6-Spielen endete IMMER mit "Fatal:
+@restart" statt neu zu starten** (von Alexander gemeldet: Tod in ZorkZero → RESTART am
+Game-Over-Prompt gewaehlt → Absturz statt Neustart).
+
+`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` —
+`ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter
+(`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in
+einen echten `Restart()`-Aufruf umwandeln kann. `ClassicMachine.Step()` macht das bereits korrekt
+(faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) — **`GraphicMachine.Step()` leitete
+nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch.** Die Exception lief dadurch bis
+zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der
+`"Fatal: {ex.Message}"` druckt (Message ist woertlich `"@restart"`) und die Sitzung beendet —
+exakt das gemeldete Symptom. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach
+dem Tod.
+
+**Fix:** `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie
+`ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)`
+(bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um.
+
+**Neuer Test (`GraphicMachineRestartTests.cs`):** Bootet eine minimale, TATSAECHLICH ausfuehrbare
+v6-Story, deren erste Instruktion der Restart-Opcode ist; verunreinigt vorher ein
+Dynamic-Memory-Canary-Byte; verifiziert, dass `Step()` erfolgreich zurueckkehrt (nicht wirft/
+fehlschlaegt), das Canary-Byte auf den ORIGINALWERT zurueckgesetzt wird (Beweis fuer einen ECHTEN
+`Restart()`-Lauf, kein No-Op) und der PC korrekt zum Einstiegspunkt zurueckkehrt.
+
+**Live-Verifikation versucht, aber diese Sitzung nicht abschliessend** — Eingabe-Zustellung in der
+automatisierten Test-Konsole hakte unabhaengig vom Fix selbst (s. Abschnitt 0.5 fuer Details);
+der Unit-Test deckt den kompletten Mechanismus (Exception geworfen → gefangen → `Restart()` →
+Speicher zurueckgesetzt → PC neu ausgerichtet) mit hoher Zuversicht ab. Alexander kann live ueber
+seine eigene interaktive Sitzung bestaetigen.
+
+Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer). Commit `687f4b6`, gepusht.
+
+**Bug #53 (Kompass-9.-Ebene) bleibt weiterhin offen und ungeprueft** — jetzt mit klarem Weg zur
+Verifikation dank des Story-Kontexts oben. Voller Befund unten (unveraendert).
+
+---
+
+**Vorletzte Sitzung (Bug #54, weiterhin gueltig): v6-`pull`-Absturz.**
 
 **#54 — v6-`pull`-Opcode wurde IMMER nach v1-5-Semantik behandelt — zerstoerte den PC-Alignment
 fuer den Rest der Routine, Absturz oft erst VIELE Opcodes spaeter** (höchste Priorität dieser
@@ -593,7 +644,7 @@ sichtbar wurde.
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 306/306 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 307/307 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -1248,6 +1299,11 @@ Byte-Adresse.
 ### Offene Punkte
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
+- **KRITISCH, gefixt:** Bug #55 (v6-`@restart`-Absturz) — `@restart` in JEDEM v6-Spiel endete
+  mit "Fatal: @restart" statt neu zu starten (`GraphicMachine.Step()` fing die dafuer absichtlich
+  geworfene `ZMachineRestartException` nicht ab, anders als `ClassicMachine.Step()`). Gefixt,
+  per neuem Unit-Test verifiziert (Live-Verifikation diese Sitzung inkonklusiv, s. Abschnitt 0.5).
+  Commit `687f4b6`.
 - **KRITISCH, gefixt:** Bug #54 (v6-`pull`-Opcode-Absturz) — spielbeendender "Unknown opcode"-
   Crash bei JEDER Verwendung von `pull` in v6, gefunden beim Versuch, Bug #53 zu verifizieren.
   Gefixt, live per Trace bestaetigt (mehrere Spielzuege ohne Absturz). Commit `debbff1`.
@@ -1350,13 +1406,14 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 51 | **`TerminalIO.SetWindow(0)` verwendete `Console.SetCursorPosition(0, Math.Max(_upperLines+1, Console.CursorTop))`** — in v6 ist `_upperLines` (aus dem alten v3-5 Zwei-Fenster-Modell) praktisch immer 0, sodass der Ausdruck bei JEDEM Wechsel zurueck zu Fenster 0 auf Zeile 1 kollabierte, unabhaengig davon, wo Fenster-0-Text zuletzt tatsaechlich stand. Sichtbar als Text/Prompt, der nach jedem `set_window(1)`->`set_window(0)`-Wechsel (z.B. fuer die Statuszeilen-Aktualisierung nach jedem Zug) faelschlich in die Banner-/Statuszeile statt an die zuletzt aktive Fenster-0-Position sprang. Per `SKALD_IO_TRACE` zweifelsfrei bestaetigt: `SetWindow 1->0 done real=(0,1)` statt des erwarteten `real=(0,12)`. Trace-Instrumentierung (neuer `Action<string>? TraceLog`-Hook auf `ExecutionLoop`, durchgereicht ueber `GraphicMachine`, verdrahtet mit `IoTrace.Log` in `TerminalApp`) fuer `split_window`/`set_window`/`move_window`/`window_size` in dieser Sitzung ergaenzt, um die noch offene Fenster-1-Layout-Frage (s. Abschnitt 0.3) im naechsten Chat direkt untersuchen zu koennen | `TerminalIO.SetWindow` zu `virtual` gemacht. Override in `TerminalGraphicIO`: beim Verlassen von Fenster 0 wird die Cursor-Position gespeichert (`SafeCursorLeft()/SafeCursorTop()`); beim Betreten von Fenster 0 wird sie wiederhergestellt, geclampt auf mindestens den Fenster-0-Y-Ursprung (verhindert Landung in der Statuszeile beim allerersten Eintritt). Wiederherstellung ueber ANSI CUP (`Console.Write("\x1b[r;cH")` + expliziter `Flush()`), NICHT `Console.SetCursorPosition` — derselbe ConPTY Win32/VT-Desync wie Bug #46 verhinderte sonst, dass die Win32-Cursor-Bewegung beim VT-Kanal (und damit beim naechsten Text-Write) ankam. Build: 0 Fehler, **295/295 Tests gruen**, Commit `836f0da` |
 | 52 | **Fenster 0, 1 UND 7 werden von ZorkZero bewusst alle am selben Ursprung `Y=1 X=1` verankert** (per Trace bestaetigt: `Op_MoveWindow`/`Op_WindowSize` fuer alle drei Fenster, nur Breite/Hoehe unterscheiden sich) — ein legitimes v6-Layer-Modell, kein Origin-Bug. Der eigentliche Fehler: `DrawPicture` sandte pro Aufruf sofort eine EIGENSTAENDIGE Sixel-/Halbblock-Sequenz an den Terminal; der (bereits vor dieser Sitzung bestehende) EINZELNE global-geteilte Composite-Puffer (`_compositeKey`/`_compositeBuffer`, Bug #45/#47) trennte Bilder aus VERSCHIEDENEN Fenstern korrekt intern (unterschiedliche Groesse -> neuer Puffer), aber GENAU DESHALB wurden sie NIE zu einem gemeinsamen Bild vereint — das Fenster, das zuletzt zeichnete (z.B. Wappen-Icon `pic=2` in Fenster 0), ueberschrieb auf dem echten Terminal einfach die bereits gezeichneten Pixel eines FRUEHER gezeichneten Fensters (z.B. Kompass in Fenster 1) an derselben Bildschirmzeile. Alexanders Entscheidung bei der Architekturfrage: "Waehle die technisch flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-Aenderung" | `Skald.Sound.ImageCompositor` bekommt `OverAt(src,dst,offsetX,offsetY)` (Compositing an beliebigem Pixel-Offset, im Gegensatz zu `Over`s Gleichgroessen-Pflicht) und `ComposeOverlapping(layers,triggerWindow,cellW,cellH)` (findet ueberlappende Fenster in Zellen-AABB, vereint sie in Seq-Z-Order zu einem Bild) — beides console-frei, 9 neue Tests. `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch `_windowBuffers` (`Dictionary<int,WindowPictureBuffer>`, EINER pro Fenster, inkl. `NativeLayers` fuer kuenftige Resize-Repaints); dieselbe Pro-Fenster-Reset-Heuristik wie vorher bleibt unveraendert (kein Risiko fuer bestehendes Kompass-/Raum-Icon-Verhalten). `DrawPicture` aktualisiert den eigenen Fensterpuffer, `ComposeAndRender` fragt danach `ImageCompositor.ComposeOverlapping`, ob ein ANDERES Fenster ueberlappt, und rendert im Ueberlappungsfall die vereinte Union statt nur des eigenen Bildes. `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine explizite `(col,row)`-Zielposition (statt sich auf `PositionCursor`s Ziel zu verlassen) und schreiben ihre eigene ANSI-CUP-Positionierung. `EraseWindow` verallgemeinert (`-1`/`-2` leert alle Fensterpuffer, `EraseWindow(n)` nur den von Fenster `n`, vorher hartcodiert nur Fenster 1). **Trace-verifiziert:** Fenster-1-Puffer 30x17px + Fenster-0-Puffer (`pic=2`) 126x84px, beide bei Zelle (0,0) -> berechnete Union 16x6 Zellen = 128x96px; Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle. Build: 0 Fehler, **304/304 Tests gruen** (295+9 neue), Commit `e3b7751`. **Neuer, unabhaengiger Folgebefund (Bug #53, noch offen):** Kompass-9.-Ebene setzt die anderen 8 innerhalb von Fenster 1 selbst zurueck, bevor dieser Fix ueberhaupt greift — s. Abschnitt 0.3 |
 | 54 | **v6-`pull`-Opcode (Standard 1.1 §15) wurde IMMER nach v1-5-Semantik behandelt.** v1-5: `pull (variable)` -- der EINE Operand ist direkt die Zielvariable, kein Store-Byte. v6: `pull stack -> (result)` -- der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener Stack), der Wert wird via NACHFOLGENDEM STORE-BYTE gespeichert, genau wie bei jedem anderen Store-Opcode. `Op_Pull` lief immer den v1-5-Zweig: die Stack-Adresse wurde faelschlich als rohe Variablennummer interpretiert UND das Store-Byte nie gelesen -- der PC blieb ein Byte zu kurz, jede weitere Dekodierung in der Routine las ab da Muell, bis viele Opcodes spaeter ein voellig unzusammenhaengender `Unknown opcode`-Absturz auftauchte. Live reproduziert beim `south`-Befehl in ZorkZeros Banquet Hall (`Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4`, wobei `0xF1D1+3=0xF1D4` exakt zu einer aus dem fehlenden Store-Byte missdekodierten 2OP-Instruktion passt). Entdeckt beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren -- zunaechst faelschlich als Eingabe-Zustellungsproblem missgedeutet (Trace wuchs nach dem Absturz nicht weiter, da die `Spiel beendet`-Bildschirmanzeige nicht durch die getracte `IZMachineIO` laeuft), bis Alexander den tatsaechlichen Bildschirminhalt mitteilte | `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet, Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert. Testfallstrick dokumentiert: eine `MakeLoop(byte version, params byte[] code)`-Ueberladung haette stillschweigend das erste Opcode-Byte JEDES bestehenden `MakeLoop(0xNN,...)`-Aufrufs als 'version' interpretiert (C# bevorzugt Normalform-Match ueber Params-Expansion) -- als 32-Test-Regression aufgefallen, behoben durch eigenen Methodennamen `MakeLoopVersioned`. **Live-verifiziert:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege (""south"", ""west"") ohne Absturz. 2 neue Tests. Build: 0 Fehler, **306/306 Tests gruen**, Commit `debbff1` |
+| 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus mit hoher Zuversicht ab. Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 
 ---
 
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests:** `dotnet test Skald.sln` (306 Tests)
+- **Tests:** `dotnet test Skald.sln` (307 Tests)
 - **Shell: PowerShell** — Befehlsverkettung mit `;` statt `&&`
 - **Claude hat direkten `Windows-MCP:PowerShell`-Zugriff** auf dieser Maschine — Build, Server-Start
   und HTTP-Verifikation sollten tatsächlich ausgeführt werden statt nur aus dem Quellcode geschlossen
@@ -1468,7 +1525,9 @@ src/Skald.Graphic/
   Skald.Graphic.csproj
   GraphicMachine.cs                  ✅ (PC+1 nach Routinen-Resolve, Screen-/Font-Size-Header,
                                         s. Bug #31/#32); echte Pixel-Header-Werte statt 1x1 (Bug #48);
-                                        `TraceLog`-Property, durchgereicht an `_loop` (Bug #51)
+                                        `TraceLog`-Property, durchgereicht an `_loop` (Bug #51);
+                                        `Step()` faengt `ZMachineRestartException` ab und ruft
+                                        `Restart()` auf, analog zu `ClassicMachine` (Bug #55)
 
 src/Skald.Sound/
   Skald.Sound.csproj
@@ -1535,12 +1594,15 @@ src/Skald.Tests/
   WindowManagerTests.cs                ✅ 9 Tests (TileSplit, Snapshot, Clamping)
   PngDecoderTests.cs                   ✅ 4 Tests (tRNS-Transparenz Color-Type 3, 4-Bit-Packing, kurzer tRNS-Chunk) — gegen echte ZorkZero.blb-Bytes verifiziert
   GraphicMachineHeaderTests.cs          ✅ 3 Tests (Bug #48: pixeläquivalente Header-Werte bei realem Font-Pixel-Host vs. 1x1-Default-Fallback, WindowManager-Initialise mit echten Pixel-Dimensionen)
+  GraphicMachineRestartTests.cs         ✅ 1 Test (Bug #55: `@restart` in v6 wird jetzt via
+                                        `ZMachineRestartException` korrekt gefangen, `Restart()`
+                                        aufgerufen, Speicher zurueckgesetzt, PC neu ausgerichtet)
   ImageCompositorTests.cs              ✅ 14 Tests: `Over` (opak, voll transparent, beide
                                         transparent, 9-Ebenen-Regression, Size-Mismatch-Throw,
                                         Bug #45); `OverAt`/`ComposeOverlapping` (4+5 Tests,
                                         Offset-Compositing, Clipping, Ueberlappungs-Erkennung,
                                         Z-Order nach Seq, Fast-Path ohne Ueberlappung, Bug #52)
-  ... (weitere Testdateien, 306 Tests gesamt)
+  ... (weitere Testdateien, 307 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -1585,41 +1647,45 @@ ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBloc
 
 ---
 
-*Letzte Aktualisierung: KRITISCHER Absturz-Bug #54 gefunden, gefixt, per Trace verifiziert und
-gepusht. Beim Versuch, Bug #53 (Kompass-Frage) mit einem echten Spielzug zu verifizieren, stuerzte
-ZorkZero beim `south`-Befehl mit "Unknown opcode: class=Op2 op=0x00" ab — zunaechst faelschlich
-als Eingabe-Zustellungsproblem missgedeutet, bis Alexander den tatsaechlichen Absturz-Bildschirm
-mitteilte. Ursache: `Op_Pull` behandelte den v6-`pull`-Opcode (Standard 1.1 §15) IMMER nach
-v1-5-Semantik. v6s `pull stack -> (result)` hat aber ein NACHFOLGENDES STORE-BYTE (wie jeder
-andere Store-Opcode), das nie gelesen wurde — der PC blieb ein Byte zu kurz, jede weitere
-Dekodierung in der Routine las ab da Muell, bis der Fehler viele Opcodes spaeter als voellig
-unzusammenhaengender Absturz auftauchte. Fix: `Op_Pull` verzweigt jetzt auf `_mem.Header.Version
->= 6`; neuer `PopUserStack`-Helper mit demselben Tabellen-Layout, das der bestehende
-`Op_PushStack` (EXT 0x18) bereits voraussetzt. v1-5-Verhalten unveraendert.
+*Letzte Aktualisierung: ZWEITER kritischer Absturz-Bug #55 gefunden, gefixt und gepusht.
+Alexander meldete: Tod in ZorkZero → RESTART am Game-Over-Prompt gewaehlt → Absturz
+("Fatal: @restart") statt Neustart. Ursache: `Op_Restart()` wirft absichtlich eine
+`ZMachineRestartException`, die `ExecutionLoop.Step()` bewusst NICHT selbst faengt, sondern
+weiterwirft, DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf
+umwandeln kann. `ClassicMachine.Step()` macht das bereits korrekt — `GraphicMachine.Step()`
+leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief
+dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der
+"Fatal: {ex.Message}" druckt und die Sitzung beendet — exakt das gemeldete Symptom. Fix:
+`GraphicMachine.Step()` faengt die Exception jetzt genauso wie `ClassicMachine.Step()` ab.
 
-**Trace-Verifikation:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege
-("south", "west", jeweils mit Antwort + Ambiente-Text) ohne Absturz — vorher stuerzte es beim
-ALLERERSTEN Bewegungsversuch zuverlaessig ab. Build: 0 Fehler, **306/306 Tests gruen**
-(304 + 2 neue). Commit `debbff1`, gepusht.
+**Neuer Test (`GraphicMachineRestartTests.cs`):** Bootet eine minimale, tatsaechlich
+ausfuehrbare v6-Story mit dem Restart-Opcode als erster Instruktion, verifiziert `Step()`
+erfolgreich zurueckkehrt, ein Dynamic-Memory-Canary-Byte auf den Originalwert zurueckgesetzt
+wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt
+zurueckkehrt. Live-Verifikation diese Sitzung inkonklusiv (Eingabe-Zustellung hakte
+unabhaengig vom Fix, s. Abschnitt 0.5) — der Unit-Test deckt den Mechanismus mit hoher
+Zuversicht ab. Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer). Commit `687f4b6`,
+gepusht.
 
-**Einordnung:** Dieser Bug betraf vermutlich JEDE Verwendung von `pull` in JEDEM v6-Spiel, nicht
-nur "south" in der Banquet Hall — ein spielbeendender Fehler dieser Art haette jeden weiteren
-Fortschritt blockiert, unabhaengig von Bug #53. Daher hoechste Prioritaet, vor Bug #53 gefixt.
+**Wichtiger Story-Kontext von Alexander (fuer Bug #53):** ZorkZero beginnt als Diener am Hof
+von Lord Dimwit Flathead — Bewegung ist anfangs NICHT frei moeglich, man muss den vom Spieltext
+vorgegebenen Richtungen folgen, bis der Zauberer Megaboz auftaucht, examine ihn, unter die
+Tische tauchen wenn alle es tun, nach dem Feuerball aufstehen und das Pergament nehmen — dann
+wechselt die Szene zum eigentlichen Spiel, 94 Jahre spaeter. Erklaert, warum "south"/"west" in
+der Banquet Hall bisher blockiert waren (kein Bug, Spielskript). Fuer die naechste
+Bug-#53-Verifikation: dem Skript folgen, nicht beliebige Richtungen probieren.
 
-**Bug #53 (Kompass-9.-Ebene, `pic=481` setzt die anderen 8 zurueck) bleibt offen** — durch Bug #54
-konnte noch kein Raumwechsel live verifiziert werden ("south"/"west" beide "You can't go that
-way" in der Banquet Hall). Die Turn-Grenzen-Hypothese aus der letzten Sitzung ist damit
-WEITERHIN ungeprueft. Voller Befund in Abschnitt 0.3.
+**Bug #53 (Kompass-9.-Ebene) bleibt offen und ungeprueft** — jetzt mit klarem Weg zur
+Verifikation dank des Story-Kontexts. Voller Befund in Abschnitt 0.3.
 
-**Neuer GUI-Automatisierungs-Fallstrick dokumentiert (Abschnitt 0.5):** `wt.exe new-tab --title X`
-setzt nur den Anfangstitel — Windows Terminal benennt den Tab nach `dotnet run`-Start automatisch
-um (z.B. "pwsh in Skald.Terminal"). Und: ein scheinbar fehlgeschlagener Eingabe-Zustellungsversuch
-(Trace waechst nicht weiter) kann auch bedeuten, dass die Eingabe ankam, aber einen ECHTEN Absturz
-ausloeste — der "Spiel beendet"-Bildschirm laeuft nicht durch die getracte `IZMachineIO`. Immer
-zuerst per Screenshot pruefen, bevor man auf ein Tooling-Problem schliesst.
+**Zwei neue GUI-Automatisierungs-Erkenntnisse (Abschnitt 0.5):** `wt.exe new-tab --title X`
+setzt nur den Anfangstitel — Windows Terminal benennt den Tab nach `dotnet run`-Start
+automatisch um. Und: ein scheinbar fehlgeschlagener Eingabe-Zustellungsversuch kann auch einen
+ECHTEN Absturz bedeuten (der "Spiel beendet"-Bildschirm laeuft nicht durch die getracte
+`IZMachineIO`) — immer zuerst per Screenshot pruefen, bevor man auf ein Tooling-Problem schliesst.
 
-**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — einen Weg finden, in ZorkZero
-tatsaechlich den Raum zu wechseln (South/West werden in der Banquet Hall blockiert; ggf. andere
-Richtungen oder Interaktionen probieren), dann Trace nach `ReadLineAsync`/`ReadCharAsync` UND
-`WindowBuffer win=0 NEW` absuchen, um die Turn-Grenzen-Hypothese endlich zu pruefen. Nicht
+**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — dem Story-Skript folgen (Megaboz
+examinieren, unter Tische tauchen, Pergament nehmen), bis die "echte" Spielwelt 94 Jahre spaeter
+erreicht ist, DANN einen Raumwechsel ausloesen und Trace nach `ReadLineAsync`/`ReadCharAsync`
+UND `WindowBuffer win=0 NEW` absuchen, um die Turn-Grenzen-Hypothese endlich zu pruefen. Nicht
 spekulativ patchen.*
