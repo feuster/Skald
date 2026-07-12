@@ -160,7 +160,22 @@ public sealed class GraphicMachine : MachinePluginBase
     {
         if (_loop is null)
             return Result<bool>.Fail("GraphicMachine not booted.");
-        return _loop.Step();
+        try
+        {
+            return _loop.Step();
+        }
+        catch (Skald.CPU.ZMachineRestartException)
+        {
+            // Bug #55: ExecutionLoop.Step() deliberately RE-THROWS this (never swallows it
+            // itself, see its own catch block) so that EACH machine plugin can restart itself
+            // correctly -- ClassicMachine.Step() already does this; GraphicMachine.Step() simply
+            // forwarded to _loop.Step() with no try/catch at all, so @restart in ANY v6 game
+            // propagated all the way up uncaught, surfacing as "Fatal: @restart" and ending the
+            // whole session instead of actually restarting. Reproduced live: dying in ZorkZero,
+            // then choosing RESTART at the game-over prompt, crashed instead of restarting.
+            var r = Restart();
+            return r.IsOk ? Result<bool>.Ok(true) : Result<bool>.Fail(r.Error);
+        }
     }
 
     // ── Snapshot / Restore ────────────────────────────────────────────────
