@@ -11,10 +11,23 @@ public sealed class ExecutionLoopTests
 {
     // ── Helpers ───────────────────────────────────────────────────────────
 
-    private static (ExecutionLoop loop, MockIO io, MemoryManager mem) MakeLoop(params byte[] code)
+    private static (ExecutionLoop loop, MockIO io, MemoryManager mem) MakeLoop(params byte[] code) =>
+        MakeLoopVersioned(version: 3, code);
+
+    /// <summary>
+    /// NOT an overload of <see cref="MakeLoop"/> on purpose (Bug #54 test
+    /// authoring pitfall): a `MakeLoop(byte version, params byte[] code)`
+    /// overload would silently steal EVERY existing `MakeLoop(0xNN, ...)`
+    /// call site with 2+ byte arguments, since C# prefers a normal-form
+    /// (non-expanded) parameter match over expanding `params byte[]` --
+    /// the first opcode byte of dozens of pre-existing tests would then be
+    /// misinterpreted as `version` instead of code, corrupting their story
+    /// bytes. Distinct method name avoids the ambiguity entirely.
+    /// </summary>
+    private static (ExecutionLoop loop, MockIO io, MemoryManager mem) MakeLoopVersioned(byte version, params byte[] code)
     {
         var story = new byte[0x0400];
-        story[0x00] = 3;
+        story[0x00] = version;
         story[0x0E] = 0x03; story[0x0F] = 0x00;  // StaticMemBase = 0x0300
         story[0x0C] = 0x01; story[0x0D] = 0x00;  // GlobalsAddr = 0x0100
         story[0x0A] = 0x00; story[0x0B] = 0x50;  // ObjectTableAddr = 0x0050
@@ -149,6 +162,53 @@ public sealed class ExecutionLoopTests
             0xBA);
         loop.Step(); loop.Step(); loop.Step();
         Assert.Equal(99, mem.ReadWord(0x0100).OrDefault(0));
+    }
+
+    [Fact]
+    public void Op_Pull_V6_DefaultStack_ConsumesTrailingStoreByte()
+    {
+        // Bug #54: v6's "pull stack -> (result)" (Standard 1.1 §15) is a STORE
+        // opcode with a trailing store byte, unlike v1-5's "pull (variable)"
+        // where the single operand IS the destination variable and there is
+        // no store byte. Before the fix, v6 always ran the v1-5 branch,
+        // leaving PC one byte short of the true next instruction -- every
+        // subsequent decode in the routine then read garbage. This test
+        // fails at Step 3 (never reaches the quit opcode) if that
+        // misalignment regresses.
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xE8, 0x7F, 77,          // push small const 77
+            0xE9, 0x7F, 0x00, 0x10,  // pull stack=0 (default) -> Global 0
+            0xBA);                   // quit
+        Assert.True(loop.Step().IsOk); // push
+        var pull = loop.Step();
+        Assert.True(pull.IsOk);
+        Assert.Equal(77, mem.ReadWord(0x0100).OrDefault(0));
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value); // reached the REAL quit opcode, PC was aligned
+    }
+
+    [Fact]
+    public void Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount()
+    {
+        // Non-zero stack operand = a v6 user-defined stack table, SAME layout
+        // as the existing Op_PushStack (EXT 0x18) already assumes: word0 =
+        // count, word1 = capacity, word2.. = values, most-recently-pushed LAST.
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xE9, 0x3F, 0x01, 0x80, 0x10, // pull stack=0x0180 (large const) -> Global 0
+            0xBA);
+        mem.WriteWord(0x0180, 2);  // count
+        mem.WriteWord(0x0182, 99); // capacity (unchecked by pull, present for layout parity)
+        mem.WriteWord(0x0184, 11); // value[0]
+        mem.WriteWord(0x0186, 22); // value[1], most recently pushed
+
+        var pull = loop.Step();
+        Assert.True(pull.IsOk);
+        Assert.Equal(22, mem.ReadWord(0x0100).OrDefault(0));
+        Assert.Equal(1, mem.ReadWord(0x0180).OrDefault(0));
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
     }
 
     [Fact]

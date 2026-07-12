@@ -631,8 +631,53 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_Pull(ushort[] ops)
     {
+        // Standard 1.1 §15 "pull": the operand's MEANING and whether this
+        // instruction stores a result depends on the Z-Machine version --
+        // a classic version-conditional-opcode trap (this exact class of bug
+        // already bit Op_SetCursor/Op_SplitWindow differently, see Bug #39/#48).
+        //   v1-5: "pull (variable)" -- ops[0] IS the destination variable
+        //         number directly. No separate store byte follows.
+        //   v6:   "pull stack -> (result)" -- ops[0] is a STACK TABLE address
+        //         (0 = the game's own stack); the popped value is written to
+        //         a variable given by a TRAILING STORE BYTE, exactly like
+        //         add/loadw/and every other store opcode.
+        // Before this fix, v6 always ran the v1-5 branch: ops[0] (a stack
+        // TABLE ADDRESS, not a variable number) was passed straight to
+        // WriteVariable, AND the trailing store byte was never consumed --
+        // leaving PC one byte short of where the NEXT instruction actually
+        // starts. Every subsequent decode in the same routine call then
+        // silently reads garbage as if it were a fresh opcode, eventually
+        // surfacing as an unrelated "Unknown opcode" crash many instructions
+        // later (confirmed via SKALD_IO_TRACE on ZorkZero's "south" handler --
+        // see CLAUDE.md Bug #54 for the full trace).
+        if (_mem.Header.Version >= 6)
+        {
+            var stackAddr = (int)ops[0];
+            var value = stackAddr == 0
+                ? _stack.Pop()
+                : PopUserStack(stackAddr);
+            Store(value);
+            return Continue();
+        }
+
         _decoder.WriteVariable(ops[0], _stack.Pop());
         return Continue();
+    }
+
+    /// <summary>
+    /// Pops a value off a v6 user-defined stack: a table with word0 = current
+    /// entry count, word1 = capacity, word2.. = value words (most-recently-
+    /// pushed last) — the SAME layout Op_PushStack (EXT 0x18, above) already
+    /// assumes for the push side of this same mechanism (Standard 1.1's
+    /// "push_stack"/"pull stack" pair, §15).
+    /// </summary>
+    private ushort PopUserStack(int stackAddr)
+    {
+        var count = (int)_mem.ReadWord(stackAddr).OrDefault(0);
+        if (count <= 0) return 0; // spec doesn't define underflow; fail soft
+        var value = _mem.ReadWord(stackAddr + 4 + (count - 1) * 2).OrDefault(0);
+        _mem.WriteWord(stackAddr, (ushort)(count - 1));
+        return value;
     }
 
     private Result<bool> Op_SplitWindow(ushort[] ops)
