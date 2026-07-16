@@ -212,6 +212,66 @@ public sealed class ExecutionLoopTests
     }
 
     [Fact]
+    public void Op_Pull_V6_OmittedOperand_DefaultsToGameStack()
+    {
+        // Bug #57: the "stack" operand can be OMITTED entirely (0 operands),
+        // not just given as 0 -- "otherwise it is the game's stack" covers
+        // BOTH cases. The original v6 fix (Bug #54) indexed ops[0] directly
+        // and crashed with an uncaught IndexOutOfRangeException the moment a
+        // real game used the zero-operand form (confirmed live on Zork
+        // Zero's "dive" handler, and independently re-derived via a from-
+        // scratch disassembly + Python simulation of the exact story bytes
+        // -- see CLAUDE.md Bug #57).
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xE8, 0x7F, 55,   // push small const 55
+            0xE9, 0xFF, 0x10, // pull, ZERO operands (type byte 0xFF = all 4 slots omitted), store->Global0
+            0xBA);
+        Assert.True(loop.Step().IsOk); // push
+        var pull = loop.Step();
+        Assert.True(pull.IsOk);
+        Assert.Equal(55, mem.ReadWord(0x0100).OrDefault(0)); // popped the default game stack
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value); // PC correctly aligned despite the 0-operand form
+    }
+
+    [Fact]
+    public void Op_Pop_V5Plus_IsCatch_ConsumesStoreByteAndStoresFrameDepth()
+    {
+        // Bug #56: 0OP:9 means "pop" in v1-4 but "catch -> (result)" in v5+ --
+        // the SAME class of version-conditional-opcode trap as Bug #54's
+        // "pull". 0xB9 = short form, Op0 class, opcode 9. At the top level
+        // (no routine entered yet) FrameDepth is 0.
+        var (loop, _, mem) = MakeLoopVersioned(version: 5,
+            0xB9, 0x10,  // catch -> Global 0
+            0xBA);       // quit -- only reached if the store byte was consumed
+        var r = loop.Step();
+        Assert.True(r.IsOk);
+        Assert.Equal(0, mem.ReadWord(0x0100).OrDefault(99));
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
+    }
+
+    [Fact]
+    public void Op_Pop_V1To4_StillDiscardsStackTop_NoStoreByteConsumed()
+    {
+        // Regression guard: the v5+ "catch" fix must not affect v1-4 "pop",
+        // which has NO store byte at all -- quit must be reached immediately
+        // after pop, at the very next byte.
+        var (loop, _, _) = MakeLoop(
+            0xE8, 0x7F, 42,  // push small const 42
+            0xB9,            // pop (v1-4: discard stack top, no store byte)
+            0xBA);           // quit
+        Assert.True(loop.Step().IsOk); // push
+        var pop = loop.Step();
+        Assert.True(pop.IsOk);
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
+    }
+
+    [Fact]
     public void Op_PrintNum_OutputsNumber()
     {
         // print_num small const 42
@@ -460,9 +520,11 @@ public sealed class ExecutionLoopTests
     [Fact]
     public void UnknownOpcode_WithRuntimeErrorDelegate_Continues()
     {
-        // LONG 2OP opcode 0x1C (both small const) is not in the dispatch table
-        // Layout: 0x1C, operand1=0, operand2=0, then quit 0xBA
-        var (loop, _, _) = MakeLoop(0x1C, 0x00, 0x00, 0xBA);
+        // LONG 2OP opcode 0x1D is not in the dispatch table (2OP opcodes are only
+        // defined up to 28/0x1C "throw" -- 0x1C used to serve this test's purpose
+        // until Bug #56 implemented it for real, see CLAUDE.md).
+        // Layout: 0x1D, operand1=0, operand2=0, then quit 0xBA
+        var (loop, _, _) = MakeLoop(0x1D, 0x00, 0x00, 0xBA);
         var logged = new List<string>();
         loop.OnRuntimeError = msg => { logged.Add(msg); return Result.Ok(); };
         var r1 = loop.Step();   // unknown opcode — should continue
@@ -521,5 +583,76 @@ public sealed class ExecutionLoopTests
         Assert.Equal(1, mem.ReadWord(0x0100).OrDefault(0));  // rtrue stored
 
         Assert.False(loop.Step().Value);  // quit
+    }
+
+    [Fact]
+    public void Op_Throw_UnwindsPastNestedCall_ReturnsValueFromTargetFrame()
+    {
+        // Bug #56: @throw (2OP:28, v5+) was entirely unmapped -- any game
+        // actually using catch/throw for a non-local exit would hit
+        // "Unknown opcode" the moment @throw executed. This exercises the
+        // full catch/throw pair's INTENDED use across two nesting levels:
+        //
+        //   Main  calls R1 (FrameDepth becomes 1), stores R1's "result" in Global 0.
+        //   R1    calls R2 (FrameDepth becomes 2), nominally storing in Global 2.
+        //         If R2 returns normally instead of throwing, R1 falls through
+        //         to a "sentinel" instruction (store Global0=77, rtrue) that
+        //         proves the throw was NOT correctly short-circuited.
+        //   R2    executes "throw 99 1" -- unwinds back past R1's OWN call to
+        //         R2 (target depth 1 = R1's frame), then performs an ordinary
+        //         return of 99 AS IF R1 itself had returned it -- skipping
+        //         R1's sentinel instruction entirely and resuming directly in
+        //         Main, right after "call R1".
+        //
+        // Expected: Global 0 == 99 (thrown value, not R1's 77 sentinel), and
+        // quit is reached immediately after -- proving R1's remaining code
+        // never ran.
+        var story = new byte[0x0400];
+        story[0x00] = 5;                           // v5 (catch/throw exist)
+        story[0x0E] = 0x03; story[0x0F] = 0x00;    // StaticMemBase = 0x0300
+        story[0x0C] = 0x01; story[0x0D] = 0x00;    // GlobalsAddr   = 0x0100
+
+        // Main @ 0x0200: call R1 (packed 0x00A0 = 0x0280/4) -> Global 0; quit.
+        story[0x0200] = 0xE0; story[0x0201] = 0x3F;
+        story[0x0202] = 0x00; story[0x0203] = 0xA0;
+        story[0x0204] = 0x10;
+        story[0x0205] = 0xBA;
+
+        // R1 @ 0x0280: 0 locals; call R2 (packed 0x00B0 = 0x02C0/4) -> Global 2
+        // (nominal -- never actually written if throw works); sentinel
+        // (store Global0=77; rtrue) only reached on throw FAILURE.
+        story[0x0280] = 0x00;
+        story[0x0281] = 0xE0; story[0x0282] = 0x3F;
+        story[0x0283] = 0x00; story[0x0284] = 0xB0;
+        story[0x0285] = 0x12;
+        story[0x0286] = 0x0D; story[0x0287] = 0x10; story[0x0288] = 77; // store Global0=77
+        story[0x0289] = 0xB0;                                           // rtrue
+
+        // R2 @ 0x02C0: 0 locals; throw 99 1 (unwind to R1's depth, return 99).
+        story[0x02C0] = 0x00;
+        story[0x02C1] = 0x1C; story[0x02C2] = 99; story[0x02C3] = 1;
+
+        var mem  = MemoryManager.Load(story).Value!;
+        var stk  = new ZStack();
+        var io   = new MockIO();
+        var text = new ZsciiEncoder(mem);
+        var dict = new DictionaryParser(mem, text);
+        var obj  = new ObjectTree(mem);
+        var disp = new OpcodeDispatcher(mem, stk);
+        var loop = new ExecutionLoop(mem, stk, disp, obj, text, dict, io, NullSoundPlayer.Instance);
+        loop.PC  = 0x0200;
+
+        Assert.True(loop.Step().Value); // Main: call R1
+        Assert.Equal(0x0281, loop.PC);
+        Assert.True(loop.Step().Value); // R1: call R2
+        Assert.Equal(0x02C1, loop.PC);
+        Assert.True(loop.Step().Value); // R2: throw 99 1
+
+        Assert.Equal(0x0205, loop.PC);                       // resumed right after "call R1" in Main
+        Assert.Equal(99, mem.ReadWord(0x0100).OrDefault(0)); // thrown value, not R1's 77 sentinel
+
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
     }
 }

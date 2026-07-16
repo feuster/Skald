@@ -151,10 +151,12 @@ public sealed class FullPipelineTests
         machine.SetIO(io);
         machine.SetErrorLevel(Skald.Config.ErrorLevel.Once);
 
-        // Two unknown opcodes (2OP 0x1C), then quit
+        // Two unknown opcodes (2OP 0x1D -- 2OP opcodes are only defined up to
+        // 28/0x1C "throw", which Bug #56 implemented for real; 0x1D remains
+        // genuinely unmapped for this test's purpose)
         machine.Boot(BuildStory(
-            0x1C, 0, 0,    // unknown 1
-            0x1C, 0, 0,    // unknown 2
+            0x1D, 0, 0,    // unknown 1
+            0x1D, 0, 0,    // unknown 2
             0xBA));
 
         machine.Step();  // unknown → error logged once
@@ -176,8 +178,8 @@ public sealed class FullPipelineTests
         machine.SetErrorLevel(Skald.Config.ErrorLevel.All);
 
         machine.Boot(BuildStory(
-            0x1C, 0, 0,
-            0x1C, 0, 0,
+            0x1D, 0, 0,
+            0x1D, 0, 0,
             0xBA));
 
         machine.Step(); machine.Step(); machine.Step();
@@ -193,7 +195,7 @@ public sealed class FullPipelineTests
         machine.SetIO(io);
         machine.SetErrorLevel(Skald.Config.ErrorLevel.Fatal);
 
-        machine.Boot(BuildStory(0x1C, 0, 0, 0xBA));
+        machine.Boot(BuildStory(0x1D, 0, 0, 0xBA));
 
         var r = machine.Step();
         Assert.False(r.IsOk);   // Fatal → Fail result

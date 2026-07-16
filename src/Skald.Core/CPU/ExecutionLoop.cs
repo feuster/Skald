@@ -192,6 +192,7 @@ public sealed class ExecutionLoop
             (OpcodeClass.Op2, 0x19) => Op_CallVs(ops),
             (OpcodeClass.Op2, 0x1A) => Op_CallVn(ops),
             (OpcodeClass.Op2, 0x1B) => Op_SetColour(ops),   // v5+
+            (OpcodeClass.Op2, 0x1C) => Op_Throw(ops),        // v5+
 
             (OpcodeClass.Op1, 0x00) => Op_Jz(ops),
             (OpcodeClass.Op1, 0x01) => Op_GetSibling(ops),
@@ -504,6 +505,32 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_Pop()
     {
+        // Standard 1.1 §15 "pop"/"catch": 0OP:9 means completely different things
+        // depending on version -- another version-conditional-opcode trap (same
+        // class of bug as Bug #54's "pull"; see that fix's comment for the
+        // general pattern this project keeps running into).
+        //   v1-4: "pop" -- discards the top of the game stack. No store byte.
+        //   v5+:  "catch -> (result)" -- captures an opaque value representing
+        //         the current call-frame depth, for a later "throw" to unwind
+        //         to. This IS a store opcode: a store byte follows, exactly
+        //         like every other store opcode, even though there are no
+        //         operands to read first.
+        // Before this fix, v5+ always ran the v1-4 "pop" branch: no store byte
+        // was ever consumed, leaving PC one byte short of the true next
+        // instruction -- the same PC-misalignment/garbage-decode symptom as
+        // Bug #54, just for a different opcode. Confirmed via SKALD_IO_TRACE
+        // on Zork Zero's "dive" handler: trace ends in "...->Op0/0x09()->
+        // Op1/0x0C(40965)", then "Unknown opcode: class=Op2 op=0x00" a few
+        // bytes later -- Op_Jump's OWN formula (PC += offset - 2) is correct
+        // and lands exactly where its (garbage, one-byte-shifted) operand
+        // says to; the actual corruption originates one instruction earlier,
+        // at this "pop"/"catch" opcode. See CLAUDE.md Bug #56.
+        if (_mem.Header.Version >= 5)
+        {
+            Store((ushort)_stack.FrameDepth);
+            return Continue();
+        }
+
         if (_stack.EvalDepth > 0) _stack.Pop();
         return Continue();
     }
@@ -650,9 +677,23 @@ public sealed class ExecutionLoop
         // surfacing as an unrelated "Unknown opcode" crash many instructions
         // later (confirmed via SKALD_IO_TRACE on ZorkZero's "south" handler --
         // see CLAUDE.md Bug #54 for the full trace).
+        //
+        // Bug #57 follow-up: the "stack" operand can ALSO be omitted entirely
+        // (0 operands) -- "otherwise it is the game's stack" in the spec text
+        // covers both operand==0 AND operand-omitted, exactly like push_stack's
+        // own optional stack operand a few lines below. The first fix's
+        // "ops[0]" access crashed with an uncaught IndexOutOfRangeException
+        // the moment a real game (Zork Zero's "dive" handler) actually used
+        // the zero-operand form -- confirmed via a from-scratch disassembly
+        // and a from-scratch Python re-simulation of the exact story bytes,
+        // both independently reaching this same zero-operand "pull" as the
+        // CORRECT next instruction (not misaligned garbage): the two dec_chk
+        // branches immediately before it were verified byte-for-byte to
+        // legitimately fall through here given the actual argument value in
+        // play, so this is real, reachable game code, not decoder drift.
         if (_mem.Header.Version >= 6)
         {
-            var stackAddr = (int)ops[0];
+            var stackAddr = ops.Length > 0 ? (int)ops[0] : 0;
             var value = stackAddr == 0
                 ? _stack.Pop()
                 : PopUserStack(stackAddr);
@@ -856,6 +897,23 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_CheckArgCount(ushort[] ops) =>
         DoBranch(_stack.HasFrames && _stack.CurrentFrame.ArgumentCount >= ops[0]);
+
+    private Result<bool> Op_Throw(ushort[] ops)
+    {
+        // 2OP:28 "throw value stack" (Standard 1.1 §15, v5+): unwinds every call
+        // frame ABOVE (not including) the one whose depth matches "stack" (the
+        // opaque value a previous "catch" -- see Op_Pop -- produced), then
+        // performs an ordinary "return value" from THAT frame, as if by @ret.
+        // Not exercised by any known trace yet -- added alongside the Op_Pop/
+        // "catch" fix (Bug #56) for completeness: leaving @throw entirely
+        // unmapped would just trade one "Unknown opcode" crash for another the
+        // moment a game actually uses it.
+        var value       = ops[0];
+        var targetDepth = (int)ops[1];
+        while (_stack.FrameDepth > targetDepth && _stack.HasFrames)
+            _stack.PopFrame();
+        return DoReturn(value);
+    }
 
     // ── EXT ───────────────────────────────────────────────────────────────
 
