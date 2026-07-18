@@ -96,3 +96,19 @@ Thumbs.db
 # Lokal vendorter .NET SDK-Ordner (~5700 Dateien, eigenes Redistributable, gehoert nicht ins Repo;
 # SDK-Version wird bereits ueber global.json gepinnt und regulaer installiert)
 sdk/
+
+# Diagnose-/Debug-Scratch-Dateien aus interaktiven Claude-Sitzungen (Screenshots, Trace-Dumps,
+# Build-/Testlogs) -- nie beabsichtigt fuers Repo, versehentlich einmal committet (Commit 6d31610),
+# dann bereinigt. Root-Ebene only, damit z.B. src/**/shot.png (falls je gewollt) nicht mitgetroffen wird.
+/shot*.png
+/screendump*.txt
+/trace_dump.txt
+/build.log
+/build-err.log
+/test.log
+/test-err.log
+/web-out.log
+/web-err.log
+/io-trace*.log
+/tokenise-debug.log
+/*.qzl
