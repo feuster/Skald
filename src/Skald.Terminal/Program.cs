@@ -243,5 +243,10 @@ static int FindFreePort(int preferred)
 }
 
 // ── Terminal mode (default) ───────────────────────────────────────────────────
+// Diagnostic-only: starts a local TCP automation listener IF AND ONLY IF
+// SKALD_AUTOMATION_PORT is set in the environment. No-op otherwise. See
+// AutomationSocket.cs for rationale (bypasses GUI-automation focus issues).
+Skald.Terminal.AutomationSocket.StartIfConfigured();
+
 var termApp = new TerminalApp(dirs, config, localizer, storyFile);
 await termApp.RunAsync();

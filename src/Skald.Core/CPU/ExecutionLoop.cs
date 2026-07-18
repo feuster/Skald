@@ -624,6 +624,9 @@ public sealed class ExecutionLoop
         if (parseBuf != 0)
             _dict.Tokenise(input, parseBuf, _mem.Header.DictionaryAddr);
 
+        if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
+            Console.Error.WriteLine($"[DBG Op_Read] textBuf={textBuf} parseBuf={parseBuf} input='{input}' len={input.Length}");
+
         // v5+: store terminating character (13=Enter, 0=timeout)
         if (_mem.Header.Version >= 5)
             Store(input.Length == 0 && timeoutMs > 0 ? (ushort)0 : (ushort)13);
@@ -706,18 +709,19 @@ public sealed class ExecutionLoop
     }
 
     /// <summary>
-    /// Pops a value off a v6 user-defined stack: a table with word0 = current
-    /// entry count, word1 = capacity, word2.. = value words (most-recently-
-    /// pushed last) — the SAME layout Op_PushStack (EXT 0x18, above) already
-    /// assumes for the push side of this same mechanism (Standard 1.1's
-    /// "push_stack"/"pull stack" pair, §15).
+    /// Pops a value off a v6 user-defined stack (Standard 1.1 §6.9.3): a table
+    /// with a SINGLE header word (spare/free slot count, starting at the
+    /// table's capacity and decreasing as values are pushed), immediately
+    /// followed by the free words and then the pushed values, most-recently-
+    /// pushed first. This must mirror Op_PushStack's (EXT 0x18, above) layout
+    /// exactly -- see the fix note there (Bug #58) for why the previous
+    /// two-word-header assumption was wrong.
     /// </summary>
     private ushort PopUserStack(int stackAddr)
     {
-        var count = (int)_mem.ReadWord(stackAddr).OrDefault(0);
-        if (count <= 0) return 0; // spec doesn't define underflow; fail soft
-        var value = _mem.ReadWord(stackAddr + 4 + (count - 1) * 2).OrDefault(0);
-        _mem.WriteWord(stackAddr, (ushort)(count - 1));
+        var spare = (int)_mem.ReadWord(stackAddr).OrDefault(0);
+        var value = _mem.ReadWord(stackAddr + (spare + 1) * 2).OrDefault(0);
+        _mem.WriteWord(stackAddr, (ushort)(spare + 1));
         return value;
     }
 
@@ -874,6 +878,8 @@ public sealed class ExecutionLoop
             if (b == 0) break;
             sb.Append(ZsciiEncoder.ZsciiToChar(b));
         }
+        if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
+            Console.Error.WriteLine($"[DBG Op_Tokenise] textBuf={textBuf} parseBuf={parseBuf} dictAddr={dictAddr} flag={flag} scannedLen={sb.Length} text='{sb}'");
         _dict.Tokenise(sb.ToString(), parseBuf, dictAddr, flag);
         return Continue();
     }
@@ -1297,16 +1303,32 @@ public sealed class ExecutionLoop
     private Result<bool> Op_MouseWindow(ushort[] ops) => Continue();
 
     // EXT 0x18 — push_stack value stack -> (branch on success)
+    //
+    // Bug (found via SKALD_IO_TRACE + Z-Machine Standard 1.1 §6.9.3 verification):
+    // this originally assumed a TWO-WORD header (word0=current used count,
+    // word1=capacity), with data starting at word2. The real spec format has
+    // only ONE header word: it holds the number of SPARE (still-free) slots,
+    // starting equal to the table's total capacity and DECREASING with each
+    // push. Data is written into the highest still-free word (word[spare]),
+    // then spare is decremented — so the most-recently-pushed value always
+    // ends up immediately after the header's current spare count. The old
+    // (wrong) layout read word[1] as a "capacity" that doesn't exist in the
+    // real format; for a freshly-zeroed table (the common case right after a
+    // game allocates one) this made word[1]==0 look like "capacity 0", so
+    // count(0) >= cap(0) was true and EVERY push failed immediately -- this
+    // was the root cause of ZorkZero's parser rejecting ordinary verbs like
+    // "look"/"wait" with "[Sorry, but that sentence is too complicated.]"
+    // while direction words (which bypass this user-stack mechanism) still
+    // worked (see CLAUDE.md Bug #58 for the full trace evidence).
     private Result<bool> Op_PushStack(ushort[] ops)
     {
         var value = ops[0];
         var stackAddr = ops.Length > 1 ? (int)ops[1] : 0;
         if (stackAddr == 0) { _stack.Push(value); return DoBranch(true); }
-        var count = (int)_mem.ReadWord(stackAddr).OrDefault(0);
-        var cap   = (int)_mem.ReadWord(stackAddr + 2).OrDefault(0);
-        if (count >= cap) return DoBranch(false);
-        _mem.WriteWord(stackAddr + 4 + count * 2, value);
-        _mem.WriteWord(stackAddr, (ushort)(count + 1));
+        var spare = (int)_mem.ReadWord(stackAddr).OrDefault(0);
+        if (spare <= 0) return DoBranch(false);   // no free slots left
+        _mem.WriteWord(stackAddr + spare * 2, value);
+        _mem.WriteWord(stackAddr, (ushort)(spare - 1));
         return DoBranch(true);
     }
 
@@ -1410,6 +1432,9 @@ public sealed class ExecutionLoop
         // Stream 1 (screen)
         if ((_outputStreams & 0x01) != 0) _io.Print(text);
         // Stream 2 handled by TerminalIO/WebSocketIO internally via their transcript writer.
+
+        if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1" && text.Contains("complicated"))
+            Console.Error.WriteLine($"[DBG TRACE before 'too complicated'] {DumpTrace()}");
     }
 
     private void UpdateStatusLine()

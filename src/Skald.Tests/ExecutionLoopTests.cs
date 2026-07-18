@@ -191,21 +191,33 @@ public sealed class ExecutionLoopTests
     [Fact]
     public void Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount()
     {
-        // Non-zero stack operand = a v6 user-defined stack table, SAME layout
-        // as the existing Op_PushStack (EXT 0x18) already assumes: word0 =
-        // count, word1 = capacity, word2.. = values, most-recently-pushed LAST.
+        // Non-zero stack operand = a v6 user-defined stack table (Z-Machine
+        // Standard 1.1 §6.9.3): a SINGLE header word holding the number of
+        // SPARE (still-free) slots -- starting at the table's capacity and
+        // decreasing as values are pushed -- followed by that many free
+        // words, then the pushed values with the most-recently-pushed one
+        // immediately after the free region (i.e. at word[spare+1]).
+        //
+        // Bug #58: earlier code assumed a TWO-word header (count, capacity)
+        // with values starting at word2, which doesn't match the spec and
+        // made every push into a freshly-zeroed table report "stack full"
+        // immediately (0 used >= 0 "capacity") -- this broke ZorkZero's
+        // parser for every ordinary verb. See Op_PushStack (EXT 0x18) for
+        // the full writeup.
         var (loop, _, mem) = MakeLoopVersioned(version: 6,
             0xE9, 0x3F, 0x01, 0x80, 0x10, // pull stack=0x0180 (large const) -> Global 0
             0xBA);
-        mem.WriteWord(0x0180, 2);  // count
-        mem.WriteWord(0x0182, 99); // capacity (unchecked by pull, present for layout parity)
-        mem.WriteWord(0x0184, 11); // value[0]
-        mem.WriteWord(0x0186, 22); // value[1], most recently pushed
+        mem.WriteWord(0x0180, 3);   // spare = 3 free words remain (word1..word3)
+        mem.WriteWord(0x0182, 0);   // free word 1 (unused)
+        mem.WriteWord(0x0184, 0);   // free word 2 (unused)
+        mem.WriteWord(0x0186, 0);   // free word 3 (unused)
+        mem.WriteWord(0x0188, 22);  // word[spare+1] -- top / most recently pushed
+        mem.WriteWord(0x018A, 11);  // word[spare+2] -- older value
 
         var pull = loop.Step();
         Assert.True(pull.IsOk);
         Assert.Equal(22, mem.ReadWord(0x0100).OrDefault(0));
-        Assert.Equal(1, mem.ReadWord(0x0180).OrDefault(0));
+        Assert.Equal(4, mem.ReadWord(0x0180).OrDefault(0));  // spare grew back to 4
         var quit = loop.Step();
         Assert.True(quit.IsOk);
         Assert.False(quit.Value);
