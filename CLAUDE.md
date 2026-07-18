@@ -150,9 +150,136 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: Bugs #56/#57 gefixt (v6 catch/throw + pull-Operand), Bug #53 (Kompass-Ebene) weiterhin offen
+### 0.3 Aktueller Stand: Bug #58 gefixt (v6 push_stack/pull-Tabellenformat) + neues AutomationSocket-Werkzeug — Bug #53 (Kompass-Ebene) weiterhin offen, neuer Parser-Befund
 
-**Zuletzt gepuscht: Commit `244c2c4` (Bug #56/#57).**
+**Zuletzt gepuscht: Commit `ac45d38` (Bug #58 + AutomationSocket + .gitignore-Aufräumung).**
+
+**NEU — `AutomationSocket` (`src/Skald.Terminal/AutomationSocket.cs`): löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 GRUNDSÄTZLICH.**
+Opt-in über die Env-Var `SKALD_AUTOMATION_PORT=<port>` (z.B. `5199`) — startet einen lokalen
+TCP-Listener im Terminal-Prozess selbst. Zeilenbasiertes Protokoll:
+- Client sendet eine Zeile Text → wird per Win32 `WriteConsoleInput` DIREKT in den
+  eigenen Konsolen-Eingabepuffer des Prozesses injiziert (Tastendruck + Enter), Server
+  antwortet `OK`. Das umgeht `SendKeys`/`Click`-basierte GUI-Automatisierung komplett, da
+  der Eingabepuffer ein vom Desktop-Fokus UNABHÄNGIGES Kernel-Objekt ist — funktioniert
+  auch wenn das Konsolenfenster keinen echten Fokus hat (das eigentliche Problem aus
+  Abschnitt 0.5, das in dieser Sitzung selbst mit dem Escape-Rettungsanker NICHT lösbar war).
+- Client sendet `SCREENDUMP` → Server liest den sichtbaren Bildschirmpuffer per
+  `ReadConsoleOutputCharacterW` aus und sendet ihn zeilenweise zurück, abgeschlossen mit
+  einem `\u0004`-Byte (EOT) + Zeilenumbruch.
+- Nutzung aus `Windows-MCP:PowerShell` heraus (funktioniert zuverlässig, da localhost-TCP,
+  keine GUI-Interaktion nötig):
+  ```powershell
+  $client = New-Object System.Net.Sockets.TcpClient("127.0.0.1", 5199)
+  $stream = $client.GetStream()
+  $writer = New-Object System.IO.StreamWriter($stream); $writer.AutoFlush = $true
+  $reader = New-Object System.IO.StreamReader($stream)
+  $writer.WriteLine("northeast")
+  $reader.ReadLine()   # "OK ..."
+  $client.Close()
+  ```
+- **Wichtiger Implementierungs-Fallstrick (bereits gefixt, für künftige Änderungen an dieser
+  Datei zu beachten):** `WriteConsoleInput`s P/Invoke-Deklaration MUSS `CharSet = CharSet.Unicode`
+  setzen — ohne das marshalt das eingebettete `char UnicodeChar`-Feld in `KEY_EVENT_RECORD`
+  als 1-Byte-ANSI-Zeichen (Default-Charset), was den Struct-Layout lautlos korrumpiert
+  (`WriteConsoleInput` meldet trotzdem Erfolg!). Symptom war: jedes injizierte Zeichen kam als
+  Null/Steuerzeichen an, `ReadLineInline`s `!char.IsControl(...)`-Filter verwarf dadurch JEDES
+  Zeichen lautlos — sichtbar als Eingabe, die scheinbar erfolgreich injiziert wird (`written=2`
+  pro Zeichen), aber im Spiel absolut nichts bewirkt. Zusätzlich muss `wVirtualKeyCode` für
+  Enter (`\r`) explizit auf `VK_RETURN=0x0D` gesetzt werden, sonst erkennt `ReadLineInline`s
+  Switch auf `key.Key` niemals `ConsoleKey.Enter`.
+- **Fallstrick beim Testen selbst:** `Add-Type`-Direkttests von `Skald.Core`-Klassen aus
+  PowerShell (Technik aus Abschnitt 0.4) brauchen bei `New-Object Typ(args)` IMMER alle
+  Konstruktor-Pflichtparameter — `New-Object Skald.Text.ZsciiEncoder` OHNE das erforderliche
+  `MemoryManager`-Argument liefert in PowerShell KEINEN Fehler beim Zuweisen, sondern still
+  `$null`, was downstream zu einer irreführenden `NullReferenceException` an einer scheinbar
+  unverdächtigen Stelle führte. Immer `try/catch` + Typ-Check um solche Direktkonstruktionen legen.
+- Der `dotnet run`-Launch-Befehl in `ClaudeTools\launch-bug53-auto.ps1` setzt sowohl
+  `SKALD_IO_TRACE` als auch `SKALD_AUTOMATION_PORT` und leitet NUR `stderr` in eine Datei um
+  (`2> tokenise-debug.log`), damit `stdout` am echten Konsolen-Handle bleibt (Spectre.Console
+  funktioniert sonst nicht, s. Abschnitt 0.6) UND parallel Diagnose-Ausgaben lesbar sind.
+
+**GUI-Automatisierung auf dieser Maschine — neuer, schwererer Befund als bisher dokumentiert:**
+In dieser Sitzung lieferten selbst ALLE bisher dokumentierten Workarounds aus Abschnitt 0.5
+(`AppActivate`+`SendKeys`, `Windows-MCP:Click`+`Type`, `Windows-MCP:App:switch`, jeweils mit
+Escape-Rettungsanker) zeitweise GAR KEINE Zustellung — Screenshots vor/nach waren pixelidentisch
+bis auf Cursor-Blinken, `SKALD_IO_TRACE` blieb minutenlang eingefroren. `GetForegroundWindow()`
+aus der `Windows-MCP:PowerShell`-Session lieferte durchgehend `Handle=0`, auch nach Klicks via
+`Windows-MCP:Click` direkt auf die Titelleiste — bestätigt, dass diese Automatisierungs-Session
+keinerlei Sicht auf den echten Fokus des interaktiven Desktops hat. **Das `AutomationSocket`-
+Werkzeug oben macht dieses gesamte Problemfeld für Spieltest-Zwecke obsolet** — für alle
+künftigen interaktiven ZorkZero-Testsitzungen IMMER zuerst `SKALD_AUTOMATION_PORT` setzen und
+über den Socket automatisieren, GUI-Automatisierung (`Click`/`Type`/`SendKeys`) nur noch als
+letzten Ausweg für Nicht-Terminal-Fälle (z.B. Browser-Tests) einsetzen.
+
+**#58 — v6 `push_stack`/`pull`-Benutzer-Stack-Tabellenformat war komplett falsch — ließ JEDEN
+gewöhnlichen Verb-Befehl (nicht nur Richtungswörter) mit "[Sorry, but that sentence is too
+complicated.]" scheitern.**
+
+Per Live-Test bestätigt (Alexander tippte `look` von Hand am allerersten Prompt): schon das
+einfachste Verb der Welt scheiterte, während `northeast`/`south`/`west` (Richtungswörter,
+umgehen offenbar diesen Mechanismus) korrekt verarbeitet wurden. Isolierte Verifikation via
+`Add-Type`-Direkttest (Technik aus 0.4) bewies: `DictionaryParser.Tokenise`/`LookupWord`
+produzieren für "look" byte-genau korrekte Parse-Buffer-Daten (Dictionary-Adresse, Länge,
+Startposition) — der Fehler lag NICHT im Tokenizer. Ein temporärer, env-var-geschützter
+Instruktions-Trace (`SKALD_DEBUG_TOKENISE=1`, hängt an `Output()` und dumpt den bestehenden
+12-Instruktionen-Ringpuffer sobald Text "complicated" enthält) zeigte den entscheidenden Call:
+`Ext/0x18(39316,27072)` — `push_stack(value=39316 [Dictionary-Adresse von "look"], stack=27072)`.
+
+**Wurzelursache:** `Op_PushStack` (EXT 0x18) und der zugehörige `PopUserStack`-Helper (für v6s
+`pull stack`) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (`word0`=aktuelle Anzahl, `word1`=
+Kapazität, Werte ab `word2`). Die echte Z-Machine-Spezifikation (Standard 1.1 §6.9.3, per
+Web-Suche verifiziert) hat aber nur EIN Kopfwort: die Anzahl der NOCH FREIEN Plätze, die bei
+der Kapazität startet und mit jedem Push DEKREMENTIERT wird; der zuletzt gepushte Wert liegt
+immer direkt nach dem aktuellen Kopfwort. Für eine frisch vom Spiel angelegte (genullte)
+Tabelle bedeutete das alte Layout: `word1` (fälschlich als "Kapazität" gelesen) war 0, `word0`
+("Anzahl") war ebenfalls 0 → `count(0) >= cap(0)` war sofort wahr → JEDER erste Push in JEDE
+frische Stack-Tabelle schlug fehl, noch bevor überhaupt ein Wert geschrieben wurde. ZorkZeros
+Parser nutzt diesen Mechanismus offenbar für die Verb-/Objekt-Zwischenspeicherung während der
+Satzanalyse — ein fehlschlagender Push führte direkt in den Spiel-eigenen "zu kompliziert"-
+Fehlerpfad (Routine 1140, reines Text-Print, keine weitere Bedingung).
+
+**Fix:** Beide Methoden komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare`
+statt `count`+`cap`; Push schreibt bei `word[spare]` und dekrementiert, Pop liest bei
+`word[spare+1]` und inkrementiert). Bestehender Unit-Test
+`Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das ALTE (falsche) Layout und
+wurde entsprechend korrigiert. **311/311 Tests grün.**
+
+**WICHTIG — Fix ist spezifikationskonform verifiziert, LÖST ABER "look"/"wait" NOCH NICHT
+VOLLSTÄNDIG:** Nach dem Fix wurde `push_stack` mit dem korrekten Dictionary-Wert (39316) beim
+ERSTEN Versuch nicht mehr sofort abgewiesen — ein erneuter Live-Test mit `look` zeigte aber
+IMMER NOCH "too complicated", diesmal jedoch an einer ANDEREN Stelle im Trace
+(`push_stack(0, 26988)`, gefolgt von derselben Routine 1140). Der Trace-Ringpuffer wurde
+temporär auf 200 Einträge vergrößert (`TraceSize`, danach auf 12 zurückgesetzt — NICHT dauerhaft
+ändern ohne Grund) und zeigte eine Schleifenstruktur mit `dec_chk`-Zählern, mehreren
+`loadw`/`loadb`-Zugriffen auf Speicheradressen im Dictionary-Bereich (~31936–39316) und einem
+Unterprogrammaufruf `call_vs(817, 64, 10)`, bevor die finale Bedingung `jz` auf ein per `loadb`
+gelesenes Byte (Wert 0) in den Fehlerpfad verzweigt. **Das ist an dieser Stelle sehr
+wahrscheinlich ZorkZeros EIGENE ZIL-Grammatik-/Vokabular-Logik** (liest vermutlich
+verb-spezifische "Extra-Bytes" eines Dictionary-Eintrags, die Skalds Dictionary-Code selbst gar
+nicht interpretiert, sondern nur die rohe Adresse zurückgibt — das Spiel liest diese Bytes
+selbst per `@loadb`), NICHT mehr eindeutig als weiterer Skald-Bug identifizierbar ohne die
+konkrete ZIL-Routine zu dekompilieren. **Nicht spekulativ weiterpatchen** — nächster Schritt:
+entweder die ZIL-Routine bei Adresse `call_1n(1140)`/die aufrufende Routine `817` gezielt
+dekompilieren (z.B. über einen Disassembler oder durch Nachbau der Trace-Technik mit noch
+größerem Ringpuffer UND Tracing INNERHALB von Unterprogrammaufrufen), oder Alexander fragen, ob
+Bug #53 (Kompass) auch OHNE funktionierenden allgemeinen Verb-Parser erreichbar ist (z.B. über
+einen bereits weiter fortgeschrittenen Spielstand/Savegame, falls vorhanden).
+
+**Debug-Hooks bleiben im Code (opt-in, folgen dem `SKALD_IO_TRACE`-Vorbild):**
+`SKALD_DEBUG_TOKENISE=1` aktiviert Diagnose-Ausgaben in `Op_Read`/`Op_Tokenise`
+(`ExecutionLoop.cs`) und einen automatischen Trace-Dump an `Output()`, sobald der ausgegebene
+Text "complicated" enthält — nullwertig für den Normalbetrieb, nützlich für die Fortsetzung
+dieser Diagnose.
+
+**Bug #53 (Kompass-9. Ebene) bleibt weiterhin offen** — der Weg dorthin führt weiterhin über
+den noch nicht vollständig funktionierenden allgemeinen Verb-Parser (Megaboz-Szene erfordert
+`wait`/`hide under table` o.ä., nicht nur Richtungswörter). Voller Befund unten (unverändert).
+
+---
+
+**Vorherige Sitzung (Bugs #56/#57, weiterhin gültig): v6 catch/throw + pull-Operand.**
+
+**Zuletzt gepuscht (vor dieser Sitzung): Commit `244c2c4` (Bug #56/#57).**
 
 **#56/#57 — DRITTER und VIERTER Absturz-Bug, beide beim Versuch entdeckt, Bug #53 endlich zu
 verifizieren (Alexander lieferte erneut den entscheidenden Bildschirminhalt statt eines
@@ -1467,6 +1594,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 54 | **v6-`pull`-Opcode (Standard 1.1 §15) wurde IMMER nach v1-5-Semantik behandelt.** v1-5: `pull (variable)` -- der EINE Operand ist direkt die Zielvariable, kein Store-Byte. v6: `pull stack -> (result)` -- der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener Stack), der Wert wird via NACHFOLGENDEM STORE-BYTE gespeichert, genau wie bei jedem anderen Store-Opcode. `Op_Pull` lief immer den v1-5-Zweig: die Stack-Adresse wurde faelschlich als rohe Variablennummer interpretiert UND das Store-Byte nie gelesen -- der PC blieb ein Byte zu kurz, jede weitere Dekodierung in der Routine las ab da Muell, bis viele Opcodes spaeter ein voellig unzusammenhaengender `Unknown opcode`-Absturz auftauchte. Live reproduziert beim `south`-Befehl in ZorkZeros Banquet Hall (`Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4`, wobei `0xF1D1+3=0xF1D4` exakt zu einer aus dem fehlenden Store-Byte missdekodierten 2OP-Instruktion passt). Entdeckt beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren -- zunaechst faelschlich als Eingabe-Zustellungsproblem missgedeutet (Trace wuchs nach dem Absturz nicht weiter, da die `Spiel beendet`-Bildschirmanzeige nicht durch die getracte `IZMachineIO` laeuft), bis Alexander den tatsaechlichen Bildschirminhalt mitteilte | `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet, Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert. Testfallstrick dokumentiert: eine `MakeLoop(byte version, params byte[] code)`-Ueberladung haette stillschweigend das erste Opcode-Byte JEDES bestehenden `MakeLoop(0xNN,...)`-Aufrufs als 'version' interpretiert (C# bevorzugt Normalform-Match ueber Params-Expansion) -- als 32-Test-Regression aufgefallen, behoben durch eigenen Methodennamen `MakeLoopVersioned`. **Live-verifiziert:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege (""south"", ""west"") ohne Absturz. 2 neue Tests. Build: 0 Fehler, **306/306 Tests gruen**, Commit `debbff1` |
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
+| 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
 
 ---
 
@@ -1618,6 +1746,7 @@ src/Skald.Terminal/
   TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
+  AutomationSocket.cs                ✅ Opt-in `SKALD_AUTOMATION_PORT`-TCP-Automatisierung (s. Abschnitt 0.3, Bug #58)
   ConfigLoader.cs                    ✅ einfache JsonSerializerOptions (kein Trim-Workaround mehr)
   ResxLocalizer.cs                   ✅
 
@@ -1760,10 +1889,15 @@ Screenshot/Bildschirminhalt prüfen, bevor man auf ein Tooling-Problem schliesst
 führte diese Sitzung zweimal zur falschen Diagnose, bis Alexander den echten Bildschirminhalt
 mitteilte.
 
-**Naechster Schritt in neuem Chat:** Bug #53 direkt angehen — weitere Verb-Synonyme fuer
-"unter den Tisch tauchen" probieren (z.B. "duck", "crawl under table", "hide under table",
-oder ZorkZeros Dictionary direkt nach Synonymen fuer TABLE/DIVE durchsuchen), dann nach
-Megabozs Szene den Fireball/Kessel-Ablauf abschliessen (aufstehen, Pergament nehmen), bis
-die echte Spielwelt erreicht ist. Erst DANN einen Raumwechsel ausloesen und Trace nach
-`ReadLineAsync`/`ReadCharAsync` UND `WindowBuffer win=0 NEW` absuchen, um die Turn-Grenzen-
-Hypothese fuer Bug #53 endlich zu pruefen. Nicht spekulativ patchen.*
+**Naechster Schritt in neuem Chat:** Zwei offene Wege, Reihenfolge liegt bei Alexander:
+(1) ZorkZeros eigene ZIL-Grammatik-Logik weiter eingrenzen (Routine `1140`/`817`, s. Abschnitt
+0.3 Bug #58) -- vermutlich kein Skald-Bug mehr, sondern erfordert Dekompilierung/tieferes
+Tracing der spielinternen Verb-Erkennung, um `look`/`wait`/`hide under table` endlich zum
+Laufen zu bringen. (2) Parallel pruefen, ob ein bereits vorhandener Spielstand/Savegame Bug #53
+OHNE den allgemeinen Verb-Parser erreichbar macht. Sobald die Megaboz-Szene ueberstanden ist:
+Raumwechsel ausloesen und Trace nach `ReadLineAsync`/`ReadCharAsync` UND `WindowBuffer win=0
+NEW` absuchen, um die Turn-Grenzen-Hypothese fuer Bug #53 zu pruefen. **Ab sofort IMMER
+`SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket automatisieren** (s. Abschnitt 0.3) --
+GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich in mehreren Sitzungen als zunehmend
+unzuverlaessig erwiesen und ist fuer Terminal-Spieltests nicht mehr noetig. Nicht spekulativ
+patchen.*
