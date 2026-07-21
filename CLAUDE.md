@@ -150,11 +150,81 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 Aktueller Stand: Bug #58 gefixt (v6 push_stack/pull-Tabellenformat) + neues AutomationSocket-Werkzeug — Bug #53 (Kompass-Ebene) weiterhin offen, neuer Parser-Befund
+### 0.3 DURCHBRUCH: Bug #59 gefixt (v6 push_stack/pop_stack-Semantik) — Prolog-Übergang erstmals erreicht, Bug #53 vermutlich mitbehoben
 
-**Zuletzt gepuscht: Commit `ac45d38` (Bug #58 + AutomationSocket + .gitignore-Aufräumung).**
+**Zuletzt gepuscht: Commit `08e8135` (Bug #59 + Regressionstests).**
 
-**NEU — `AutomationSocket` (`src/Skald.Terminal/AutomationSocket.cs`): löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 GRUNDSÄTZLICH.**
+**Bug #59 — v6 `push_stack` (EXT 0x18) und `pop_stack` (EXT 0x15) hatten JEWEILS eine
+falsche Semantik, gefunden durch direkten Zeilen-fuer-Zeilen-Vergleich mit dem echten
+Frotz-Quellcode (`src/common/variable.c`, `git clone https://github.com/DavidGriffith/frotz.git`):**
+
+1. **`Op_PushStack` verzweigte IMMER `true`, sobald ein Schreibvorgang stattfand.** Frotz's
+   `z_push_stack` verzweigt aber auf den Wert von `spare` NACH dem Dekrement:
+   ```c
+   if (size != 0) { storew(addr+2*size, value); size--; storew(addr, size); }
+   branch(size);   // <-- NACH dem Dekrement!
+   ```
+   Beim Belegen des LETZTEN freien Slots wird der Wert zwar korrekt geschrieben, aber
+   `branch(false)` gemeldet (Standard-Signal "Stack jetzt voll") — nicht `branch(true)`
+   wie zuvor in Skald.
+2. **`Op_PopStack` (Verwerfen von N Elementen) SUBTRAHIERTE von `spare` statt zu ADDIEREN.**
+   Frotz: `size += zargs[0]` (mehr freie Plätze beim Verwerfen). Skald machte
+   `cur - count` — exakt das Gegenteil! Jeder "Kandidat verworfen"-Aufruf des Parsers
+   VERBRAUCHTE dadurch Kapazität statt sie freizugeben.
+
+**Effekt:** ZorkZeros "Generalized Parser" nutzt v6-User-Stacks (kleine, vom Compiler exakt
+dimensionierte Tabellen mit fester Kapazität, z.B. 20 Slots) während des Satzverstehens, um
+Kandidaten-Wortmuster durchzuprobieren. Mit dem Pop-Vorzeichenfehler wuchs der Verbrauch
+pro verworfenem Kandidaten NETTO doppelt so schnell wie vom Original-Compiler vorgesehen;
+kombiniert mit der falschen Push-Branch-Semantik lief der Stack beim Verarbeiten EINES
+einzigen Wortes wie "look" vorzeitig voll (spare=0), was `push_stack` fehlschlagen ließ —
+genau der Fehlerpfad, der ZorkZeros eigene Fehlermeldung "[Sorry, but that sentence is too
+complicated.]" für JEDES gewöhnliche Verb (nicht nur Richtungswörter) auslöste.
+
+**Diagnoseweg (zur Nachvollziehbarkeit für künftige ähnliche Fälle):**
+1. Isolierter `Add-Type`-Test bewies: `DictionaryParser.Tokenise`/`LookupWord` sind korrekt.
+2. **Externer Referenzvergleich via `apt-get install frotz`** (im Linux-Sandbox-Container,
+   `archive.ubuntu.com` ist in der Netzwerk-Allowlist) + `dfrotz -m -h 200 -w 120 -Z 0
+   ZorkZero.z6` bewies zweifelsfrei: "look" funktioniert in einem echten Interpreter
+   einwandfrei — das ist ein GENUINER Skald-Bug, keine Eigenheit des Originalspiels.
+3. **Eigener Mini-Disassembler (Python)** lieferte erste Hinweise, hatte aber Dekodierfehler
+   bei komplexeren VAR/EXT-Opcodes (z.B. fehlendes Store-Byte bei `pop_stack`/v6-`pull`).
+4. **Echter Disassembler (`txd` aus `github.com/ecliptik/ztools`, selbst mit `gcc` kompiliert)**
+   lieferte eine zuverlässige Vollständig-Disassemblierung (`txd -n -w 0 ZorkZero.z6`),
+   die die genauen Zieladressen/Parameter der beteiligten ZIL-Routinen offenlegte.
+5. **Gezielte Laufzeit-Sonden** (`SKALD_DEBUG_TOKENISE=1`, temporär in `EnterRoutine`/`DoReturn`/
+   `Op_Loadw`/`Op_Storew` eingebaut, nach Diagnose wieder entfernt) bestimmten exakt, dass ein
+   User-Stack (Adresse 26988) mit `spareBefore=0` fehlschlug, nachdem er während des Zugs
+   360 Pushes gegen nur 222 Pulls verzeichnet hatte (Netto +138 auf Kapazität 20).
+6. **Direkter Quellcode-Vergleich mit Frotz** (`git clone .../DavidGriffith/frotz.git`,
+   `src/common/variable.c`) deckte die beiden exakten Vorzeichen-/Branch-Bugs auf.
+
+**Fix:** `Op_PushStack` verzweigt jetzt auf `spare != 0` NACH dem Dekrement (schreibt den
+Wert aber immer, wenn vorher noch >0 Plätze frei waren). `Op_PopStack` addiert jetzt
+`count` zu `spare` statt zu subtrahieren. 3 neue Tests (`Op_PushStack_V6_WithRoomRemaining_*`,
+`Op_PushStack_V6_UsingLastFreeSlot_*`, `Op_PopStack_V6_DiscardingItems_*`). **314/314 Tests
+grün.**
+
+**LIVE VERIFIZIERT — größter Fortschritt seit Projektbeginn für ZorkZero:**
+- `look`, `wait`, `hide under table`, `stand up`, `take parchment` funktionieren jetzt alle
+  einwandfrei (vorher: "too complicated" für praktisch jedes Nicht-Richtungswort).
+- Die komplette Megaboz-Feuerball-Sequenz der Prolog-Szene läuft fehlerfrei durch.
+- **Der Prolog-Übergang wurde ERSTMALS ERREICHT** ("Hit any key to continue" → ZORK ZERO
+  Titelbild → echte Spielwelt: "Great Hall", "Entrance Hall"). Vorherige Sitzungen kamen
+  wegen des Parser-Bugs nie über die Banquet-Hall-Szene hinaus.
+- **Bug #53 (Kompass-9.-Ebene-Reset) zeigt sich nach mehreren Raumwechseln NICHT mehr**:
+  Kompass-Bereich zeigt 170–445 einzigartige Farbtöne (Rot/Cyan/Grau/Beige/Weiß/Grün) statt
+  der zuvor dokumentierten flachen Gelb/Schwarz-Silhouette, auch nach Great-Hall→Entrance-
+  Hall→Great-Hall-Wechseln. **Noch NICHT mit frischem `SKALD_IO_TRACE` re-verifiziert** (nur
+  visuell/pixelanalytisch bestimmt) — vermutlich behoben als Nebeneffekt von #59, da
+  vorherige Sitzungen nie weit/lange genug im echten Spiel liefen, um den ursprünglichen
+  Reset-Mechanismus überhaupt reproduzierbar zu testen. **Nächster Schritt: gezielt erneut
+  mit `SKALD_IO_TRACE` verifizieren, ob Bug #53 wirklich behoben ist oder nur zufällig noch
+  nicht getroffen wurde.**
+
+**NEU — `AutomationSocket` (`src/Skald.Terminal/AutomationSocket.cs`): löst das
+GUI-Automatisierungsproblem aus Abschnitt 0.5 GRUNDSÄTZLICH und war entscheidend, um
+überhaupt zuverlässig bis hierher zu kommen.**
 Opt-in über die Env-Var `SKALD_AUTOMATION_PORT=<port>` (z.B. `5199`) — startet einen lokalen
 TCP-Listener im Terminal-Prozess selbst. Zeilenbasiertes Protokoll:
 - Client sendet eine Zeile Text → wird per Win32 `WriteConsoleInput` DIREKT in den
@@ -1595,6 +1665,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
 | 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
+| 59 | **Folgefehler zu #58, gefunden per direktem Quellcode-Vergleich mit Frotz (`src/common/variable.c`):** (1) `Op_PushStack` verzweigte IMMER `true` bei erfolgreichem Schreiben; Frotz verzweigt auf `spare` NACH dem Dekrement -- beim Belegen des letzten freien Slots wird der Wert geschrieben, aber `branch(false)` gemeldet. (2) `Op_PopStack` (Verwerfen von N Elementen) SUBTRAHIERTE `count` von `spare` statt zu ADDIEREN (Frotz: `size += zargs[0]`) -- exakt umgekehrt. ZorkZeros Generalized-Parser-Schleife verbrauchte dadurch Stack-Kapazitaet nur, aber gab sie beim Verwerfen gescheiterter Kandidaten nie zurueck, wodurch ein fest dimensionierter User-Stack (Kapazitaet 20) beim Verarbeiten eines EINZIGEN Wortes wie 'look' volllief (360 Pushes vs. 222 Pulls beobachtet) und `push_stack` fehlschlug -- direkte Ursache von Bug #58s Restproblem. Diagnoseweg: `apt-get install frotz` + `dfrotz` als externer Referenzinterpreter bewies zweifelsfrei einen echten Skald-Bug; selbst kompilierter `txd`-Disassembler (aus `github.com/ecliptik/ztools`) legte die ZIL-Routinen offen; gezielte Laufzeit-Sonden lokalisierten den erschoepften Stack; direkter Vergleich mit `github.com/DavidGriffith/frotz`s Quellcode deckte die beiden exakten Vorzeichen-/Branch-Fehler auf | `Op_PushStack` verzweigt jetzt auf `spare != 0` NACH dem Dekrement. `Op_PopStack` addiert `count` zu `spare`. 3 neue Tests. **314/314 Tests gruen.** LIVE VERIFIZIERT: `look`/`wait`/`hide under table`/`stand up`/`take parchment` funktionieren jetzt fehlerfrei; komplette Megaboz-Szene laeuft durch; **Prolog-Uebergang erstmals erreicht** (Titelbild + echte Spielwelt "Great Hall"/"Entrance Hall"). Bug #53 (Kompass) zeigt nach mehreren Raumwechseln keine Gelb/Schwarz-Kollaps mehr (170-445 einzigartige Farben) -- vermutlich als Nebeneffekt mitbehoben, aber noch nicht mit frischem `SKALD_IO_TRACE` re-verifiziert, siehe Abschnitt 0.3 |
 
 ---
 
@@ -1889,15 +1960,16 @@ Screenshot/Bildschirminhalt prüfen, bevor man auf ein Tooling-Problem schliesst
 führte diese Sitzung zweimal zur falschen Diagnose, bis Alexander den echten Bildschirminhalt
 mitteilte.
 
-**Naechster Schritt in neuem Chat:** Zwei offene Wege, Reihenfolge liegt bei Alexander:
-(1) ZorkZeros eigene ZIL-Grammatik-Logik weiter eingrenzen (Routine `1140`/`817`, s. Abschnitt
-0.3 Bug #58) -- vermutlich kein Skald-Bug mehr, sondern erfordert Dekompilierung/tieferes
-Tracing der spielinternen Verb-Erkennung, um `look`/`wait`/`hide under table` endlich zum
-Laufen zu bringen. (2) Parallel pruefen, ob ein bereits vorhandener Spielstand/Savegame Bug #53
-OHNE den allgemeinen Verb-Parser erreichbar macht. Sobald die Megaboz-Szene ueberstanden ist:
-Raumwechsel ausloesen und Trace nach `ReadLineAsync`/`ReadCharAsync` UND `WindowBuffer win=0
-NEW` absuchen, um die Turn-Grenzen-Hypothese fuer Bug #53 zu pruefen. **Ab sofort IMMER
-`SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket automatisieren** (s. Abschnitt 0.3) --
-GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich in mehreren Sitzungen als zunehmend
-unzuverlaessig erwiesen und ist fuer Terminal-Spieltests nicht mehr noetig. Nicht spekulativ
-patchen.*
+**Naechster Schritt in neuem Chat:** Bug #59 ist gefixt und gepusht (Commit `08e8135`), der
+Prolog-Uebergang ist erstmals erreicht ("Great Hall"/"Entrance Hall"). Prioritaeten:
+(1) **Bug #53 final verifizieren:** frischen `SKALD_IO_TRACE` waehrend mehrerer Raumwechsel
+aufzeichnen und gezielt nach der urspruenglichen Reset-Heuristik in `TerminalGraphicIO.cs`
+suchen -- der Kompass zeigt visuell/pixelanalytisch KEINEN Gelb/Schwarz-Kollaps mehr, aber das
+wurde noch nicht mit dem urspruenglichen Trace-basierten Diagnoseverfahren aus Abschnitt 0.3
+(vorherige Version) bestaetigt. Falls wirklich behoben: Bug #53 in der Tabelle als "gefixt (Bug
+#59 Nebeneffekt)" markieren. (2) Weiter durchs echte Spiel navigieren (jetzt erstmals moeglich)
+und nach neuen v6-Rendering-/Parser-Bugs suchen, die bisher wegen des Bug-#58/#59-Blockers nie
+erreichbar waren. **Ab sofort IMMER `SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket
+automatisieren** (s. Abschnitt 0.3) -- GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich
+in mehreren Sitzungen als zunehmend unzuverlaessig erwiesen und ist fuer Terminal-Spieltests
+nicht mehr noetig. Nicht spekulativ patchen.*
