@@ -224,6 +224,91 @@ public sealed class ExecutionLoopTests
     }
 
     [Fact]
+    public void Op_PushStack_V6_WithRoomRemaining_WritesValueAndBranchesTrue()
+    {
+        // Bug #59 (found via direct comparison against Frotz's src/common/variable.c
+        // z_push_stack): the branch condition must reflect the SPARE COUNT AFTER
+        // decrementing, not simply "did a write happen". With capacity 2 and one
+        // free slot remaining after this push (spare 2 -> 1, still nonzero), the
+        // branch must be taken.
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xBE, 0x18, 0x0F, 0x00, 0x63, 0x01, 0x50, 0xC3, // push_stack #99 #0x0150 [branch true, skip nop]
+            0xB4,  // nop -- only reached if branch is (incorrectly) NOT taken
+            0xBA); // quit
+        mem.WriteWord(0x0150, 2); // spare = 2 (room for 2 more pushes)
+
+        var push = loop.Step();
+        Assert.True(push.IsOk);
+        Assert.Equal(99, mem.ReadWord(0x0154).OrDefault(0));  // value written at word[spare]=word[2]
+        Assert.Equal(1, mem.ReadWord(0x0150).OrDefault(0));   // spare decremented 2 -> 1
+
+        // If the branch was correctly taken, the very next instruction is `quit`
+        // (Value=false, game ends). If the old bug (always-true-on-write, but here
+        // it would actually still be correct...) -- more importantly, if branch
+        // logic regresses to "never branch"/wrong offset, this next step would hit
+        // the nop instead and NOT end the game yet.
+        var next = loop.Step();
+        Assert.True(next.IsOk);
+        Assert.False(next.Value);
+    }
+
+    [Fact]
+    public void Op_PushStack_V6_UsingLastFreeSlot_WritesValueButBranchesFalse()
+    {
+        // Bug #59 continued: per Frotz, using the LAST remaining free slot
+        // (spare 1 -> 0) still WRITES the value successfully, but the branch is
+        // NOT taken (resulting spare count is 0). The previous implementation
+        // always branched true whenever a write occurred, which is what let
+        // ZorkZero's parser believe its scratch stacks had more headroom than
+        // they actually did -- the root cause of ordinary verbs like "look"
+        // failing with "[Sorry, but that sentence is too complicated.]".
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xBE, 0x18, 0x0F, 0x00, 0x2A, 0x01, 0x50, 0xC3, // push_stack #42 #0x0150 [branch true, skip nop]
+            0xB4,  // nop -- reached because branch is correctly NOT taken here
+            0xBA); // quit
+        mem.WriteWord(0x0150, 1); // spare = 1 (this push uses the LAST free slot)
+
+        var push = loop.Step();
+        Assert.True(push.IsOk);
+        Assert.Equal(42, mem.ReadWord(0x0152).OrDefault(0));  // value IS written despite branch being false
+        Assert.Equal(0, mem.ReadWord(0x0150).OrDefault(0));   // spare decremented 1 -> 0
+
+        // Branch NOT taken -> falls through to the nop (game still running).
+        var afterNop = loop.Step();
+        Assert.True(afterNop.IsOk);
+        Assert.True(afterNop.Value); // still running -- did NOT jump straight to quit
+
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
+    }
+
+    [Fact]
+    public void Op_PopStack_V6_DiscardingItems_IncreasesSpareCount()
+    {
+        // Bug #59 continued: EXT 0x15 pop_stack discards `count` items from a v6
+        // user stack by INCREASING the spare/free-slot count by that many (Frotz:
+        // `size += zargs[0]`) -- freeing room back up. The previous implementation
+        // SUBTRACTED count instead, consuming capacity on every discard instead of
+        // freeing it -- exactly backwards, and the primary reason ZorkZero's
+        // per-word parser scratch stacks filled up roughly twice as fast as the
+        // original compiler intended while scanning candidate syntax rules for an
+        // ordinary single-word command like "look".
+        var (loop, _, mem) = MakeLoopVersioned(version: 6,
+            0xBE, 0x15, 0x0F, 0x00, 0x03, 0x01, 0x50, // pop_stack #3 #0x0150 (discard 3 items)
+            0xBA); // quit
+        mem.WriteWord(0x0150, 5); // spare = 5 before discarding
+
+        var pop = loop.Step();
+        Assert.True(pop.IsOk);
+        Assert.Equal(8, mem.ReadWord(0x0150).OrDefault(0)); // 5 + 3 = 8, NOT 5 - 3 = 2
+
+        var quit = loop.Step();
+        Assert.True(quit.IsOk);
+        Assert.False(quit.Value);
+    }
+
+    [Fact]
     public void Op_Pull_V6_OmittedOperand_DefaultsToGameStack()
     {
         // Bug #57: the "stack" operand can be OMITTED entirely (0 operands),

@@ -700,6 +700,8 @@ public sealed class ExecutionLoop
             var value = stackAddr == 0
                 ? _stack.Pop()
                 : PopUserStack(stackAddr);
+            if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
+                Console.Error.WriteLine($"[DBG pull] stackAddr={stackAddr} poppedValue={value} PC=0x{PC:X}");
             Store(value);
             return Continue();
         }
@@ -1276,6 +1278,20 @@ public sealed class ExecutionLoop
     // EXT 0x15 — pop_stack items stack
     private Result<bool> Op_PopStack(ushort[] ops)
     {
+        // Bug #59 (found via direct comparison against Frotz's src/common/variable.c
+        // z_pop_stack): this discards `count` items from a v6 user stack by freeing
+        // up that many slots again -- i.e. the header word (spare/free-slot count)
+        // must be INCREASED by `count` (size += zargs[0] in Frotz), the same
+        // direction as Op_PushStack decrements it. This previously SUBTRACTED
+        // count instead, consuming capacity on every discard instead of freeing it
+        // -- the opposite of correct behaviour. Since ZorkZero's generalized parser
+        // calls pop_stack routinely to discard rejected candidate matches while
+        // scanning syntax rules, this single sign error caused its per-word working
+        // stacks (e.g. the word-candidate stack at a fixed address used throughout
+        // parsing) to fill up roughly TWICE as fast as intended, exhausting a
+        // capacity the original compiler had sized exactly for correct operation --
+        // the root cause of "[Sorry, but that sentence is too complicated.]" for
+        // ordinary verbs like "look"/"wait" (see CLAUDE.md Bug #59).
         var count = (int)ops[0];
         var stackAddr = ops.Length > 1 ? (int)ops[1] : 0;
         if (stackAddr == 0)
@@ -1283,7 +1299,7 @@ public sealed class ExecutionLoop
         else
         {
             var cur = (int)_mem.ReadWord(stackAddr).OrDefault(0);
-            _mem.WriteWord(stackAddr, (ushort)Math.Max(0, cur - count));
+            _mem.WriteWord(stackAddr, (ushort)(cur + count));
         }
         return Continue();
     }
@@ -1326,10 +1342,20 @@ public sealed class ExecutionLoop
         var stackAddr = ops.Length > 1 ? (int)ops[1] : 0;
         if (stackAddr == 0) { _stack.Push(value); return DoBranch(true); }
         var spare = (int)_mem.ReadWord(stackAddr).OrDefault(0);
-        if (spare <= 0) return DoBranch(false);   // no free slots left
+        // Bug #59 continued: Frotz's z_push_stack writes the value and decrements
+        // `spare` only when spare!=0, then branches on the RESULTING (decremented)
+        // spare count -- NOT unconditionally on "did the write happen". That means
+        // using the very last free slot writes the value successfully but still
+        // reports a FALSE branch (spare-after == 0), matching the Z-Machine Standard's
+        // description of this opcode as branching on the stack's remaining room, not
+        // simply on success/failure. Previously this always branched true whenever a
+        // write occurred, which let ZorkZero's parser believe its scratch stacks had
+        // more headroom than they actually did.
+        if (spare == 0) return DoBranch(false);   // no free slots left; nothing written
         _mem.WriteWord(stackAddr + spare * 2, value);
-        _mem.WriteWord(stackAddr, (ushort)(spare - 1));
-        return DoBranch(true);
+        spare--;
+        _mem.WriteWord(stackAddr, (ushort)spare);
+        return DoBranch(spare != 0);
     }
 
     // EXT 0x19 — put_wind_prop window property value
@@ -1434,7 +1460,13 @@ public sealed class ExecutionLoop
         // Stream 2 handled by TerminalIO/WebSocketIO internally via their transcript writer.
 
         if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1" && text.Contains("complicated"))
+        {
             Console.Error.WriteLine($"[DBG TRACE before 'too complicated'] {DumpTrace()}");
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < 48; i += 2)
+                sb.Append($"word[{i/2}]@{64+i}={_mem.ReadWord(64 + i).OrDefault(0)} ");
+            Console.Error.WriteLine($"[DBG MEM @64..112] {sb}");
+        }
     }
 
     private void UpdateStatusLine()
