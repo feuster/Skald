@@ -47,6 +47,58 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int _savedWin0Col = 0;
     private int _savedWin0Row = -1;
 
+    // Bug #60: while an inline picture drawn into window 0 (the scrolling body-
+    // text window) still occupies rows on screen, body text should flow beside
+    // it -- like every real v6 interpreter, incl. WinFrotz -- instead of only
+    // ever stacking below it. -1 = no picture currently being flowed around.
+    private int _sideFlowColStart = -1;
+    private int _sideFlowRowStart = -1;
+    private int _sideFlowRowEnd   = -1;
+
+    /// <summary>See TerminalIO.GetEffectiveWidth. Narrows the wrap width to the
+    /// space right of an active window-0 side-flow picture for as long as the
+    /// CURRENT cursor row is still within that picture''s row span.</summary>
+    protected override int GetEffectiveWidth()
+    {
+        if (_activeWindow != 0) return ScreenWidth;
+        return ComputeEffectiveWidth(ScreenWidth, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
+    }
+
+    /// <summary>See TerminalIO.AfterLineBreak. Re-indents the just-started row to
+    /// the right of the active side-flow picture if still within its row span;
+    /// clears the side-flow state once the cursor has moved past it.</summary>
+    protected override void AfterLineBreak()
+    {
+        if (_sideFlowColStart < 0 || _activeWindow != 0) return;
+        var row = IoTrace.SafeCursorTop();
+        if (ShouldClearSideFlow(_sideFlowRowEnd, row)) { _sideFlowColStart = -1; return; }
+        if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
+        {
+            try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Pure, console-free core of GetEffectiveWidth (Bug #60) -- split out so it
+    /// can be unit tested directly without a real console. Returns the full
+    /// screen width whenever there is no active side-flow picture (colStart &lt; 0)
+    /// or the given row falls outside its [rowStart, rowEnd] span.
+    /// </summary>
+    internal static int ComputeEffectiveWidth(int screenWidth, int colStart, int rowStart, int rowEnd, int currentRow)
+    {
+        if (colStart >= 0 && currentRow >= rowStart && currentRow <= rowEnd)
+            return Math.Max(1, screenWidth - colStart);
+        return screenWidth;
+    }
+
+    /// <summary>Pure core of AfterLineBreak''s "still inside the picture'' row span,
+    /// re-indent" check.</summary>
+    internal static bool ShouldReindentForSideFlow(int rowStart, int currentRow) => currentRow >= rowStart;
+
+    /// <summary>Pure core of AfterLineBreak''s "moved past the picture, clear
+    /// side-flow state" check.</summary>
+    internal static bool ShouldClearSideFlow(int rowEnd, int currentRow) => currentRow > rowEnd;
+
     /// <summary>
     /// One v6 window's own accumulated picture content, keyed by window
     /// number (Bug #52 — see CLAUDE.md 0.3 for the full background). Replaces
@@ -355,7 +407,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); }
+        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; }
         else if (window >= 0) _windowBuffers.Remove(window);
         base.EraseWindow(window);
     }
@@ -391,6 +443,39 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var (composed, col, row) = ComposeAndRender(_activeWindow);
                 if (ShouldUseSixel()) RenderSixel(composed, col, row);
                 else RenderHalfBlock(composed, col, row);
+                // Bug #60: for window 0 (the scrolling body-text window) only,
+                // set up side-flow so the NEXT text printed lands beside this
+                // picture instead of below it -- RenderSixel/RenderHalfBlock
+                // above already repositioned the cursor to (0, row+rowsOccupied)
+                // for the general case (windows 1/7 status/banner composites,
+                // which must keep stacking exactly as before), so this must run
+                // AFTER them to override that with a beside-the-picture position
+                // instead, only for window 0.
+                if (_activeWindow == 0)
+                {
+                    var cellWidth  = Math.Max(1, (composed.Width  + FontPixelWidth  - 1) / FontPixelWidth);
+                    var cellHeight = Math.Max(1, (composed.Height + FontPixelHeight - 1) / FontPixelHeight);
+                    var sideFlowCol = col + cellWidth;
+                    // Only flow text beside the picture if that leaves a reasonably
+                    // usable column count -- a near-full-width banner/title image
+                    // (e.g. the "ZORK ZERO" title screen) should keep stacking text
+                    // below it as before, not squeeze it into a sliver.
+                    if (ScreenWidth - sideFlowCol >= 20)
+                    {
+                        _sideFlowColStart = sideFlowCol;
+                        _sideFlowRowStart = row;
+                        _sideFlowRowEnd   = row + cellHeight - 1;
+                        var (sc, sr) = ClampToBuffer(_sideFlowColStart, row);
+                        Console.Write($"\x1b[{sr + 1};{sc + 1}H");
+                        Console.Out.Flush();
+                        try { Console.SetCursorPosition(sc, sr); } catch { }
+                        _column = 0;
+                    }
+                    else
+                    {
+                        _sideFlowColStart = -1;
+                    }
+                }
                 return;
             }
         }

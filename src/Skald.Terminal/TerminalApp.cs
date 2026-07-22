@@ -608,14 +608,15 @@ public class TerminalIO : IZMachineIO
     private void WriteStyledTracked(string text)
     {
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')} consoleWidth={Console.WindowWidth} spectreWidth={AnsiConsole.Profile.Width} spectreOut={AnsiConsole.Profile.Out.IsTerminal}");
-        var width = Math.Max(1, ScreenWidth);
         var i = 0;
         while (i < text.Length)
         {
+            var width = Math.Max(1, GetEffectiveWidth());
             if (text[i] == '\n')
             {
                 Console.Write('\n');
                 _column = 0;
+                AfterLineBreak();
                 i++;
                 continue;
             }
@@ -632,6 +633,8 @@ public class TerminalIO : IZMachineIO
                 if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked WRAP col={_column} width={width} real={IoTrace.Cursor()}");
                 Console.Write('\n');
                 _column = 0;
+                AfterLineBreak();
+                width = Math.Max(1, GetEffectiveWidth());
             }
 
             var chunk = text[i..spaceEnd];
@@ -642,10 +645,28 @@ public class TerminalIO : IZMachineIO
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width) { Console.Write('\n'); _column = 0; }
+            if (_column >= width) { Console.Write('\n'); _column = 0; AfterLineBreak(); }
             i = spaceEnd;
         }
     }
+
+    /// <summary>
+    /// The wrap width to use for the CURRENT cursor row. Base implementation is
+    /// just the full screen width; overridden by TerminalGraphicIO to narrow it
+    /// while an inline picture is still occupying the current row in window 0,
+    /// so body text flows beside the image instead of only ever stacking below
+    /// it (see Bug #60).
+    /// </summary>
+    protected virtual int GetEffectiveWidth() => ScreenWidth;
+
+    /// <summary>
+    /// Called immediately after writing a newline and resetting _column to 0.
+    /// Base implementation does nothing (natural terminal behaviour already
+    /// puts the cursor at column 0). Overridden by TerminalGraphicIO to
+    /// reposition the cursor to the right of an active inline picture instead,
+    /// for as long as the new row is still within that picture''s row span.
+    /// </summary>
+    protected virtual void AfterLineBreak() { }
 
     private void WriteStyled(string text)
     {

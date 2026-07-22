@@ -99,4 +99,59 @@ public sealed class TerminalIOTests
         Assert.Equal(80, io.ScreenWidth);
         Assert.Equal(24, io.ScreenHeight);
     }
+
+    // Bug #60: body text in window 0 should flow BESIDE an active inline
+    // picture (matching every real v6 interpreter, e.g. WinFrotz) instead of
+    // only ever stacking below it. TerminalGraphicIO.ComputeEffectiveWidth /
+    // ShouldReindentForSideFlow / ShouldClearSideFlow are the pure,
+    // console-free core of that logic -- tested directly here since the
+    // console-integrated parts (real cursor positioning) aren't practically
+    // unit-testable (see the class-level comment above).
+
+    [Fact]
+    public void ComputeEffectiveWidth_RowWithinPictureSpan_NarrowsToSpaceRightOfPicture()
+    {
+        // Picture occupies columns [0,16) and rows [0,5]; row 2 is inside that span.
+        var width = Skald.Terminal.TerminalGraphicIO.ComputeEffectiveWidth(
+            screenWidth: 120, colStart: 16, rowStart: 0, rowEnd: 5, currentRow: 2);
+        Assert.Equal(104, width);
+    }
+
+    [Fact]
+    public void ComputeEffectiveWidth_RowAtSpanBoundaries_StillNarrowed()
+    {
+        Assert.Equal(104, Skald.Terminal.TerminalGraphicIO.ComputeEffectiveWidth(120, 16, 0, 5, currentRow: 0));
+        Assert.Equal(104, Skald.Terminal.TerminalGraphicIO.ComputeEffectiveWidth(120, 16, 0, 5, currentRow: 5));
+    }
+
+    [Fact]
+    public void ComputeEffectiveWidth_RowPastPictureBottom_ReturnsFullScreenWidth()
+    {
+        var width = Skald.Terminal.TerminalGraphicIO.ComputeEffectiveWidth(
+            screenWidth: 120, colStart: 16, rowStart: 0, rowEnd: 5, currentRow: 6);
+        Assert.Equal(120, width);
+    }
+
+    [Fact]
+    public void ComputeEffectiveWidth_NoActivePicture_ReturnsFullScreenWidth()
+    {
+        // colStart < 0 signals "no side-flow picture active" regardless of row.
+        var width = Skald.Terminal.TerminalGraphicIO.ComputeEffectiveWidth(
+            screenWidth: 120, colStart: -1, rowStart: 0, rowEnd: 5, currentRow: 2);
+        Assert.Equal(120, width);
+    }
+
+    [Fact]
+    public void ShouldReindentForSideFlow_RowAtOrAfterPictureTop_ReturnsTrue()
+    {
+        Assert.True(Skald.Terminal.TerminalGraphicIO.ShouldReindentForSideFlow(rowStart: 3, currentRow: 3));
+        Assert.True(Skald.Terminal.TerminalGraphicIO.ShouldReindentForSideFlow(rowStart: 3, currentRow: 4));
+    }
+
+    [Fact]
+    public void ShouldClearSideFlow_RowPastPictureBottom_ReturnsTrue()
+    {
+        Assert.True(Skald.Terminal.TerminalGraphicIO.ShouldClearSideFlow(rowEnd: 5, currentRow: 6));
+        Assert.False(Skald.Terminal.TerminalGraphicIO.ShouldClearSideFlow(rowEnd: 5, currentRow: 5));
+    }
 }
