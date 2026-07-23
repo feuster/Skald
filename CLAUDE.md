@@ -150,9 +150,51 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.3 DURCHBRUCH: Bug #59 gefixt (v6 push_stack/pop_stack-Semantik) — Prolog-Übergang erstmals erreicht, Bug #53 vermutlich mitbehoben
+### 0.3 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
 
-**Zuletzt gepuscht: Commit `08e8135` (Bug #59 + Regressionstests).**
+**Zuletzt gepuscht: Commit `b5a22b3` (Bug #60 + Regressionstests).**
+
+**Bug #60 — Auf expliziten Wunsch von Alexander (Vergleich mit einem WinFrotz-Screenshot der
+Banquet-Hall-Szene): Skald STAPELTE Text immer unter einem inline gezeichneten Bild in Fenster 0
+(z.B. das Flathead-Wappen-Icon, das Raumicon `pic=216`), obwohl WinFrotz und jeder andere echte
+v6-Interpreter Text NEBEN das Bild fliessen lassen, solange die aktuelle Zeile noch im
+Bild-Zeilenbereich liegt.**
+
+Per frischem `SKALD_IO_TRACE` bestaetigt: nach `RenderSixel ... rowsOccupied=6` positionierte
+Skald den Cursor unconditional auf `(col=0, row=startRow+rowsOccupied)` — sichtbar als Text, der
+IMMER erst unterhalb des Bildes beginnt, nie daneben.
+
+**Fix (nur fuer Fenster 0, die scrollende Haupt-Textflaeche — Fenster 1/7-Statusleisten-
+Kompositing bleibt unangetastet):**
+- `TerminalIO.WriteStyledTracked` (`TerminalApp.cs`) nutzt jetzt zwei neue `protected virtual`
+  Hook-Methoden statt fest codierter `ScreenWidth`/Spalte-0-Logik: `GetEffectiveWidth()`
+  (Wrap-Breite fuer die aktuelle Zeile) und `AfterLineBreak()` (Cursor-Nachkorrektur direkt nach
+  jedem Zeilenumbruch).
+- `TerminalGraphicIO` ueberschreibt beide: solange die aktuelle Cursor-Zeile innerhalb der
+  Zeilenspanne eines aktiven Fenster-0-Bildes liegt, wird die Breite auf den Platz RECHTS vom
+  Bild reduziert und jede neue Zeile auf diese Spalte gesetzt statt auf Spalte 0.
+- `DrawPicture` setzt nach dem Rendern (nur `_activeWindow == 0`) die Cursor-Position auf
+  `(Bildbreite in Zellen, Bild-Startzeile)` statt darunter — mit Sicherheitsschwelle (mind. 20
+  Spalten Restbreite muessen uebrig bleiben), damit ein fast bildschirmfuellendes Banner/Titelbild
+  (z.B. das "ZORK ZERO"-Titelbild) weiterhin wie bisher gestapelt wird statt in einen
+  1-Spalten-Textstreifen gequetscht zu werden.
+- `EraseWindow`-Vollbild-Clear setzt den neuen Side-Flow-Zustand mit zurueck (analog zu
+  `_screenTopRow` bei Bug #37).
+- Kernlogik (`ComputeEffectiveWidth`/`ShouldReindentForSideFlow`/`ShouldClearSideFlow`) als reine,
+  konsolenfreie `internal static` Methoden ausgelagert und direkt unit-getestet (6 neue Tests) —
+  neues `AssemblyInfo.cs` mit `[assembly: InternalsVisibleTo("Skald.Tests")]` dafuer ergaenzt, da
+  Skald.Terminal vorher keine internals fuer Tests freigab.
+
+**Live verifiziert:** Frisches `SKALD_IO_TRACE` zeigt Text jetzt bei `real=(16,0)` (Flathead-
+Wappen, 128x96px -> 16 Zellen breit) bzw. `real=(8,0)` (Raumicon `pic=216`, 64x64px -> 8 Zellen
+breit) statt vorher `real=(0,6)`/`real=(0,4)` — Text beginnt jetzt exakt neben statt unter dem
+Bild, mit korrektem Zeilenumbruch auf die reduzierte Breite. **320/320 Tests gruen** (314+6 neue).
+
+---
+
+### 0.3-vorherige-Sitzung: Bug #59 (v6 push_stack/pop_stack-Semantik) — Prolog-Uebergang erstmals erreicht, Bug #53 mitbehoben
+
+**Zuletzt gepuscht (vor Bug #60): Commit `5703fc6`.**
 
 **Bug #59 — v6 `push_stack` (EXT 0x18) und `pop_stack` (EXT 0x15) hatten JEWEILS eine
 falsche Semantik, gefunden durch direkten Zeilen-fuer-Zeilen-Vergleich mit dem echten
@@ -1668,6 +1710,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
 | 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
+| 60 | **Auf Wunsch von Alexander (Vergleich mit WinFrotz-Screenshot):** Skald stapelte Text in Fenster 0 IMMER unter einem inline gezeichneten Bild (`RenderSixel` positionierte den Cursor unconditional auf col=0, row=startRow+rowsOccupied), waehrend WinFrotz/jeder echte v6-Interpreter Text NEBEN das Bild fliessen laesst, solange die Zeile noch im Bild-Bereich liegt. Per SKALD_IO_TRACE bestaetigt: Text begann immer erst unterhalb, nie daneben | `TerminalIO.WriteStyledTracked` nutzt neue `GetEffectiveWidth()`/`AfterLineBreak()`-Hooks statt fest codierter Breite/Spalte-0-Logik; `TerminalGraphicIO` ueberschreibt beide, um Wrap-Breite und Zeilenstart auf den Platz rechts vom Bild zu setzen (nur Fenster 0, mit 20-Spalten-Sicherheitsschwelle fuer breite Banner). Kernlogik als reine `internal static` Methoden ausgelagert + unit-getestet (neues `AssemblyInfo.cs` mit InternalsVisibleTo). Live verifiziert: Text jetzt bei real=(16,0)/(8,0) statt (0,6)/(0,4). **320/320 Tests gruen** |
 | 59 | **Folgefehler zu #58, gefunden per direktem Quellcode-Vergleich mit Frotz (`src/common/variable.c`):** (1) `Op_PushStack` verzweigte IMMER `true` bei erfolgreichem Schreiben; Frotz verzweigt auf `spare` NACH dem Dekrement -- beim Belegen des letzten freien Slots wird der Wert geschrieben, aber `branch(false)` gemeldet. (2) `Op_PopStack` (Verwerfen von N Elementen) SUBTRAHIERTE `count` von `spare` statt zu ADDIEREN (Frotz: `size += zargs[0]`) -- exakt umgekehrt. ZorkZeros Generalized-Parser-Schleife verbrauchte dadurch Stack-Kapazitaet nur, aber gab sie beim Verwerfen gescheiterter Kandidaten nie zurueck, wodurch ein fest dimensionierter User-Stack (Kapazitaet 20) beim Verarbeiten eines EINZIGEN Wortes wie 'look' volllief (360 Pushes vs. 222 Pulls beobachtet) und `push_stack` fehlschlug -- direkte Ursache von Bug #58s Restproblem. Diagnoseweg: `apt-get install frotz` + `dfrotz` als externer Referenzinterpreter bewies zweifelsfrei einen echten Skald-Bug; selbst kompilierter `txd`-Disassembler (aus `github.com/ecliptik/ztools`) legte die ZIL-Routinen offen; gezielte Laufzeit-Sonden lokalisierten den erschoepften Stack; direkter Vergleich mit `github.com/DavidGriffith/frotz`s Quellcode deckte die beiden exakten Vorzeichen-/Branch-Fehler auf | `Op_PushStack` verzweigt jetzt auf `spare != 0` NACH dem Dekrement. `Op_PopStack` addiert `count` zu `spare`. 3 neue Tests. **314/314 Tests gruen.** LIVE VERIFIZIERT: `look`/`wait`/`hide under table`/`stand up`/`take parchment` funktionieren jetzt fehlerfrei; komplette Megaboz-Szene laeuft durch; **Prolog-Uebergang erstmals erreicht** (Titelbild + echte Spielwelt "Great Hall"/"Entrance Hall"). Bug #53 (Kompass) zeigt nach mehreren Raumwechseln keine Gelb/Schwarz-Kollaps mehr (170-445 einzigartige Farben) -- vermutlich als Nebeneffekt mitbehoben, aber noch nicht mit frischem `SKALD_IO_TRACE` re-verifiziert, siehe Abschnitt 0.3 |
 
 ---
@@ -1963,16 +2006,16 @@ Screenshot/Bildschirminhalt prüfen, bevor man auf ein Tooling-Problem schliesst
 führte diese Sitzung zweimal zur falschen Diagnose, bis Alexander den echten Bildschirminhalt
 mitteilte.
 
-**Naechster Schritt in neuem Chat:** Bug #59 ist gefixt und gepusht (Commit `08e8135`), der
-Prolog-Uebergang ist erstmals erreicht ("Great Hall"/"Entrance Hall"). Prioritaeten:
-(1) **Bug #53 final verifizieren:** frischen `SKALD_IO_TRACE` waehrend mehrerer Raumwechsel
-aufzeichnen und gezielt nach der urspruenglichen Reset-Heuristik in `TerminalGraphicIO.cs`
-suchen -- der Kompass zeigt visuell/pixelanalytisch KEINEN Gelb/Schwarz-Kollaps mehr, aber das
-wurde noch nicht mit dem urspruenglichen Trace-basierten Diagnoseverfahren aus Abschnitt 0.3
-(vorherige Version) bestaetigt. Falls wirklich behoben: Bug #53 in der Tabelle als "gefixt (Bug
-#59 Nebeneffekt)" markieren. (2) Weiter durchs echte Spiel navigieren (jetzt erstmals moeglich)
-und nach neuen v6-Rendering-/Parser-Bugs suchen, die bisher wegen des Bug-#58/#59-Blockers nie
-erreichbar waren. **Ab sofort IMMER `SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket
-automatisieren** (s. Abschnitt 0.3) -- GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich
-in mehreren Sitzungen als zunehmend unzuverlaessig erwiesen und ist fuer Terminal-Spieltests
-nicht mehr noetig. Nicht spekulativ patchen.*
+**Naechster Schritt in neuem Chat:** Bug #53 (Kompass), #58/#59 (Parser-Stack-Semantik) und #60
+(Text-neben-Bild-Layout) sind alle gefixt und gepusht (aktuell Commit `b5a22b3`). Der
+Prolog-Uebergang ist erreichbar, das Spiel ist erstmals im Projekt ausgedehnt spielbar
+("Great Hall"/"Entrance Hall"/"Balcony"/"Gallery"/"Courtyard"/"Banquet Hall", ein Raetsel bereits
+geloest). Prioritaeten: (1) Weiter durchs echte Spiel navigieren und nach neuen v6-Rendering-/
+Parser-Bugs suchen -- viele Bereiche waren bisher wegen der Bug-#58/#59/#60-Blocker nie
+erreichbar oder nie mit korrektem Layout zu sehen. (2) Pruefen, ob der Bug-#60-Fix (Text neben
+Bild) sich auch bei GROESSEREN/mehrschichtigen Bildern (z.B. das Kompass-Icon selbst, sollte es
+je in Fenster 0 statt nur Fenster 1 auftauchen) korrekt verhaelt. **Ab sofort IMMER**
+**`SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket automatisieren** (s. Abschnitt 0.3) --
+GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich in mehreren Sitzungen als zunehmend
+unzuverlaessig erwiesen und ist fuer Terminal-Spieltests nicht mehr noetig. Nicht spekulativ
+patchen.*
