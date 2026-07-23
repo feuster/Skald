@@ -594,6 +594,7 @@ public class TerminalIO : IZMachineIO
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
         Console.Write('\n');
         _column = 0;
+        AfterLineBreak();
         _transcript?.WriteLine();
     }
 
