@@ -55,6 +55,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int _sideFlowRowStart = -1;
     private int _sideFlowRowEnd   = -1;
 
+    // Bug #60 follow-up: highest window-0 row that has ever been written to
+    // (picture OR text) since the last full-screen clear. A nonzero y for a
+    // window-0 picture targets the LIVE "top of visible screen"
+    // (EffectiveScreenTopRow), which stays put until the terminal has actually
+    // scrolled -- side-flow's whole point is using LESS vertical space, so
+    // that top row can still be "current" when a LATER picture in the same
+    // window also targets it, overwriting whatever text is still sitting
+    // there (unlike the old pure-stacking behaviour, where that row only ever
+    // held picture pixels, never side-flowed text, by the time a later
+    // picture reused it). Tracking the true high-water mark (not just the
+    // currently-ACTIVE side-flow region, which clears itself once text moves
+    // past it) lets DrawPicture refuse to target any row already written to.
+    private int _maxWin0Row = -1;
+
     /// <summary>See TerminalIO.GetEffectiveWidth. Narrows the wrap width to the
     /// space right of an active window-0 side-flow picture for as long as the
     /// CURRENT cursor row is still within that picture''s row span.</summary>
@@ -69,6 +83,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// clears the side-flow state once the cursor has moved past it.</summary>
     protected override void AfterLineBreak()
     {
+        if (_activeWindow == 0) _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop());
         if (_sideFlowColStart < 0 || _activeWindow != 0) return;
         var row = IoTrace.SafeCursorTop();
         if (ShouldClearSideFlow(_sideFlowRowEnd, row)) { _sideFlowColStart = -1; return; }
@@ -407,7 +422,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; }
+        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; }
         else if (window >= 0) _windowBuffers.Remove(window);
         base.EraseWindow(window);
     }
@@ -443,18 +458,31 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var (composed, col, row) = ComposeAndRender(_activeWindow);
                 if (ShouldUseSixel()) RenderSixel(composed, col, row);
                 else RenderHalfBlock(composed, col, row);
-                // Bug #60: for window 0 (the scrolling body-text window) only,
-                // set up side-flow so the NEXT text printed lands beside this
-                // picture instead of below it -- RenderSixel/RenderHalfBlock
-                // above already repositioned the cursor to (0, row+rowsOccupied)
-                // for the general case (windows 1/7 status/banner composites,
-                // which must keep stacking exactly as before), so this must run
-                // AFTER them to override that with a beside-the-picture position
-                // instead, only for window 0.
+                // Bug #60 (+ follow-up): for window 0 (the scrolling body-text
+                // window) only, set up side-flow so the NEXT text printed lands
+                // beside this picture instead of below it. RenderSixel/
+                // RenderHalfBlock above already positioned the cursor at
+                // (0, row+rowsOccupied) -- i.e. BELOW the image -- using
+                // whatever row-count THEY actually used (which may differ from a
+                // naive composed.Height/16 guess if RenderSixel had to downscale
+                // to fit the terminal's pixel budget). Reading that ACTUAL
+                // resulting position back via IoTrace.SafeCursorTop() and moving
+                // RELATIVE to it (rather than independently recomputing an
+                // absolute row) keeps this consistent with the terminal's real
+                // scroll state. An earlier version of this fix computed an
+                // absolute (col,row) instead; that drifted from the terminal's
+                // actual scroll position once side-flow kept the cursor from
+                // advancing as far as plain sequential printing would have,
+                // causing a SECOND picture's "row 0" to land on the SAME
+                // physical screen rows as a FIRST picture's still-visible
+                // side-flow text -- visible as two unrelated sentences
+                // overlapping on one physical line.
                 if (_activeWindow == 0)
                 {
-                    var cellWidth  = Math.Max(1, (composed.Width  + FontPixelWidth  - 1) / FontPixelWidth);
-                    var cellHeight = Math.Max(1, (composed.Height + FontPixelHeight - 1) / FontPixelHeight);
+                    var cellWidth   = Math.Max(1, (composed.Width + FontPixelWidth - 1) / FontPixelWidth);
+                    var rowAfter    = IoTrace.SafeCursorTop();
+                    var rowsOccupied = Math.Max(1, rowAfter - row);
+                    _maxWin0Row = Math.Max(_maxWin0Row, rowAfter - 1);
                     var sideFlowCol = col + cellWidth;
                     // Only flow text beside the picture if that leaves a reasonably
                     // usable column count -- a near-full-width banner/title image
@@ -464,11 +492,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     {
                         _sideFlowColStart = sideFlowCol;
                         _sideFlowRowStart = row;
-                        _sideFlowRowEnd   = row + cellHeight - 1;
-                        var (sc, sr) = ClampToBuffer(_sideFlowColStart, row);
-                        Console.Write($"\x1b[{sr + 1};{sc + 1}H");
+                        _sideFlowRowEnd   = rowAfter - 1;
+                        Console.Write($"\x1b[{rowsOccupied}A\x1b[{sideFlowCol}C");
                         Console.Out.Flush();
-                        try { Console.SetCursorPosition(sc, sr); } catch { }
+                        try { Console.SetCursorPosition(sideFlowCol, row); } catch { }
                         _column = 0;
                     }
                     else
@@ -544,6 +571,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
             var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
+            // Bug #60 follow-up: a nonzero y for window 0 targets the LIVE
+            // "top of visible screen" (EffectiveScreenTopRow), which stays put
+            // until the terminal has actually scrolled. Side-flow (text beside
+            // a picture instead of stacked below it) deliberately uses LESS
+            // vertical space per picture+paragraph, so a SECOND window-0
+            // picture using the same y=1 convention can now target that same
+            // still-unscrolled top row while the FIRST picture's side-flow
+            // text is still sitting right there -- overwriting it (visible as
+            // two unrelated sentences merged on one physical row). Never let a
+            // window-0 picture target a row that's still within an ACTIVE
+            // side-flow region; advance to just past it instead so a later
+            // picture can never stomp on still-relevant side-flow text.
+            if (_activeWindow == 0 && targetRow <= _maxWin0Row)
+                targetRow = _maxWin0Row + 1;
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             // Bug #46 root-cause fix: mixing Win32 SetConsoleCursorPosition with
