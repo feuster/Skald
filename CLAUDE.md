@@ -150,6 +150,38 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
+### 0.2b OFFENE TODO-LISTE (Alexander, per Screenshot-Vergleich mit WinFrotz, diese Sitzung)
+
+Alexander hat einen neuen Screenshot mit vier konkreten Abweichungen von der WinFrotz-Referenz
+markiert. Status jeweils vermerkt:
+
+1. **[ ] Header oben zu schmal, Kompass nicht zentriert** -- noch nicht untersucht.
+2. **[ ] Header fehlt links Ort/Moves, rechts Flatheadia/Score** -- noch nicht untersucht (evtl.
+   gleiche Ursache wie Punkt 1, da alles Fenster 1).
+3. **[IN ARBEIT] Grafiken (Wappen, Mini-Icon) nicht neben der linken Saeule; dadurch ist der
+   rechtsbuendige Text auch nicht zwischen beiden Saeulen eingefasst.** Per Pixel-Analyse
+   bestaetigt: Saeule UND Wappen/Icon liegen im SELBEN Spaltenbereich (x=16-129 fuer beide),
+   statt dass Inhalt NACH der Saeule beginnt. Per Trace bestaetigt: Fenster 0 UND Fenster 7
+   spannen laut Spiel BEIDE die volle Canvas-Breite (`Op_WindowSize`/`Op_MoveWindow`: Y=1 X=1
+   H=480 W=960 fuer beide) -- kein Inset in den reinen Fenstergrenzen. **Wahrscheinliche Ursache
+   gefunden:** `WindowManager.SetMargins`/`P_LEFT_MARGIN`/`P_RIGHT_MARGIN` werden im Core (Skald.Core)
+   getrackt und stehen im `WindowLayout`-Snapshot (`LeftMargin`/`RightMargin`) zur Verfuegung,
+   werden aber NIRGENDS in `TerminalGraphicIO.cs` gelesen/angewendet -- weder bei `PositionCursor`
+   noch bei `GetEffectiveWidth`/Wortumbruch. Vermutung: das Spiel ruft `set_margins` (EXT 0x08) fuer
+   Fenster 0 mit einem Left-Margin passend zur Saeulenbreite auf, Skald ignoriert das komplett.
+   Debug-Log in `Op_SetMargins` ergaenzt, um das zu verifizieren (noch zu pruefen). NAECHSTER
+   SCHRITT: verifizieren, dann `LeftMargin`/`RightMargin` in `TerminalGraphicIO.GetWindowOrigin`/
+   `PositionCursor`/`GetEffectiveWidth` einrechnen.
+4. **[ ] Hintergrund dunkel statt hell wie Referenz.** Per Pixel-Analyse bestaetigt: Hintergrund
+   ist (12,12,12) (fast schwarz) statt hellem Grau/Beige wie in WinFrotz. Vermutlich Theme-Wahl
+   (aktuell "default"/dunkles Theme) vs. das von WinFrotz genutzte helle Farbschema -- noch nicht
+   untersucht, ob das eine Skald-Bug-Frage ist oder eine Konfigurationsfrage (welches Theme
+   Alexander nutzen moechte). Ruecksprache mit Alexander noetig, ODER pruefen ob ZorkZero selbst
+   per `@set_colour`/Default-Farben ein helles Schema vorgibt, das Skald ignoriert (aehnlich der
+   Margin-Problematik oben).
+
+---
+
 ### 0.3 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
 
 **Zuletzt gepuscht: Commit `b5a22b3` (Bug #60 + Regressionstests).**
