@@ -115,6 +115,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     internal static bool ShouldClearSideFlow(int rowEnd, int currentRow) => currentRow > rowEnd;
 
     /// <summary>
+    /// Pure core of the Bug #60 high-water-mark guard: a window-0 picture must
+    /// never target a row at or before the highest row already written to
+    /// (maxUsedRow), since a nonzero y otherwise targets the LIVE "top of
+    /// visible screen", which can still be showing an earlier picture''s
+    /// side-flow text if not enough scrolling has happened yet.
+    /// </summary>
+    internal static int ClampTargetRowPastHighWaterMark(int targetRow, int maxUsedRow) =>
+        targetRow <= maxUsedRow ? maxUsedRow + 1 : targetRow;
+
+    /// <summary>
     /// One v6 window's own accumulated picture content, keyed by window
     /// number (Bug #52 — see CLAUDE.md 0.3 for the full background). Replaces
     /// the earlier single, GLOBALLY-shared _compositeKey/_compositeBuffer
@@ -583,8 +593,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // window-0 picture target a row that's still within an ACTIVE
             // side-flow region; advance to just past it instead so a later
             // picture can never stomp on still-relevant side-flow text.
-            if (_activeWindow == 0 && targetRow <= _maxWin0Row)
-                targetRow = _maxWin0Row + 1;
+            if (_activeWindow == 0)
+                targetRow = ClampTargetRowPastHighWaterMark(targetRow, _maxWin0Row);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
             // Bug #46 root-cause fix: mixing Win32 SetConsoleCursorPosition with

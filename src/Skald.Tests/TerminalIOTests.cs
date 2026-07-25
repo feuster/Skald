@@ -154,4 +154,28 @@ public sealed class TerminalIOTests
         Assert.True(Skald.Terminal.TerminalGraphicIO.ShouldClearSideFlow(rowEnd: 5, currentRow: 6));
         Assert.False(Skald.Terminal.TerminalGraphicIO.ShouldClearSideFlow(rowEnd: 5, currentRow: 5));
     }
+
+    [Fact]
+    public void ClampTargetRowPastHighWaterMark_TargetAtOrBeforeHighWaterMark_AdvancesPastIt()
+    {
+        // Bug #60 follow-up: a second window-0 picture targeting row 0 again
+        // (nonzero y always targets the live "top of visible screen") must not
+        // be allowed to land on a row already written to by an earlier
+        // picture's side-flow text -- it must advance to just past it instead.
+        Assert.Equal(6, Skald.Terminal.TerminalGraphicIO.ClampTargetRowPastHighWaterMark(targetRow: 0, maxUsedRow: 5));
+        Assert.Equal(6, Skald.Terminal.TerminalGraphicIO.ClampTargetRowPastHighWaterMark(targetRow: 5, maxUsedRow: 5));
+    }
+
+    [Fact]
+    public void ClampTargetRowPastHighWaterMark_TargetAlreadyPastHighWaterMark_Unchanged()
+    {
+        Assert.Equal(10, Skald.Terminal.TerminalGraphicIO.ClampTargetRowPastHighWaterMark(targetRow: 10, maxUsedRow: 5));
+    }
+
+    [Fact]
+    public void ClampTargetRowPastHighWaterMark_NoPriorContent_Unchanged()
+    {
+        // maxUsedRow = -1 means "nothing written yet" (fresh screen).
+        Assert.Equal(0, Skald.Terminal.TerminalGraphicIO.ClampTargetRowPastHighWaterMark(targetRow: 0, maxUsedRow: -1));
+    }
 }
