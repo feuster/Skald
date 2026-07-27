@@ -1219,6 +1219,8 @@ public sealed class ExecutionLoop
         var left = (int)ops[0];
         var right = (int)ops[1];
         var win  = ops.Length > 2 ? (int)ops[2] : (Windows?.ActiveWindow ?? 0);
+        if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
+            Console.Error.WriteLine($"[DBG set_margins] win={win} left={left} right={right}");
         Windows?.SetMargins(win, left, right);
         NotifyLayout();
         return Continue();

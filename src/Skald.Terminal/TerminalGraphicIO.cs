@@ -75,7 +75,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override int GetEffectiveWidth()
     {
         if (_activeWindow != 0) return ScreenWidth;
-        return ComputeEffectiveWidth(ScreenWidth, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
+        // Bug #60 follow-up: ZorkZero calls set_margins on window 0 to inset
+        // body text from the decorative pillar graphics either side of it.
+        // The right margin always reduces the available width; the left
+        // margin only needs to be subtracted here when there is NO active
+        // side-flow picture, because a side-flow picture''s colStart is
+        // already an absolute column past the left margin (it was positioned
+        // via GetWindowOrigin, which now folds the margin in) -- subtracting
+        // the left margin again on top of that would narrow the line twice.
+        var rightAdjusted = Math.Max(1, ScreenWidth - GetWindowRightMarginCells(0));
+        var sideFlowWidth = ComputeEffectiveWidth(rightAdjusted, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
+        return sideFlowWidth < rightAdjusted
+            ? sideFlowWidth
+            : Math.Max(1, rightAdjusted - GetWindowLeftMarginCells(0));
     }
 
     /// <summary>See TerminalIO.AfterLineBreak. Re-indents the just-started row to
@@ -83,13 +95,25 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// clears the side-flow state once the cursor has moved past it.</summary>
     protected override void AfterLineBreak()
     {
-        if (_activeWindow == 0) _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop());
-        if (_sideFlowColStart < 0 || _activeWindow != 0) return;
+        if (_activeWindow != 0) return;
+        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop());
         var row = IoTrace.SafeCursorTop();
-        if (ShouldClearSideFlow(_sideFlowRowEnd, row)) { _sideFlowColStart = -1; return; }
-        if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
+        if (_sideFlowColStart >= 0)
         {
-            try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
+            if (ShouldClearSideFlow(_sideFlowRowEnd, row)) { _sideFlowColStart = -1; }
+            else if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
+            {
+                try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
+                return;
+            }
+        }
+        // Bug #60 follow-up: no (or no longer any) active side-flow picture --
+        // still apply window 0''s persistent left margin (set_margins), so a
+        // fresh line lands past the pillar graphic instead of at column 0.
+        var leftMargin = GetWindowLeftMarginCells(0);
+        if (leftMargin > 0)
+        {
+            try { Console.SetCursorPosition(leftMargin, row); } catch { }
         }
     }
 
@@ -293,18 +317,46 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return ((w.Y - 1) / FontPixelHeight, (w.X - 1) / FontPixelWidth);
+                    return ((w.Y - 1) / FontPixelHeight, (w.X - 1) / FontPixelWidth + GetWindowLeftMarginCells(window));
         return (0, 0);
     }
 
-    /// <summary>Width (in character cells) of the given window from the latest layout snapshot, converted from the real pixel width WindowManager stores (see Bug #48). Falls back to the full screen width.</summary>
+    /// <summary>Width (in character cells) of the given window from the latest layout snapshot, converted from the real pixel width WindowManager stores (see Bug #48), MINUS left+right margins (Bug #60 follow-up -- see CLAUDE.md: ZorkZero calls set_margins on window 0 to inset text from the decorative pillar graphics, e.g. left=64px; this was tracked in WindowManager/WindowLayout but never actually applied by the terminal renderer). Falls back to the full screen width.</summary>
     private int GetWindowWidth(int window)
     {
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return w.Width > 0 ? Math.Max(1, w.Width / FontPixelWidth) : Math.Max(1, Console.WindowWidth);
+                {
+                    var fullWidth = w.Width > 0 ? Math.Max(1, w.Width / FontPixelWidth) : Math.Max(1, Console.WindowWidth);
+                    return Math.Max(1, fullWidth - GetWindowLeftMarginCells(window) - GetWindowRightMarginCells(window));
+                }
         return Math.Max(1, Console.WindowWidth);
+    }
+
+    /// <summary>Left margin of the given window, in character cells (rounded up), from the latest layout snapshot.
+    /// Bug #60 follow-up: set_margins'' operands are in the SAME Blorb reference-resolution (Reso)
+    /// pixel units as draw_picture''s x/y (see Bug #42/PicCellScale) -- NOT already-real terminal
+    /// pixels. Treating them as real pixels undercounted badly (e.g. left=64 Reso-px at a typical
+    /// 320-wide Reso with a 120-col terminal is really ~24 cells, not 64/8=8), so text still
+    /// overlapped the pillar graphics after the first pass of this fix.</summary>
+    private int GetWindowLeftMarginCells(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window)
+                    return (int)Math.Ceiling(w.LeftMargin * PicCellScale().x);
+        return 0;
+    }
+
+    /// <summary>Right margin of the given window, in character cells (rounded up), from the latest layout snapshot (see GetWindowLeftMarginCells for the Reso-scaling rationale).</summary>
+    private int GetWindowRightMarginCells(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window)
+                    return (int)Math.Ceiling(w.RightMargin * PicCellScale().x);
+        return 0;
     }
 
     // ── IZMachineIO override ───────────────────────────────────────
