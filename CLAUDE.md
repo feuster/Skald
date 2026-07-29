@@ -150,35 +150,53 @@ von der Platte gelöscht).
 der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
 (`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
 
-### 0.2b OFFENE TODO-LISTE (Alexander, per Screenshot-Vergleich mit WinFrotz, diese Sitzung)
+### 0.2b OFFENE TODO-LISTE (Alexander, per Screenshot-Vergleich mit WinFrotz)
 
-Alexander hat einen neuen Screenshot mit vier konkreten Abweichungen von der WinFrotz-Referenz
-markiert. Status jeweils vermerkt:
+Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der WinFrotz-
+Referenz markiert. Aktueller Stand nach dieser Sitzung (Commits bis `d3db6f6`):
 
-1. **[ ] Header oben zu schmal, Kompass nicht zentriert** -- noch nicht untersucht.
-2. **[ ] Header fehlt links Ort/Moves, rechts Flatheadia/Score** -- noch nicht untersucht (evtl.
-   gleiche Ursache wie Punkt 1, da alles Fenster 1).
-3. **[IN ARBEIT] Grafiken (Wappen, Mini-Icon) nicht neben der linken Saeule; dadurch ist der
-   rechtsbuendige Text auch nicht zwischen beiden Saeulen eingefasst.** Per Pixel-Analyse
-   bestaetigt: Saeule UND Wappen/Icon liegen im SELBEN Spaltenbereich (x=16-129 fuer beide),
-   statt dass Inhalt NACH der Saeule beginnt. Per Trace bestaetigt: Fenster 0 UND Fenster 7
-   spannen laut Spiel BEIDE die volle Canvas-Breite (`Op_WindowSize`/`Op_MoveWindow`: Y=1 X=1
-   H=480 W=960 fuer beide) -- kein Inset in den reinen Fenstergrenzen. **Wahrscheinliche Ursache
-   gefunden:** `WindowManager.SetMargins`/`P_LEFT_MARGIN`/`P_RIGHT_MARGIN` werden im Core (Skald.Core)
-   getrackt und stehen im `WindowLayout`-Snapshot (`LeftMargin`/`RightMargin`) zur Verfuegung,
-   werden aber NIRGENDS in `TerminalGraphicIO.cs` gelesen/angewendet -- weder bei `PositionCursor`
-   noch bei `GetEffectiveWidth`/Wortumbruch. Vermutung: das Spiel ruft `set_margins` (EXT 0x08) fuer
-   Fenster 0 mit einem Left-Margin passend zur Saeulenbreite auf, Skald ignoriert das komplett.
-   Debug-Log in `Op_SetMargins` ergaenzt, um das zu verifizieren (noch zu pruefen). NAECHSTER
-   SCHRITT: verifizieren, dann `LeftMargin`/`RightMargin` in `TerminalGraphicIO.GetWindowOrigin`/
-   `PositionCursor`/`GetEffectiveWidth` einrechnen.
+1. **[ ] Header oben zu schmal, Kompass nicht zentriert.** Per `SKALD_IO_TRACE` bestaetigt:
+   `Op_WindowSize win=1 h=0 w=960` -- die Fenster-1-HOEHE=0 kommt VOM SPIEL SELBST, kein Skald-
+   Bug. Aber: ALLE 9 Kompass-Ebenen zeichnen laut `PositionCursor win=1 x=1 y=1 ... ->
+   target=(0,0)` IMMER an Spalte 0 (linksbuendig), waehrend die Referenz den Kompass ZENTRIERT
+   in der Kopfzeile zeigt. Es gibt nur EINEN `move_window`-Aufruf fuer Fenster 1 (X bleibt bei 1)
+   -- die Zentrierung muesste also von einer ANDEREN Stelle kommen (evtl. eine v6-Konvention
+   fuer Fenster mit Bild-Inhalt, die Skald nicht implementiert, oder eine Transparenz-Rand-Frage
+   aehnlich Bug #43). **Noch NICHT untersucht warum WinFrotz zentriert** -- braucht vermutlich
+   einen aehnlich tiefen Diagnose-Durchgang wie Bug #59/die Margin-Frage unten. NICHT spekulativ
+   patchen, erst Ursache verstehen (z.B. txd-Disassemblierung der Kompass-Zeichenroutine, oder
+   Vergleich der Bildabmessungen: ist die PNG selbst evtl. breiter als 135px mit transparentem
+   Rand, den ein korrekter Decoder respektieren wuerde?).
+2. **[ ] Header fehlt links Ort/Moves, rechts Flatheadia/Score.** Per Trace TEILWEISE widerlegt:
+   `Print win=1` zeigt "Moves:" bei col=0 und "Score:" bei col=101 -- die Werte WERDEN gedruckt,
+   erscheinen in Screenshots aber abgeschnitten/nicht sichtbar. Vermutlich Folgeeffekt von Punkt 1
+   (falsche Kompass-Breite/-Position draengt den Text raus) oder ein separates Clipping-Problem
+   bei sehr schmalen Terminalfenstern. Noch nicht abschliessend untersucht -- nach Punkt 1 erneut
+   pruefen, da beide vermutlich zusammenhaengen.
+3. **[GROSSTEILS GEFIXT]** Grafiken (Wappen, Mini-Icon) nicht neben der linken Saeule; Text nicht
+   zwischen beiden Saeulen eingefasst. **Ursache gefunden und gefixt (Commits `d3db6f6`):**
+   `WindowManager.SetMargins`/`LeftMargin`/`RightMargin` wurden im Core getrackt, aber NIRGENDS in
+   `TerminalGraphicIO.cs` gelesen/angewendet. Per Debug-Log bestaetigt: das Spiel ruft
+   `set_margins` (EXT 0x08) fuer Fenster 0 auf (`left=64`, spaeter `left=48`, jeweils in Reso-
+   relativen Pixeln wie bei `draw_picture`s x/y, NICHT bereits in echten Terminal-Pixeln --
+   zweiter Fix-Durchgang noetig, erster Versuch hatte die Reso-Skalierung vergessen). Jetzt
+   werden `GetWindowOrigin`/`GetEffectiveWidth`/`AfterLineBreak` fuer Fenster 0 margin-bewusst.
+   Live verifiziert: Raumicon (`pic=216`) UND der gesamte nachfolgende Text landen jetzt korrekt
+   bei Spalte ~24 (vorher 0). **Bekannter Rest-Fall:** das ALLERERSTE Bild (Wappen `pic=2`) zeichnet
+   BEVOR das Spiel den ersten `set_margins`-Aufruf macht (`PositionCursor` zeigt `origin=(0,0)`
+   fuer das Wappen, `origin=(0,24)` fuer alles danach) -- das Wappen bleibt daher linksbuendig
+   bei Spalte 0/16 statt eingerueckt wie in der Referenz (~Spalte 17-18 dort gemessen). Braucht
+   weitere Untersuchung: entweder gibt es einen NOCH FRUEHEREN `set_margins`-Aufruf, den Skald
+   verpasst/ueberspringt, oder das Wappen muss unabhaengig von `set_margins`-Timing behandelt
+   werden (z.B. ein Default-Left-Margin fuer Fenster 0, bevor das Spiel es explizit setzt).
 4. **[ ] Hintergrund dunkel statt hell wie Referenz.** Per Pixel-Analyse bestaetigt: Hintergrund
-   ist (12,12,12) (fast schwarz) statt hellem Grau/Beige wie in WinFrotz. Vermutlich Theme-Wahl
-   (aktuell "default"/dunkles Theme) vs. das von WinFrotz genutzte helle Farbschema -- noch nicht
-   untersucht, ob das eine Skald-Bug-Frage ist oder eine Konfigurationsfrage (welches Theme
-   Alexander nutzen moechte). Ruecksprache mit Alexander noetig, ODER pruefen ob ZorkZero selbst
-   per `@set_colour`/Default-Farben ein helles Schema vorgibt, das Skald ignoriert (aehnlich der
-   Margin-Problematik oben).
+   ist (12,12,12) (fast schwarz) statt hellem Grau/Beige wie in WinFrotz. Noch nicht untersucht,
+   ob ZorkZero selbst per `@set_colour`/Default-Farben ein helles Schema vorgibt (das Skald dann
+   ignorieren wuerde, aehnlich der Margin-Problematik), oder ob es sich um eine reine Theme-Wahl
+   handelt, die unabhaengig von der Spiel-Vorgabe ist (Ruecksprache mit Alexander noetig: soll
+   Skald ZorkZeros eigene Farbvorgaben respektieren, falls vorhanden?).
+
+---
 
 ---
 
