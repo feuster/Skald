@@ -283,7 +283,21 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// two independent ones drifting apart.
     /// </summary>
     public int FontPixelWidth  => 8;
-    public int FontPixelHeight => 16;
+    // Bug #61: ZorkZero's own status-line layout routine positions its two
+    // header text lines exactly 8 raw units apart (SKALD_IO_TRACE confirmed
+    // set_cursor row=1 then row=9 for window 1's two lines), matching the
+    // classic MCGA-style 320x200 v6 presentation this game was authored for
+    // (200 / 25 text rows = 8px -- see the Standard's own remark that some
+    // V6 interpreters need only handle "DOS-intended Version 6 story files
+    // and only MCGA pictures"). We previously declared 16 here (a generic
+    // PC text-mode 8x16 font assumption), which happened to match
+    // FontPixelWidth's 8 for columns but NOT this game's actual vertical
+    // unit -- collapsing both header lines onto the SAME converted screen
+    // row ((1-1)/16+1 == (9-1)/16+1 == 1), so "Moves:"/"Score:" got
+    // overwritten by the room/kingdom name printed right after them. With
+    // 8, the two raw rows resolve to DIFFERENT cells (1 and 2), matching
+    // WinFrotz's two-line header.
+    public int FontPixelHeight => 8;
 
     /// <summary>
     /// Clamps a (col,row) pair into the console's actual buffer bounds.
@@ -392,7 +406,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // resolved to target=(119,8) — eight rows deep into window 0's text
             // instead of the status line.
             row = (row - 1) / FontPixelHeight + 1;
-            column = column < 0 ? column / FontPixelWidth : (column - 1) / FontPixelWidth + 1;
+            // Bug #62: determine the RIGHT-EDGE convention from the sign of the
+            // RAW column value, before dividing by FontPixelWidth. Truncating
+            // integer division rounds any negative magnitude smaller than
+            // FontPixelWidth (e.g. raw=-7 with FontPixelWidth=8) to exactly 0,
+            // which silently discards the "negative" sign that flags Bug #39's
+            // right-edge convention below -- so a single right-justified digit
+            // (Zork Zero's one-digit Score readout) landed at the window's
+            // absolute LEFT edge (column 0, overwriting the unrelated "Moves:"
+            // label there) instead of near the right edge. Deciding on sign
+            // FIRST, and using that decision (rather than re-testing the already-
+            // converted value) to choose the right-edge branch keeps small
+            // magnitudes correctly right-justified too.
+            var columnWasNegative = column < 0;
+            column = columnWasNegative ? column / FontPixelWidth : (column - 1) / FontPixelWidth + 1;
 
             // Undocumented-but-real V6 convention (not in the written Standard,
             // but used by Zork Zero's status line, and Windows Frotz has had to
@@ -403,7 +430,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // an absolute column, producing a huge out-of-range request that
             // threw and left the cursor stuck at its previous position (see
             // Bug #39).
-            if (column < 0)
+            if (columnWasNegative)
             {
                 var width = GetWindowWidth(_activeWindow);
                 column = Math.Max(1, width + column + 1);
