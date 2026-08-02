@@ -143,7 +143,22 @@ public sealed class GraphicMachine : MachinePluginBase
                 var raw = pr.Value!;
                 return raw.Length > 8 ? raw[8..] : raw;
             };
-            _loop.GetPictureDims    = n => _blorb.TryGetPictureDimensions(n);
+            _loop.GetPictureDims    = n =>
+            {
+                var native = _blorb.TryGetPictureDimensions(n);
+                if (native is null) return null;
+                // Bug #63: picture_data must report the picture's size in the SAME
+                // device-pixel-equivalent units as the screen/font-size header fields
+                // (0x22-0x27), not the raw native Blorb/Reso pixels -- otherwise a game
+                // that computes its own layout from the reported size (e.g. to centre
+                // a picture) works from two operands in mismatched unit systems.
+                if (_io is IGraphicIO gscale)
+                {
+                    var (sw, sh) = gscale.ScalePictureSize(native.Value.w, native.Value.h);
+                    return (w: sw, h: sh);
+                }
+                return native;
+            };
             _loop.GetPictureCount   = () => _blorb.PictureCount;
             _loop.GetPictureRelease = () => _blorb.PictureRelease;
 
@@ -254,7 +269,10 @@ public sealed class GraphicMachine : MachinePluginBase
 
     private void WriteInterpreterHeader(MemoryManager mem)
     {
-        // Interpreter number 6 = Apple Macintosh (most common for v6 games)
+        // Interpreter number: Standard 11.1.3 / Frotz platform table: 6 = IBM PC,
+        // 3 = Macintosh, 4 = Amiga, 5 = Atari ST (previous comment here incorrectly
+        // said 6 = Macintosh; 6 is nonetheless the right choice for this specific
+        // Blorb, whose pictures are in classic PC/MCGA 320x200 style).
         _ = mem.WriteByte(0x1E, 6);
         // Interpreter version 'A'
         _ = mem.WriteByte(0x1F, (byte)'A');

@@ -61,6 +61,21 @@ public interface IGraphicIO : IZMachineIO
     /// </summary>
     int FontPixelWidth  => 1;
     int FontPixelHeight => 1;
+
+    /// <summary>
+    /// Converts a picture's NATIVE dimensions (as stored in the Blorb resource,
+    /// in the Reso reference-resolution coordinate space) to this host's real
+    /// device-pixel-equivalent dimensions -- the same scaling DrawPicture/
+    /// ErasePictureArea already apply to the picture's actual rendered size
+    /// (Bug #42's PicPixelScale). GraphicMachine calls this so that
+    /// `picture_data` reports sizes in the SAME unit system as the
+    /// screen/font-size header fields (0x22-0x27) it also reports -- a v6
+    /// game computing its own layout (e.g. "centre_x = (screen_width -
+    /// pic_width) / 2") needs both operands in matching units, or the
+    /// computation is meaningless. Defaults to returning the native size
+    /// unscaled, consistent with the 1x1 FontPixelWidth/Height default above.
+    /// </summary>
+    (int width, int height) ScalePictureSize(int nativeWidth, int nativeHeight) => (nativeWidth, nativeHeight);
 }
 
 /// <summary>Snapshot of one Z-Machine v6 window for host rendering.</summary>

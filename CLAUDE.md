@@ -156,41 +156,69 @@ Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der
 Referenz markiert. Aktueller Stand nach dieser Sitzung (Bugs #61/#62, noch ungepusht -- siehe
 unten):
 
-1. **[TEILWEISE GEFIXT, Kernproblem offen]** Header oben zu schmal, Kompass nicht zentriert.
+1. **[GROSSER FORTSCHRITT, Kompass selbst weiterhin offen]** Header oben zu schmal, Kompass
+   nicht zentriert.
    **Bug #61 gefixt:** `TerminalGraphicIO.FontPixelHeight` war `16`, sollte aber `8` sein --
    ZorkZeros Statuszeile positioniert ihre zwei Kopfzeilen (Raum-/Koenigreichsname vs.
    Moves:/Score:) nachweislich exakt 8 Roh-Einheiten auseinander (`rawRow=1` dann `rawRow=9`,
    per temporaerem `[RAWCURSOR]`-Trace bestaetigt) -- passend zum klassischen MCGA-320x200-
-   Raster (200/25 Zeilen = 8px), fuer das dieses Spiel gebaut wurde. Mit `FontPixelHeight=16`
-   kollabierten `(1-1)/16+1` und `(9-1)/16+1` beide auf Zeile 1 -- die zweite Kopfzeile
-   ueberschrieb dadurch buchstaeblich die erste. Mit `8` trennen sich beide korrekt in Zelle 1
-   und Zelle 2. **Live verifiziert** (SCREENDUMP): "Moves:"/"Score:" liegen jetzt auf einer
+   Raster (200/25 Zeilen = 8px), fuer das dieses Spiel gebaut wurde. Mit `8` trennen sich beide
+   Zeilen korrekt. **Live verifiziert** (SCREENDUMP): "Moves:"/"Score:" liegen jetzt auf einer
    eigenen zweiten Zeile statt von Raum-/Koenigreichsname ueberschrieben zu werden.
-   **Kernproblem NACH #61 weiterhin offen, jetzt praeziser verstanden:** Das 9-lagige
-   Kompass-Icon zeichnet nachweislich bei Fenster-1-Position `x=1,y=1` (bestaetigt per
-   `Op_MoveWindow win=1 y=1 x=1`, `Op_WindowSize win=1 h=0 w=960` -- Fenster 1 spannt laut
-   SPIEL selbst die komplette Bildschirmbreite, kein Skald-Bug). Per direktem A/B-Vergleich
-   Sixel- vs. HalfBlock-Rendering (`--graphics halfBlock`) zweifelsfrei bewiesen: Das
-   komponierte Kompass-Bild (135x48px, `startCol=0 startRow=0`, `rowsOccupied=3`) wird an
-   EXAKT derselben Bildschirmposition gezeichnet wie "Banquet Hall"/"Moves:" -- es uebermalt
-   diesen Text buchstaeblich, weil beide dieselbe Fenster-1-Spalte-0-Position anvisieren. Das
-   Compositing/die Z-Reihenfolge selbst funktioniert korrekt (spaeter gezeichnetes ueberschreibt
-   frueher gezeichnetes, wie erwartet) -- das eigentliche Problem ist, dass `x=1,y=1` fuer DIESES
-   Bild in einer echten Interpreter-Referenz NICHT linksbuendig, sondern zentriert gerendert
-   wird. Z-Machine-Standard, Frotz-Quellen (gitlab.com/DavidGriffith/frotz) und ein bekanntes
-   Gitlab-Issue (#216, "Zork Zero has graphics trouble around the compass rose") wurden
-   recherchiert, OHNE die exakte Zentrierungs-Formel/Konvention zu finden, die WinFrotz
-   hier anwendet. **Bewusst NICHT spekulativ gepatcht** (Projektprinzip: kein Fix ohne
-   Trace-/Quellenbeleg). **Naechste Schritte fuer eine kuenftige Sitzung:**
-   - Pruefen, ob `move_window`/`draw_picture`-Koordinaten fuer Fenster 1 bei DIESEM Spiel als
-     "Offset von der Fenstermitte" statt "von der linken Kante" zu interpretieren sind (waere
-     eine undokumentierte Spielkonvention aehnlich Bug #39s negativer Spalte).
-   - Pruefen, ob `Op_PictureData`/`picture_data` dem Spiel eine FALSCHE (nicht Reso-skalierte)
-     Bildbreite zurueckmeldet, wodurch das Spiel seine EIGENE Zentrierungs-Berechnung (falls es
-     eine hat) mit falschen Eingabewerten durchfuehrt und dadurch x=1 statt eines zentrierten
-     Werts herauskommt.
-   - Ggf. echten Frotz-Quellcode (nicht nur Issues/Changelogs) fuer die Kompass-/Statuszeilen-
-     Behandlung in `zork_zero`-spezifischem Code oder `screen.c`/`generic.c` durchsuchen.
+
+   **Bug #63 gefunden und gefixt (grosser Fortschritt):** `GraphicMachine.GetPictureDims`
+   (Quelle fuer den `picture_data`-Opcode) lieferte dem Spiel die ROHEN, unskalierten Blorb/
+   Reso-Bildmasse (z.B. 45x40 fuer den Kompass) statt der tatsaechlich gerenderten Device-
+   Pixel-Groesse -- ein Spec-Verstoss unabhaengig von der Kompass-Frage (`picture_data` muss
+   per Standard in denselben "Units" wie Fenstergeometrie/`set_cursor` antworten). **Beweis:**
+   Nach dem Fix sprang die RECHTE SAEULE (`pic=498`) von `x=284` auf `x=850`. Beides erklaert
+   sich exakt durch dieselbe Spielformel "Banner-Breite(via `picture_data`) minus Saeulen-
+   Breite(via `picture_data`)": vorher `320-36=284` (native, unskalierte Werte), nachher
+   `960-111=850` (jetzt korrekt geraetepixel-skalierte Werte). Das beweist zweifelsfrei: DAS
+   SPIEL BERECHNET SEINE GRAFIK-LAYOUTS DYNAMISCH AUS `picture_data`. Fix: neue
+   `IGraphicIO.ScalePictureSize(nativeW, nativeH)`-Methode (Default-Implementierung: no-op,
+   fuer Hosts ohne echtes Pixelkonzept), in `TerminalGraphicIO` ueber dieselbe `PicPixelScale()`
+   umgesetzt, die auch die tatsaechliche Bildgroesse beim Rendern skaliert (Bug #42); von
+   `GraphicMachine.GetPictureDims` jetzt auf die aus dem Blorb gelesenen nativen Masse
+   angewendet, bevor sie an den Opcode zurueckgehen.
+
+   **Bug #64 (Folge-Fix, architektonisch, gruendlich mit vollem Testlauf verifiziert):** Weil
+   `picture_data` jetzt Device-Pixel-Werte liefert, sendet das Spiel fuer DYNAMISCH berechnete
+   Positionen (wie die rechte Saeule) jetzt auch Device-Pixel-Koordinaten. Die bisherige
+   Positions-Umrechnung in `PositionCursor`/`ErasePictureArea` (`PicCellScale()`, ein separates
+   Reso-Bildschirmbreiten-Verhaeltnis, seit Bug #42) haette `x=850` auf Spalte ~319 geschickt --
+   weit ausserhalb des 120-Spalten-Terminals. Erkenntnis: Position (x/y bei `draw_picture`/
+   `erase_picture`) teilt sich laut Standard 8.4.2 dieselbe "Units"-Raumeinheit wie `set_cursor`
+   und Fenstergeometrie (beide NIE Reso-skaliert, nur ueber `FontPixelWidth`/`FontPixelHeight`
+   umgerechnet) -- NUR die tatsaechliche BILDGROESSE (die PNG-Bytes selbst) ist Reso-bezogen.
+   `PositionCursor`/`ErasePictureArea` rechnen Position jetzt genau wie `SetCursor` um (durch
+   `FontPixelWidth`/`FontPixelHeight` teilen), nicht mehr ueber das separate Reso-Verhaeltnis.
+   **323/323 Tests weiterhin gruen. Live verifiziert:** Der farbige Header-Bereich (Saeulen)
+   erstreckt sich jetzt bis ca. 98% der Fensterbreite (vorher nur bis ~88%) -- die rechte Saeule
+   sitzt jetzt deutlich naeher am tatsaechlichen rechten Rand, wie in der WinFrotz-Referenz.
+
+   **Kompass selbst BLEIBT offen:** Trotz #63+#64 bewegte sich der Kompass nur von `(1,1)` auf
+   `(2,2)` (ein winziger, wahrscheinlich zufaelliger Rundungs-Nebeneffekt, KEINE Zentrierung).
+   Er zeichnet weiterhin bei Fenster-1-Spalte ~0, exakt wo "Banquet Hall"/"Moves:" stehen, und
+   uebermalt diesen Text (bestaetigt per Sixel-vs-HalfBlock-A/B-Vergleich). Ausfuehrlich
+   recherchiert (Z-Machine-Standard 8.7.3, Marnix Kloosters ausfuehrlichere Standard-Neufassung
+   `zmach06e.pdf`, Frotz-Quellen, Windows-Frotz-Release-Notes, GitLab-Issue #216) sowie mehrere
+   konkrete Experimente durchgefuehrt (Interpreter-Nummer 3 vs. 6 variiert -- Position
+   unveraendert, aber Spielverhalten nachweislich zeitlich anders/laenger; deklarierte
+   Bildschirmbreite auf 320 statt 960 gesetzt -- veraendert TEXT-Spalten dramatisch, aber NICHT
+   die Kompass-Position). Ergebnis: Die Kompass-Position `x=1,y=1` scheint ein weitgehend
+   HARDCODIERTER ZIL-Konstantwert zu sein, unabhaengig von Header-Feldern oder `picture_data`.
+   **Bewusst NICHT weiter spekulativ gepatcht** (Projektprinzip: kein Fix ohne Trace-/
+   Quellenbeleg). **Naechste Schritte fuer eine kuenftige Sitzung:**
+   - Pruefen, ob `Op_GetWindProp`/`get_wind_prop` fuer irgendeine Fenster-Eigenschaft (nicht nur
+     `picture_data`) noch falsche/unskalierte Werte liefert, die der Kompass-Berechnung
+     zugrunde liegen koennten (Bug #63s Erfolgsmuster -- "welche Skald-Quelle liefert dem Spiel
+     falsche Zahlen" -- als Vorlage nehmen, auf ANDERE Opcodes/Properties ausweiten).
+   - Falls das nichts bringt: echten Frotz-Quellcode (nicht nur Issues/Changelogs) fuer die
+     Kompass-/Statuszeilen-Behandlung durchsuchen, oder ZorkZeros ZIL-Bytecode um die
+     `draw_picture pic=17`-Aufrufstelle herum disassemblieren, um zu sehen ob dort wirklich
+     eine Konstante `1` steht oder eine Berechnung, deren Eingabewerte wir noch nicht
+     identifiziert haben.
 2. **[EBENFALLS BUG #61 + neuer Fund Bug #62 gefixt]** Header fehlt links Ort/Moves, rechts
    Flatheadia/Score. War teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten,
    unabhaengigen Bugs: **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST
@@ -1847,6 +1875,8 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
 | 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
+| 64 | **Folgeproblem von Bug #63:** Da `picture_data` jetzt Device-Pixel-Werte liefert, sendet das Spiel fuer dynamisch berechnete Positionen (z.B. die rechte Saeule) jetzt ebenfalls Device-Pixel-Koordinaten (`x=850`). Die bisherige Positions-Umrechnung in `PositionCursor`/`ErasePictureArea` (`PicCellScale()`, ein separates Reso-Bildschirmbreiten-Verhaeltnis seit Bug #42) haette das auf Spalte ~319 geschickt -- weit ausserhalb des 120-Spalten-Terminals | Erkenntnis: Position (x/y bei `draw_picture`/`erase_picture`) teilt sich laut Standard 8.4.2 dieselbe "Units"-Raumeinheit wie `set_cursor` und Fenstergeometrie (nie Reso-skaliert, nur ueber `FontPixelWidth`/`FontPixelHeight` umgerechnet) -- nur die tatsaechliche Bildgroesse (PNG-Bytes) ist Reso-bezogen. `PositionCursor`/`ErasePictureArea` rechnen Position jetzt wie `SetCursor` um. **323/323 Tests gruen.** Live verifiziert: farbiger Header-Bereich erstreckt sich jetzt bis ~98% der Fensterbreite (vorher ~88%) |
+| 63 | **`GraphicMachine.GetPictureDims` (Quelle fuer `picture_data`) lieferte rohe, unskalierte Blorb/Reso-Bildmasse** (z.B. 45x40 fuer den Kompass) statt der tatsaechlich gerenderten Device-Pixel-Groesse -- ein Spec-Verstoss (Standard verlangt dieselben "Units" wie Fenstergeometrie). Beweis per Seiteneffekt: rechte Saeule (`pic=498`) sprang nach dem Fix von `x=284` auf `x=850`, exakt erklaerbar durch die Spielformel "Banner-Breite(`picture_data`) minus Saeulen-Breite(`picture_data`)" mit vorher unskalierten (320-36=284) und nachher skalierten (960-111=850) Werten -- beweist, dass das Spiel seine Grafik-Layouts dynamisch aus `picture_data` berechnet | Neue `IGraphicIO.ScalePictureSize(nativeW,nativeH)`-Methode (Default: no-op), in `TerminalGraphicIO` ueber dieselbe `PicPixelScale()` wie beim tatsaechlichen Rendern (Bug #42) umgesetzt; `GraphicMachine.GetPictureDims` wendet sie jetzt auf die Blorb-nativen Masse an, bevor sie an den Opcode zurueckgehen. **323/323 Tests gruen** |
 | 62 | **`TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division durch `FontPixelWidth`** -- trunkierende Ganzzahldivision rundet kleine negative Rohwerte (Betrag < `FontPixelWidth`, z.B. `-7` bei `FontPixelWidth=8`) auf exakt `0`, wodurch das Vorzeichen verloren geht, das die Bug-#39-Rechtsbuendig-Konvention ausloest. ZorkZeros einstellige Score-Ziffer (`set_cursor` mit kleinem negativem Spaltenwert) landete dadurch bei absoluter Spalte 0 statt rechtsbuendig neben "Score:" -- ueberschrieb dort "Moves:". Per direkter Roh-vs-konvertiert-Korrelation (temporaerer `[RAWCURSOR]`-Trace) zweifelsfrei nachgewiesen | Vorzeichen wird jetzt via `columnWasNegative`-Flag AM ROHWERT vor der Division entschieden, nicht am bereits (verlustbehaftet) konvertierten Wert. **323/323 Tests gruen.** Live verifiziert: "Score:  0" erscheint jetzt korrekt rechtsbuendig statt bei Spalte 0 |
 | 61 | **`TerminalGraphicIO.FontPixelHeight` war `16` (generische PC-Textmode-Annahme 8x16), ZorkZeros Statuszeile rechnet aber nachweislich mit einem 8x8-Einheiten-Raster** (passend zum klassischen MCGA-320x200-Modus, fuer den dieses Spiel gebaut wurde: 200/25 Zeilen = 8px). Per temporaerem `[RAWCURSOR]`-Trace bestaetigt: die zwei Kopfzeilen-Zeilen (Raum-/Koenigreichsname vs. Moves:/Score:) liegen bei rohen Y-Werten `1` und `9` -- 8 Einheiten auseinander. Mit `FontPixelHeight=16` kollabierten `(1-1)/16+1` und `(9-1)/16+1` beide auf Zelle 1, wodurch die zweite Kopfzeile die erste ueberschrieb ("Banquet Hall" wurde von "Moves:" verdraengt und umgekehrt) | `FontPixelHeight` von `16` auf `8` geaendert (jetzt symmetrisch zu `FontPixelWidth=8`). **323/323 Tests gruen.** Live verifiziert (SCREENDUMP): beide Kopfzeilen liegen jetzt auf getrennten Bildschirmzeilen. **Bekannter Rest-Fall (siehe Abschnitt 0.2b Punkt 1):** das Kompass-Icon selbst zeichnet weiterhin bei Spalte 0 statt zentriert -- eigenstaendiges, noch ungeloestes Positionierungsproblem, unabhaengig von diesem Fix |
 | 60 | **Auf Wunsch von Alexander (Vergleich mit WinFrotz-Screenshot):** Skald stapelte Text in Fenster 0 IMMER unter einem inline gezeichneten Bild (`RenderSixel` positionierte den Cursor unconditional auf col=0, row=startRow+rowsOccupied), waehrend WinFrotz/jeder echte v6-Interpreter Text NEBEN das Bild fliessen laesst, solange die Zeile noch im Bild-Bereich liegt. Per SKALD_IO_TRACE bestaetigt: Text begann immer erst unterhalb, nie daneben | `TerminalIO.WriteStyledTracked` nutzt neue `GetEffectiveWidth()`/`AfterLineBreak()`-Hooks statt fest codierter Breite/Spalte-0-Logik; `TerminalGraphicIO` ueberschreibt beide, um Wrap-Breite und Zeilenstart auf den Platz rechts vom Bild zu setzen (nur Fenster 0, mit 20-Spalten-Sicherheitsschwelle fuer breite Banner). Kernlogik als reine `internal static` Methoden ausgelagert + unit-getestet (neues `AssemblyInfo.cs` mit InternalsVisibleTo). Live verifiziert: Text jetzt bei real=(16,0)/(8,0) statt (0,6)/(0,4). **320/320 Tests gruen**. Nachtrag: `PrintLine()` (@new_line, Absatzumbrueche) rief `AfterLineBreak()` nicht auf, wodurch Absatzwechsel INNERHALB eines Bild-Bereichs faelschlich auf Spalte 0 zurueckfielen -- gefixt, live erneut verifiziert, Commit `97e7c14` Nachtrag 1: `PrintLine()` (@new_line) rief `AfterLineBreak()` nicht auf, Absatzumbrueche innerhalb eines Bildes fielen auf Spalte 0 zurueck -- gefixt. Nachtrag 2 (Alexander meldete Statusleiste fehlt/Text zerrissen/Cursor falsch): zwei Fenster-0-Bilder mit y=1 zielten beide auf dieselbe noch nicht weggescrollte Zeile (EffectiveScreenTopRow), da Side-Flow weniger vertikalen Platz verbraucht -- zweites Bild ueberschrieb noch sichtbaren Side-Flow-Text des ersten. Fix: neues `_maxWin0Row`-High-Water-Mark-Feld + `ClampTargetRowPastHighWaterMark()`, zwingt jedes Fenster-0-Bild dazu nie eine bereits beschriebene Zeile zu treffen. **323/323 Tests gruen**, Commits `97e7c14`/`0186598`/`ed43a42` |

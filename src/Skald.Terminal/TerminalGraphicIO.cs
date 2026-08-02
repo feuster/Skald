@@ -269,6 +269,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 (Math.Max(1, Console.WindowHeight) * (double)FontPixelHeight) / _resoH);
     }
 
+    /// <summary>Bug #63: see IGraphicIO.ScalePictureSize -- picture_data must report the
+    /// SAME device-pixel-scaled size that DrawPicture actually renders at, not the raw
+    /// native Blorb/Reso pixel size, or a game computing its own layout from the reported
+    /// size (e.g. to centre something) works from numbers in the wrong unit system.</summary>
+    public (int width, int height) ScalePictureSize(int nativeWidth, int nativeHeight)
+    {
+        var (sx, sy) = PicPixelScale();
+        return (Math.Max(1, (int)Math.Round(nativeWidth * sx)), Math.Max(1, (int)Math.Round(nativeHeight * sy)));
+    }
+
     /// <summary>
     /// IGraphicIO.FontPixelWidth/Height (Bug #48): the real pixel size we
     /// assume for one terminal character cell. GraphicMachine reads these to
@@ -654,9 +664,26 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // text flow always omit y/x (decoded as 0 by Op_DrawPicture), and
             // by the time they're drawn the window's literal top-left has long
             // since scrolled out of view (see Bug #40).
-            var (sx, sy) = PicCellScale();
-            var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round(x * sx));
-            var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
+            // Bug #64: draw_picture's x/y share the SAME device-pixel-equivalent
+            // "units" as set_cursor's row/col and window geometry (Standard 8.4.2
+            // describes ONE unit system, declared via the header's font_width/
+            // font_height -- it is not specific to text). PROOF: Bug #63 made
+            // picture_data report device-scaled sizes, and Zork Zero's own code
+            // immediately started computing the right pillar's x as "bannerWidth
+            // (now device-scaled, 960) - pillarWidth (now device-scaled, 111)" =
+            // 850 -- a value that only makes sense as device pixels (850 /
+            // FontPixelWidth =~ column 106, matching where the pillar graphic is
+            // actually observed on screen). The OLD PicCellScale model here
+            // additionally multiplied by the Reso ratio (Console.WindowWidth /
+            // resoW), which was appropriate for the small HARDCODED constants
+            // (x=1) games also send, but sent a genuinely device-scaled value like
+            // 850 to column ~319 -- off the right edge of a 120-column screen.
+            // Converting exactly like SetCursor does (divide by FontPixelWidth/
+            // Height, not by the Reso ratio) handles both cases correctly, since
+            // the hardcoded constants are small enough that either formula lands
+            // near column/row 0 anyway.
+            var sxv = x == 0 ? 0 : Math.Max(1, (x - 1) / FontPixelWidth + 1);
+            var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
             var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
@@ -1013,16 +1040,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public void ErasePictureArea(int x, int y, int height, int width)
     {
         // Position at the picture's top-left, then blank out its footprint
-        // row by row (proportional to pixel height/width, scaled from the
-        // Blorb reference resolution — see PicCellScale/Bug #42).
+        // row by row. Bug #64: height/width (like x/y) are device-pixel-
+        // equivalent units, not Blorb-native Reso pixels -- see PositionCursor's
+        // comment. Since Bug #63, GetPictureDims (the source of these values in
+        // Op_ErasePicture) already returns device-scaled sizes, so converting
+        // via FontPixelWidth/Height here (not the Reso ratio) avoids scaling
+        // twice.
         PositionCursor(x, y);
-        var (sx, sy) = PicCellScale();
-        var lines = Math.Max(1, (int)Math.Round(height * sy));
-        var cols  = Math.Max(1, (int)Math.Round(width  * sx));
+        var lines = Math.Max(1, height / FontPixelHeight);
+        var cols  = Math.Max(1, width  / FontPixelWidth);
         var blank = new string(' ', cols);
         var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-        var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round(x * sx));
-        var syv = y == 0 ? 0 : Math.Max(1, (int)Math.Round(y * sy));
+        var sxv = x == 0 ? 0 : Math.Max(1, (x - 1) / FontPixelWidth + 1);
+        var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
         var startCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
         var startRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
         (startCol, startRow) = ClampToBuffer(startCol, startRow);
