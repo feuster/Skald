@@ -210,15 +210,27 @@ unten):
    HARDCODIERTER ZIL-Konstantwert zu sein, unabhaengig von Header-Feldern oder `picture_data`.
    **Bewusst NICHT weiter spekulativ gepatcht** (Projektprinzip: kein Fix ohne Trace-/
    Quellenbeleg). **Naechste Schritte fuer eine kuenftige Sitzung:**
-   - Pruefen, ob `Op_GetWindProp`/`get_wind_prop` fuer irgendeine Fenster-Eigenschaft (nicht nur
-     `picture_data`) noch falsche/unskalierte Werte liefert, die der Kompass-Berechnung
-     zugrunde liegen koennten (Bug #63s Erfolgsmuster -- "welche Skald-Quelle liefert dem Spiel
-     falsche Zahlen" -- als Vorlage nehmen, auf ANDERE Opcodes/Properties ausweiten).
-   - Falls das nichts bringt: echten Frotz-Quellcode (nicht nur Issues/Changelogs) fuer die
-     Kompass-/Statuszeilen-Behandlung durchsuchen, oder ZorkZeros ZIL-Bytecode um die
-     `draw_picture pic=17`-Aufrufstelle herum disassemblieren, um zu sehen ob dort wirklich
-     eine Konstante `1` steht oder eine Berechnung, deren Eingabewerte wir noch nicht
-     identifiziert haben.
+   - ~~Pruefen, ob `Op_GetWindProp`/`get_wind_prop` ... falsche/unskalierte Werte liefert~~ --
+     **ERLEDIGT, ausgeschlossen:** Per temporaerem `[WINDPROP]`-Trace bestaetigt, dass
+     `get_wind_prop` fuer Fenster 1 oder 7 (Kompass/Saeulen) IN DIESER SZENE NIE aufgerufen
+     wird -- nur Fenster 0 fragt (mehrfach) Properties ab. Scheidet als Ursache fuer die
+     Kompass-Position damit aus.
+   - **Nebenfund dabei:** Fenster 0 wird seit Bug #63/#64 jetzt ZUSAETZLICH dynamisch verschoben
+     und verkleinert (`move_window win=0 y=2 x=2`, gefolgt von zwei `window_size`-Aufrufen auf
+     `h=239 w=958` dann `h=232 w=958`) -- vermutlich eine Rahmen-/Randdicke-Berechnung, die durch
+     die jetzt korrekten `picture_data`-Werte anders ausfaellt als vorher. **Das erklaert den
+     Kompass-Sprung von `(1,1)` auf `(2,2)` plausibel als NEBENEFFEKT derselben (Fenster-0-
+     bezogenen) Berechnung, NICHT als eigene Zentrierungsformel** -- das Wappen (`pic=2`, Fenster
+     0) erbt dieselbe Verschiebung und zeichnet jetzt explizit bei `x=2,y=2` statt `x=1,y=1`,
+     landet nach Umrechnung aber weiterhin rechnerisch bei Spalte 0 (Differenz 1->2 ist bei
+     `FontPixelWidth=8` zu klein fuer einen Zellensprung) -- **d.h. TODO-Punkt 3 unten (Wappen-
+     Einzug) bleibt trotzdem vermutlich ungeloest**, obwohl derselbe Mechanismus jetzt genauer
+     verstanden ist. Nicht weiter verfolgt in dieser Sitzung.
+   - Empfehlung fuer den naechsten Versuch: eher ZorkZeros ZIL-Bytecode um die
+     `draw_picture pic=17`-Aufrufstelle herum disassemblieren (um zu sehen, ob dort wirklich
+     eine Konstante `1` steht oder eine Berechnung mit einem noch nicht identifizierten Eingabe-
+     wert), als weitere Header-Felder/Opcodes blind durchzuprobieren -- Interpreter-Nummer,
+     deklarierte Bildschirmbreite UND `get_wind_prop` sind jetzt alle konkret ausgeschlossen.
 2. **[EBENFALLS BUG #61 + neuer Fund Bug #62 gefixt]** Header fehlt links Ort/Moves, rechts
    Flatheadia/Score. War teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten,
    unabhaengigen Bugs: **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST
@@ -248,6 +260,13 @@ unten):
    weitere Untersuchung: entweder gibt es einen NOCH FRUEHEREN `set_margins`-Aufruf, den Skald
    verpasst/ueberspringt, oder das Wappen muss unabhaengig von `set_margins`-Timing behandelt
    werden (z.B. ein Default-Left-Margin fuer Fenster 0, bevor das Spiel es explizit setzt).
+   **Update (Kompass-Sitzung, Bug #63/#64):** Seit den `picture_data`-Fixes zeichnet das Wappen
+   jetzt explizit bei `x=2,y=2` statt `x=1,y=1` (Fenster 0 selbst wird jetzt per `move_window`
+   auf `(2,2)` verschoben, bevor das Wappen gezeichnet wird -- vermutlich eine Rahmendicke-
+   Berechnung, siehe Abschnitt 0.2b Punkt 1). Rechnerisch aendert das aber NICHTS an der
+   Zielspalte (Differenz 1->2 ist bei `FontPixelWidth=8` kleiner als eine Zelle) -- der
+   Rest-Fall bleibt also vermutlich unveraendert bestehen. **Weiterhin nicht behoben, nicht
+   erneut live verifiziert nach #63/#64** -- fuer eine kuenftige Sitzung offen.
    **In dieser Sitzung nicht weiter untersucht** (Fokus lag auf Punkt 1/2/4).
 4. **[URSACHE GEKLAERT, Fix noch nicht umgesetzt]** Hintergrund dunkel statt hell wie Referenz.
    Per Pixel-Analyse der WinFrotz-Referenz bestaetigt: dortiger Hintergrund ist helles Grau
