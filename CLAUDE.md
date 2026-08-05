@@ -153,8 +153,11 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 ### 0.2b OFFENE TODO-LISTE (Alexander, per Screenshot-Vergleich mit WinFrotz)
 
 Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der WinFrotz-
-Referenz markiert. Aktueller Stand nach dieser Sitzung (Bugs #61/#62, noch ungepusht -- siehe
-unten):
+Referenz markiert. **Stand nach der Kompass-Untersuchungs-Sitzung (Bugs #65/#66/#67, committed
+`7e2943f`, gepusht):** Punkte 2 und 4 sind jetzt vollstaendig geloest. Punkt 3 hat einen neuen,
+eigenstaendigen Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der
+verbleibende Rest-Fall KEIN verpasster Aufruf ist. Punkt 1 (Kompass) bleibt offen; eine
+ZIL-Disassemblierung wurde begonnen, aber noch nicht zur exakten Aufrufstelle durchverfolgt.
 
 1. **[GROSSER FORTSCHRITT, Kompass selbst weiterhin offen]** Header oben zu schmal, Kompass
    nicht zentriert.
@@ -231,57 +234,129 @@ unten):
      eine Konstante `1` steht oder eine Berechnung mit einem noch nicht identifizierten Eingabe-
      wert), als weitere Header-Felder/Opcodes blind durchzuprobieren -- Interpreter-Nummer,
      deklarierte Bildschirmbreite UND `get_wind_prop` sind jetzt alle konkret ausgeschlossen.
-2. **[EBENFALLS BUG #61 + neuer Fund Bug #62 gefixt]** Header fehlt links Ort/Moves, rechts
-   Flatheadia/Score. War teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten,
-   unabhaengigen Bugs: **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST
-   NACH der Division durch `FontPixelWidth`. Trunkierende Ganzzahldivision rundet kleine
-   negative Rohwerte (Betrag < `FontPixelWidth`, z.B. `-7` bei `FontPixelWidth=8`) auf exakt
-   `0` -- das Vorzeichen, das die Bug-#39-Rechtsbuendig-Konvention ausloest, ging dabei
-   verloren. Die einstellige Score-Ziffer landete dadurch bei Spalte 0 (ueberschrieb "Moves:"),
-   statt rechtsbuendig neben "Score:" zu erscheinen. **Fix:** Vorzeichen wird jetzt am
-   Rohwert VOR der Division prueft (`columnWasNegative`-Flag), nicht am bereits konvertierten
-   Wert. **Live verifiziert:** "Score:  0" erscheint jetzt korrekt rechtsbuendig. **Verbleibt
-   trotzdem Folgeeffekt von Punkt 1:** Solange der Kompass "Banquet Hall"/"Moves:" bei Spalte 0
-   ueberzeichnet, bleibt dieser Teil des Headers trotz #61/#62 optisch unvollstaendig -- siehe
-   Punkt 1 fuer die noch offene Kernursache.
-3. **[GROSSTEILS GEFIXT]** Grafiken (Wappen, Mini-Icon) nicht neben der linken Saeule; Text nicht
-   zwischen beiden Saeulen eingefasst. **Ursache gefunden und gefixt (Commits `d3db6f6`):**
-   `WindowManager.SetMargins`/`LeftMargin`/`RightMargin` wurden im Core getrackt, aber NIRGENDS in
-   `TerminalGraphicIO.cs` gelesen/angewendet. Per Debug-Log bestaetigt: das Spiel ruft
-   `set_margins` (EXT 0x08) fuer Fenster 0 auf (`left=64`, spaeter `left=48`, jeweils in Reso-
-   relativen Pixeln wie bei `draw_picture`s x/y, NICHT bereits in echten Terminal-Pixeln --
-   zweiter Fix-Durchgang noetig, erster Versuch hatte die Reso-Skalierung vergessen). Jetzt
+   - **Disassemblierung begonnen (diese Sitzung), noch NICHT zur Aufrufstelle durchverfolgt:**
+     `txd` aus `github.com/ecliptik/ztools` im Linux-Sandbox-Container geklont und gebaut
+     (`gcc -O2 -o txd txd.c txio.c showverb.c infinfo.c symbols.c showobj.c getopt.c`), `ZorkZero.z6`
+     disassembliert (31697 Zeilen, `/home/claude/zz_disasm.txt` im damaligen Sandbox-Container --
+     NICHT persistent, muesste in einer neuen Sitzung neu erzeugt werden). Nach `DRAW_PICTURE`
+     durchsucht: kein Treffer mit `17`/`#11` (hex) als direktem Operanden, und auch die
+     komplette Kompass-Ebenen-Liste (`17,10,11,20,13,22,15,24,481` bzw. hex `#11,#0a,#0b,#14,
+     #0d,#16,#0f,#18,#01e1`) taucht nirgends als Literal-Sequenz auf -- die Bildnummern werden
+     also vermutlich aus einer DATENTABELLE (per `loadw`/`loadb` in einer Schleife) gelesen,
+     nicht als Opcode-Immediates codiert, was reine Text-Suche im Disassemblat unzuverlaessig
+     macht. **Naechster Schritt (nicht mehr geschafft):** `ExecutionLoop.Op_DrawPicture`
+     temporaer instrumentieren, um den PC (Program Counter) beim `pic=17`-Aufruf mitzuloggen
+     (z.B. `Console.Error.WriteLine($"[PC] draw_picture pic={picNum} at PC=0x{pcBeforeCall:X}")`
+     direkt vor dem `g.DrawPicture(...)`-Aufruf, gated hinter `SKALD_DEBUG_TOKENISE` oder einer
+     neuen Env-Var), dann per Live-Lauf die exakte Adresse gewinnen und `txd`s Disassemblat an
+     genau dieser Adresse lesen (Routine-Header davor suchen). Diese Kombination aus echtem
+     Laufzeit-PC + Disassemblat sollte, anders als reine Text-Suche, zuverlaessig zur
+     Aufrufstelle fuehren. WICHTIG: Instrumentierung nach der Diagnose wieder entfernen (nicht
+     dauerhaft einbauen), es ist reines Debug-Werkzeug fuer diese eine Frage.
+2. **[VOLLSTAENDIG GELOEST]** Header fehlt links Ort/Moves, rechts Flatheadia/Score. War
+   teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten, unabhaengigen Bugs:
+   **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division
+   durch `FontPixelWidth`. Trunkierende Ganzzahldivision rundet kleine negative Rohwerte
+   (Betrag < `FontPixelWidth`, z.B. `-7` bei `FontPixelWidth=8`) auf exakt `0` -- das Vorzeichen,
+   das die Bug-#39-Rechtsbuendig-Konvention ausloest, ging dabei verloren. Die einstellige
+   Score-Ziffer landete dadurch bei Spalte 0 (ueberschrieb "Moves:"), statt rechtsbuendig neben
+   "Score:" zu erscheinen. **Fix:** Vorzeichen wird jetzt am Rohwert VOR der Division prueft
+   (`columnWasNegative`-Flag), nicht am bereits konvertierten Wert. **Live verifiziert:**
+   "Score:  0" erscheint jetzt korrekt rechtsbuendig.
+
+   **Bug #65 gefunden und gefixt (schliesst diesen Punkt vollstaendig ab):** Der verbleibende
+   Rest-Defekt war NICHT der Kompass-Ueberdruck (wie hier zuvor vermutet), sondern ein
+   eigenstaendiger Off-by-One in genau derselben Rechtsbuendig-Formel: `column = Math.Max(1,
+   width + column + 1)` -- das ueberzaehlige `+ 1` schickte JEDE rechtsbuendige Zielspalte eine
+   Spalte zu weit rechts. Bei einem einzelnen Zeichen (Score-Ziffer) rettete `ClampToBuffer` das
+   Ergebnis zufaellig (klemmt auf die letzte gueltige Spalte zurueck) -- bei "Flatheadia" (10
+   Zeichen, Fenster-1-Breite 120 Spalten) reichte das nicht mehr: per `SKALD_IO_TRACE`
+   nachgewiesen loeste die Formel Spalte 111 (0-basiert) auf, `111+10=121` > `119` (letzte
+   gueltige Spalte) -- die "WriteStyledTracked WRAP"-Logik schickte die kompletten 10 Zeichen
+   auf Fenster 1s ZWEITE Zeile (Spalte 0-9), wo sie kurz darauf durch die "Moves:"-Ziffer-
+   Auffrisch-Logik (Leerzeichen-Padding + neue Ziffer) teilweise ueberschrieben wurden --
+   Ergebnis: das beobachtete "Flathead0" statt "Moves:  0". Fix: das `+ 1` entfernt (passt jetzt
+   exakt zur eigenen Kommentar-Beschreibung "N Einheiten vom rechten Rand" = Spalte
+   `width - N`, nicht `width - N + 1`). **Live verifiziert per frischem SCREENDUMP:** beide
+   Header-Zeilen jetzt vollstaendig korrekt ("Banquet Hall" .. "Flatheadia" auf Zeile 1,
+   "Moves:  0" .. "Score:   0" auf Zeile 2, keine Ueberlappung/kein Wrap mehr). Committed/
+   gepusht als Teil von `7e2943f`. Der Kompass selbst (Punkt 1) bleibt unabhaengig davon offen
+   -- er ueberzeichnet den jetzt korrekten Header weiterhin visuell per Sixel (siehe Punkt 1).
+3. **[MARGE-SKALIERUNG JETZT KORREKT (Bug #66); Wappen-Rest-Fall bestaetigt architektonisch,
+   NICHT durch einen verpassten Aufruf]** Grafiken (Wappen, Mini-Icon) nicht neben der linken
+   Saeule; Text nicht zwischen beiden Saeulen eingefasst. **Ursache gefunden und gefixt (Commits
+   `d3db6f6`):** `WindowManager.SetMargins`/`LeftMargin`/`RightMargin` wurden im Core getrackt,
+   aber NIRGENDS in `TerminalGraphicIO.cs` gelesen/angewendet. Per Debug-Log bestaetigt: das
+   Spiel ruft `set_margins` (EXT 0x08) fuer Fenster 0 auf (`left=64`, spaeter `left=48`, jeweils
+   in Reso-relativen Pixeln wie bei `draw_picture`s x/y, NICHT bereits in echten Terminal-Pixeln
+   -- zweiter Fix-Durchgang noetig, erster Versuch hatte die Reso-Skalierung vergessen). Jetzt
    werden `GetWindowOrigin`/`GetEffectiveWidth`/`AfterLineBreak` fuer Fenster 0 margin-bewusst.
    Live verifiziert: Raumicon (`pic=216`) UND der gesamte nachfolgende Text landen jetzt korrekt
-   bei Spalte ~24 (vorher 0). **Bekannter Rest-Fall:** das ALLERERSTE Bild (Wappen `pic=2`) zeichnet
-   BEVOR das Spiel den ersten `set_margins`-Aufruf macht (`PositionCursor` zeigt `origin=(0,0)`
-   fuer das Wappen, `origin=(0,24)` fuer alles danach) -- das Wappen bleibt daher linksbuendig
-   bei Spalte 0/16 statt eingerueckt wie in der Referenz (~Spalte 17-18 dort gemessen). Braucht
-   weitere Untersuchung: entweder gibt es einen NOCH FRUEHEREN `set_margins`-Aufruf, den Skald
-   verpasst/ueberspringt, oder das Wappen muss unabhaengig von `set_margins`-Timing behandelt
-   werden (z.B. ein Default-Left-Margin fuer Fenster 0, bevor das Spiel es explizit setzt).
-   **Update (Kompass-Sitzung, Bug #63/#64):** Seit den `picture_data`-Fixes zeichnet das Wappen
-   jetzt explizit bei `x=2,y=2` statt `x=1,y=1` (Fenster 0 selbst wird jetzt per `move_window`
-   auf `(2,2)` verschoben, bevor das Wappen gezeichnet wird -- vermutlich eine Rahmendicke-
-   Berechnung, siehe Abschnitt 0.2b Punkt 1). Rechnerisch aendert das aber NICHTS an der
-   Zielspalte (Differenz 1->2 ist bei `FontPixelWidth=8` kleiner als eine Zelle) -- der
-   Rest-Fall bleibt also vermutlich unveraendert bestehen. **Weiterhin nicht behoben, nicht
-   erneut live verifiziert nach #63/#64** -- fuer eine kuenftige Sitzung offen.
-   **In dieser Sitzung nicht weiter untersucht** (Fokus lag auf Punkt 1/2/4).
-4. **[URSACHE GEKLAERT, Fix noch nicht umgesetzt]** Hintergrund dunkel statt hell wie Referenz.
+   bei Spalte ~24 (vorher 0).
+
+   **Bug #66 gefunden und gefixt (diese Sitzung -- die "Reso-relative Pixel"-Annahme direkt
+   oben war selbst der naechste Bug):** Nach Bug #64 steht fest, dass Fenstergeometrie-Werte
+   (Fenster-Ursprung/-Groesse, `set_cursor`) NIE Reso-skaliert sind, nur ueber
+   `FontPixelWidth`/`FontPixelHeight` umgerechnet werden -- NUR die tatsaechliche Bildgroesse
+   ist Reso-bezogen (siehe Punkt 1s Bug-#64-Eintrag). `GetWindowLeftMarginCells`/
+   `GetWindowRightMarginCells` (oben beschrieben, aus der Zeit VOR dieser Erkenntnis) nutzten
+   aber weiterhin `PicCellScale()` (Reso-Verhaeltnis, Faktor 0.375 in dieser Sitzung) statt
+   `/FontPixelWidth` (Faktor 0.125) -- jede Marge kam dadurch exakt 3x zu gross heraus. Per
+   frischem `SKALD_IO_TRACE` nachgewiesen: `left=136` (Geraetepixel-Einheiten) loeste ueber
+   `PicCellScale` faelschlich 51 Zellen auf (`136*0.375=51`), korrekt waeren `136/8=17`
+   gewesen; `left=72` ergab 27 statt korrekt 9. Das erklaert auch die vorherige Beobachtung
+   "Spalte ~24" nur ungefaehr -- der tatsaechliche (damals falsche) Wert war naeher an 51 als
+   an 24, die alte Doku-Zahl war selbst nur eine grobe Schaetzung. **Fix:** beide Methoden auf
+   `/(double)FontPixelWidth` umgestellt, exakt wie `GetWindowOrigin`/`GetWindowWidth`. **Live
+   verifiziert per Trace:** `origin=(0,17)` fuer `pic=216` (vorher `(0,51)`), exakt passend zu
+   `136/8`. Per Screenshot-Vergleich sitzt das Raumicon jetzt sichtbar naeher am Rand, deutlich
+   naeher an der WinFrotz-Referenz als vorher.
+
+   **Bekannter Rest-Fall (Wappen-Einzug) -- Ursache jetzt eingegrenzt, Fix bewusst
+   zurückgestellt:** Das ALLERERSTE Bild (Wappen `pic=2`) zeichnet weiterhin BEVOR das Spiel
+   den ersten `set_margins`-Aufruf macht (`PositionCursor` zeigt `origin=(0,0)` fuer das Wappen,
+   `origin=(0,17)` -- nach Bug-#66-Fix -- fuer `pic=216` kurz danach). **Per
+   `SKALD_DEBUG_TOKENISE=1` diese Sitzung zweifelsfrei geklaert:** es gibt in diesem ganzen Lauf
+   GENAU ZWEI `set_margins`-Aufrufe fuer Fenster 0 (`left=136` dann `left=72`), und BEIDE liegen
+   NACH `draw_picture(pic=2)` im Opcode-Strom -- es gibt KEINEN fruheren, von Skald verpassten
+   Aufruf (Hypothese (a) aus fruheheren Sitzungen damit definitiv ausgeschlossen). Das Spiel
+   selbst zeichnet das Wappen also VOR dem Festlegen der Marge -- eine echte Opcode-Reihenfolge,
+   kein Skald-Bug im Sinne einer verpassten Verarbeitung. Ein Fix braeuchte entweder einen
+   GERATENEN Default-Wert fuer die Marge vor dem ersten `set_margins` (widerspraeche dem
+   Projektprinzip "kein Fix ohne Beleg", da kein Trace-Wert diesen Default vorgibt) oder eine
+   architektonische Aenderung zu einem gepufferten/verzoegerten Rendering-Modell fuer Fenster 0
+   (aktuell zeichnet Skald jeden Opcode sofort inkrementell, waehrend WinFrotz das Wappen
+   vermutlich erst zeichnet, nachdem die Marge fuer das ganze "Update" bereits feststeht) --
+   letzteres ist ein deutlich groesserer Eingriff mit Regressionsrisiko fuer die inzwischen gut
+   funktionierende inkrementelle Darstellung. **Bewusst nicht gefixt in dieser Sitzung**, aber
+   die Groesse der Abweichung ist jetzt durch Bug #66 stark reduziert (Wappen bei Spalte 0,
+   Rest bei Spalte 17 statt vorher 51 -- ein viel kleinerer, wenn auch weiterhin sichtbarer
+   Sprung).
+4. **[GELOEST -- Bug #67]** Hintergrund dunkel statt hell wie Referenz.
    Per Pixel-Analyse der WinFrotz-Referenz bestaetigt: dortiger Hintergrund ist helles Grau
-   (~181,181,181), Skalds aktueller Hintergrund kommt aus dem Theme `"default"`
-   (`config.default.json`, `#1A1A1A`, fast schwarz). **Geklaert:** Dies ist eine REINE
-   Skald-Theme-Wahl, NICHT vom Spiel vorgegeben -- Header-Bytes 0x2C/0x2D (Default-Hinter-/
-   Vordergrundfarbe) werden laut Z-Machine-Standard 11.1.3.2 VOM INTERPRETER GESCHRIEBEN (um
-   dem Spiel seine Standardfarben mitzuteilen), nicht vom Spiel gelesen/vorgegeben -- es gibt
-   also keine "ZorkZero-eigene Farbvorgabe", die Skald ignorieren koennte. Da Alexander explizit
-   um Angleichung an die WinFrotz-Referenz gebeten hat, ist die sinnvollste Umsetzung: ein
-   eigenes, helles Standard-Farbschema NUR fuer v6/`GraphicMachine`-Sitzungen (unabhaengig vom
-   normalen `TerminalIO`-Theme-System fuer v3-5-Spiele), und zwar nur dann, wenn
-   `config.Theme=="default"` (unveraendert), damit eine explizite Theme-Wahl des Nutzers nicht
-   stillschweigend uebersteuert wird. **Noch nicht implementiert** -- naechster Schritt fuer
-   eine kuenftige Sitzung.
+   (per Sub-Pixel-Sampling dieser Sitzung praezisiert: ~182,182,182), Skalds Hintergrund kam
+   aus dem Theme `"default"` (`config.default.json`, `#1A1A1A`, fast schwarz). **Geklaert:**
+   Dies ist eine REINE Skald-Theme-Wahl, NICHT vom Spiel vorgegeben -- Header-Bytes 0x2C/0x2D
+   (Default-Hinter-/Vordergrundfarbe) werden laut Z-Machine-Standard 11.1.3.2 VOM INTERPRETER
+   GESCHRIEBEN (um dem Spiel seine Standardfarben mitzuteilen), nicht vom Spiel gelesen/
+   vorgegeben -- es gibt also keine "ZorkZero-eigene Farbvorgabe", die Skald ignorieren
+   koennte.
+
+   **Fix (Bug #67, diese Sitzung):** Neue `protected virtual (string fg, string bg)
+   GetEffectiveThemeColors()`-Hook-Methode in `TerminalIO` (v3-5-Verhalten unveraendert --
+   liefert weiterhin nur `TerminalApp.GetThemeColors(_config.Theme)`), aufgerufen aus dem
+   `TerminalIO`-Konstruktor statt des direkten `TerminalApp.GetThemeColors`-Aufrufs (sicher
+   trotz virtuellem Aufruf aus dem Konstruktor: liest nur `_config`, das eine Zeile davor
+   bereits zugewiesen wird, kein Subklassen-Feld). `TerminalGraphicIO` ueberschreibt sie:
+   liefert `("#1A1A1A", "#B6B6B6")` NUR wenn `config.Theme=="default"` (unveraendert), sonst
+   `base.GetEffectiveThemeColors()` -- eine explizite Theme-Wahl des Nutzers (z.B. "amber",
+   "green", "solarized") bleibt also unangetastet, auch fuer v6-Sitzungen. `#1A1A1A` als neuer
+   Vordergrund ist bewusst das alte Standard-Hintergrund-Hex wiederverwendet -- dunkel und gut
+   lesbar auf dem neuen hellen Hintergrund. **Live verifiziert:** Mit `config.Theme` temporaer
+   auf `"default"` gesetzt (danach exakt zurueckgesetzt auf den vorgefundenen Wert `"green"`)
+   zeigt ein frischer Screenshot jetzt den hellgrauen Hintergrund passend zur WinFrotz-Referenz;
+   Saeulen und Text klar lesbar, deutlich naeher an der Referenz als vorher. Committed/gepusht
+   als Teil von `7e2943f`.
 
 **Diagnose-Technik dieser Sitzung (neu etabliert):** Live-Vergleich von Sixel- vs. HalfBlock-
 Rendering (`--graphics halfBlock`) fuer dasselbe Bild/dieselbe Szene deckt Positionierungs-
@@ -1894,6 +1969,9 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
 | 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
+| 67 | **Skalds "default"-Theme faerbte auch v6/`GraphicMachine`-Sitzungen fast schwarz (`#1A1A1A`)** -- Alexander verglich mit einem WinFrotz-Referenz-Screenshot (per Pixel-Sampling: ~182,182,182 helles Grau) und bemaengelte den dunklen Hintergrund. Geklaert: Header-Bytes 0x2C/0x2D (Standard-Hinter-/Vordergrundfarbe) werden vom INTERPRETER geschrieben, nicht vom Spiel vorgegeben -- reine Skald-Theme-Entscheidung, kein Bug im engeren Sinne, aber explizit vom Benutzer als Abweichung markiert | Neue `protected virtual GetEffectiveThemeColors()`-Hook-Methode in `TerminalIO` (v3-5 unveraendert), von `TerminalGraphicIO` ueberschrieben: liefert `("#1A1A1A","#B6B6B6")` nur wenn `config.Theme=="default"`, sonst die normale Theme-Farbe -- eine explizite Nutzer-Theme-Wahl bleibt unangetastet. **323/323 Tests gruen.** Live verifiziert (Theme temporaer auf "default" gesetzt, danach exakt zurueckgesetzt): hellgrauer Hintergrund passend zur Referenz |
+| 66 | **`GetWindowLeftMarginCells`/`GetWindowRightMarginCells` skalierten `set_margins`' Operanden ueber `PicCellScale()` (Reso-Verhaeltnis)**, obwohl Bug #64 bereits feststellte, dass Fenstergeometrie-Werte NIE Reso-skaliert sind, nur ueber `FontPixelWidth`/`FontPixelHeight` umgerechnet werden -- diese beiden Margin-Methoden (aus der Zeit vor Bug #64) wurden dabei uebersehen. Jede Marge kam dadurch exakt `PicCellScale().x / (1/FontPixelWidth)` = 3x zu gross heraus. Per frischem `SKALD_IO_TRACE` nachgewiesen: `left=136` (Geraetepixel) loeste 51 Zellen statt korrekt 17 auf (`136/8`); `left=72` ergab 27 statt 9 | Beide Methoden auf `/(double)FontPixelWidth` umgestellt, exakt wie `GetWindowOrigin`/`GetWindowWidth`. **323/323 Tests gruen.** Live verifiziert per Trace: `origin=(0,17)` fuer `pic=216` (vorher `(0,51)`); Raumicon sitzt jetzt sichtbar naeher am Rand, passend zur WinFrotz-Referenz |
+| 65 | **`TerminalGraphicIO.SetCursor`s Rechtsbuendig-Formel fuer negative Spalten hatte ein ueberzaehliges `+ 1`** (`column = Math.Max(1, width + column + 1)`), das jede rechtsbuendige Zielspalte eine Spalte zu weit rechts schickte -- widersprach dem eigenen Code-Kommentar ("N Einheiten vom rechten Rand" = Spalte `width - N`). Bei einem einzelnen Zeichen (Score-Ziffer) rettete `ClampToBuffer` das Ergebnis zufaellig; bei ZorkZeros 10-zeichigem Ortsnamen "Flatheadia" (Fenster-1-Breite 120 Spalten) ueberlief die Zielspalte 111 um genau eine Spalte (`111+10=121>119`), die Konsole wrappte den kompletten String auf Fenster 1s zweite Zeile, wo die nachfolgende "Moves:"-Ziffer-Auffrisch-Logik ihn teilweise ueberschrieb -- sichtbar als "Flathead0" statt "Moves:  0". Gefunden per frischem `SKALD_IO_TRACE` waehrend der Kompass-/WinFrotz-Vergleichs-Untersuchung (Abschnitt 0.2b Punkt 2) | Das ueberzaehlige `+ 1` entfernt. **323/323 Tests gruen.** Live verifiziert per SCREENDUMP: beide Header-Zeilen ("Banquet Hall"/"Flatheadia" und "Moves:  0"/"Score:   0") vollstaendig korrekt, keine Ueberlappung mehr |
 | 64 | **Folgeproblem von Bug #63:** Da `picture_data` jetzt Device-Pixel-Werte liefert, sendet das Spiel fuer dynamisch berechnete Positionen (z.B. die rechte Saeule) jetzt ebenfalls Device-Pixel-Koordinaten (`x=850`). Die bisherige Positions-Umrechnung in `PositionCursor`/`ErasePictureArea` (`PicCellScale()`, ein separates Reso-Bildschirmbreiten-Verhaeltnis seit Bug #42) haette das auf Spalte ~319 geschickt -- weit ausserhalb des 120-Spalten-Terminals | Erkenntnis: Position (x/y bei `draw_picture`/`erase_picture`) teilt sich laut Standard 8.4.2 dieselbe "Units"-Raumeinheit wie `set_cursor` und Fenstergeometrie (nie Reso-skaliert, nur ueber `FontPixelWidth`/`FontPixelHeight` umgerechnet) -- nur die tatsaechliche Bildgroesse (PNG-Bytes) ist Reso-bezogen. `PositionCursor`/`ErasePictureArea` rechnen Position jetzt wie `SetCursor` um. **323/323 Tests gruen.** Live verifiziert: farbiger Header-Bereich erstreckt sich jetzt bis ~98% der Fensterbreite (vorher ~88%) |
 | 63 | **`GraphicMachine.GetPictureDims` (Quelle fuer `picture_data`) lieferte rohe, unskalierte Blorb/Reso-Bildmasse** (z.B. 45x40 fuer den Kompass) statt der tatsaechlich gerenderten Device-Pixel-Groesse -- ein Spec-Verstoss (Standard verlangt dieselben "Units" wie Fenstergeometrie). Beweis per Seiteneffekt: rechte Saeule (`pic=498`) sprang nach dem Fix von `x=284` auf `x=850`, exakt erklaerbar durch die Spielformel "Banner-Breite(`picture_data`) minus Saeulen-Breite(`picture_data`)" mit vorher unskalierten (320-36=284) und nachher skalierten (960-111=850) Werten -- beweist, dass das Spiel seine Grafik-Layouts dynamisch aus `picture_data` berechnet | Neue `IGraphicIO.ScalePictureSize(nativeW,nativeH)`-Methode (Default: no-op), in `TerminalGraphicIO` ueber dieselbe `PicPixelScale()` wie beim tatsaechlichen Rendern (Bug #42) umgesetzt; `GraphicMachine.GetPictureDims` wendet sie jetzt auf die Blorb-nativen Masse an, bevor sie an den Opcode zurueckgehen. **323/323 Tests gruen** |
 | 62 | **`TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division durch `FontPixelWidth`** -- trunkierende Ganzzahldivision rundet kleine negative Rohwerte (Betrag < `FontPixelWidth`, z.B. `-7` bei `FontPixelWidth=8`) auf exakt `0`, wodurch das Vorzeichen verloren geht, das die Bug-#39-Rechtsbuendig-Konvention ausloest. ZorkZeros einstellige Score-Ziffer (`set_cursor` mit kleinem negativem Spaltenwert) landete dadurch bei absoluter Spalte 0 statt rechtsbuendig neben "Score:" -- ueberschrieb dort "Moves:". Per direkter Roh-vs-konvertiert-Korrelation (temporaerer `[RAWCURSOR]`-Trace) zweifelsfrei nachgewiesen | Vorzeichen wird jetzt via `columnWasNegative`-Flag AM ROHWERT vor der Division entschieden, nicht am bereits (verlustbehaftet) konvertierten Wert. **323/323 Tests gruen.** Live verifiziert: "Score:  0" erscheint jetzt korrekt rechtsbuendig statt bei Spalte 0 |
@@ -2047,8 +2125,8 @@ src/Skald.Terminal/
   Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix; `--story <Datei>`-Flag (Direktstart, umgeht Hauptmenü)
-  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52)
+  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung; `GetEffectiveThemeColors()` virtual-Hook fuer Theme-Aufloesung (Bug #67)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52); SetCursor negative-Spalte ohne ueberzaehliges `+1` (Bug #65); GetWindowLeftMarginCells/GetWindowRightMarginCells ueber `/FontPixelWidth` statt `PicCellScale()` (Bug #66); `GetEffectiveThemeColors()`-Override fuer hellen v6-Default (Bug #67)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   AutomationSocket.cs                ✅ Opt-in `SKALD_AUTOMATION_PORT`-TCP-Automatisierung (s. Abschnitt 0.3, Bug #58)
@@ -2194,19 +2272,49 @@ Screenshot/Bildschirminhalt prüfen, bevor man auf ein Tooling-Problem schliesst
 führte diese Sitzung zweimal zur falschen Diagnose, bis Alexander den echten Bildschirminhalt
 mitteilte.
 
-**Naechster Schritt in neuem Chat:** Bug #53 (Kompass), #58/#59 (Parser-Stack-Semantik) und #60
-(Text-neben-Bild-Layout, inkl. zweier Nachtraege: PrintLine/AfterLineBreak und High-Water-Mark
-gegen Bild-Ueberschreibung) sind alle gefixt und gepusht (aktuell Commit `ed43a42`). Der
-Prolog-Uebergang ist erreichbar, das Spiel ist erstmals im Projekt ausgedehnt spielbar. Alexander
-hat den Bug-#60-Fix bereits gegen einen WinFrotz-Referenzscreenshot verifiziert und zwei weitere
-Abweichungen gemeldet (beide inzwischen gefixt, s. Abschnitt 0.3) -- ein DRITTER Abgleich mit dem
-Referenzbild steht noch aus, um zu bestaetigen, dass jetzt wirklich alles passt (Saeulen/
-Statusleiste/Bildpositionen). Prioritaeten: (1) Mit Alexander den aktuellen Stand nochmal gegen
-WinFrotz gegenpruefen. (2) Weiter durchs echte Spiel navigieren und nach neuen v6-Rendering-/
-Parser-Bugs suchen. **Ab sofort IMMER**
+**Naechster Schritt in neuem Chat (Stand: siehe Abschnitt 0.2b fuer den vollen, aktuellen
+Befund -- dieser Absatz ist ein aelterer Zwischenstand aus der Bug-#53/#58-#60-Sitzung und
+wird hier nur noch aus historischen Gruenden nicht geloescht):** Bug #53 (Kompass), #58/#59
+(Parser-Stack-Semantik) und #60 (Text-neben-Bild-Layout, inkl. zweier Nachtraege:
+PrintLine/AfterLineBreak und High-Water-Mark gegen Bild-Ueberschreibung) sind alle gefixt und
+gepusht (damaliger Stand: Commit `ed43a42`). Der Prolog-Uebergang ist erreichbar, das Spiel ist
+erstmals im Projekt ausgedehnt spielbar. Alexander hat den Bug-#60-Fix bereits gegen einen
+WinFrotz-Referenzscreenshot verifiziert und zwei weitere Abweichungen gemeldet (beide
+inzwischen gefixt, s. Abschnitt 0.3). Prioritaeten: (1) Mit Alexander den aktuellen Stand
+nochmal gegen WinFrotz gegenpruefen. (2) Weiter durchs echte Spiel navigieren und nach neuen
+v6-Rendering-/Parser-Bugs suchen. **Ab sofort IMMER**
 **`SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket automatisieren** (s. Abschnitt 0.3) --
 GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich in mehreren Sitzungen als zunehmend
 unzuverlaessig erwiesen und ist fuer Terminal-Spieltests nicht mehr noetig. Bei Layout-Bugs IMMER
 zeilengenaue OCR (kein Resize, direkte Row-Crops) statt grob skalierter Crops nutzen -- letztere
 koennen Text von benachbarten Zeilen faelschlich vermischt erscheinen lassen. Nicht spekulativ
 patchen.*
+
+---
+
+**ECHTER aktueller Stand (diese Sitzung, Kompass-/WinFrotz-Vergleichs-Sitzung Nr. 2):** Drei
+weitere, eigenstaendige Bugs gefunden, gefixt, mit 323/323 Tests verifiziert, live per
+Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commit `7e2943f`:
+- **Bug #65** -- Off-by-One in `SetCursor`s Rechtsbuendig-Formel (`+ 1` zu viel), liess
+  "Flatheadia" um eine Spalte ueberlaufen und auf Fenster 1s zweite Zeile wrappen, wo es
+  "Moves: 0" zu "Flathead0" verstuemmelte. Damit ist Abschnitt 0.2b Punkt 2 (Header-Text fehlt)
+  vollstaendig geloest.
+- **Bug #66** -- `GetWindowLeftMarginCells`/`GetWindowRightMarginCells` skalierten ueber die
+  falsche (Reso-)Einheit, Marge kam 3x zu gross heraus (51 statt 17 Zellen). Reduziert Abschnitt
+  0.2b Punkt 3 (Grafiken/Text nicht zwischen den Saeulen) auf einen viel kleineren Rest-Fall.
+- **Bug #67** -- v6-Sitzungen bekommen jetzt einen eigenen hellen Standard-Hintergrund
+  (`#B6B6B6`) statt des normalen dunklen `"default"`-Themes, nur wenn der Nutzer keine eigene
+  Theme-Wahl getroffen hat. Loest Abschnitt 0.2b Punkt 4 vollstaendig.
+
+**Verbleibend offen (volle Details in Abschnitt 0.2b):** Punkt 1 (Kompass zeichnet bei Spalte 0
+statt zentriert, ueberzeichnet den jetzt korrekten Header optisch) -- ZIL-Disassemblierung per
+`txd` begonnen, aber noch nicht zur exakten `draw_picture pic=17`-Aufrufstelle durchverfolgt;
+empfohlener naechster Schritt: PC-Instrumentierung + Disassemblat-Abgleich (s. Punkt 1, letzter
+Unterpunkt). Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor dem ersten `set_margins`) ist
+jetzt architektonisch verstanden (echte Spiel-Opcode-Reihenfolge, kein verpasster Aufruf,
+per `SKALD_DEBUG_TOKENISE` bestaetigt) aber bewusst nicht gefixt, da ein Fix entweder einen
+unbelegten Default-Wert oder eine grosse Architekturaenderung braeuchte.
+
+**Start der naechsten Sitzung:** Direkt an Punkt 1 (Kompass) weiterarbeiten, PC-Instrumentierung
+wie in Abschnitt 0.2b Punkt 1 letzter Unterpunkt beschrieben. Alles andere aus dem WinFrotz-
+Vergleich ist entweder geloest oder bewusst zurueckgestellt.*
