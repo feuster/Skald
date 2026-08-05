@@ -557,8 +557,12 @@ public class TerminalIO : IZMachineIO
     {
         _config = config ?? new InterpreterConfig();
         // Initialise default fg/bg from the configured theme so WriteStyled
-        // uses the correct colours from the very first character.
-        var (fgHex, bgHex) = TerminalApp.GetThemeColors(_config.Theme);
+        // uses the correct colours from the very first character. Routed
+        // through the virtual GetEffectiveThemeColors() (Bug #67) rather than
+        // calling TerminalApp.GetThemeColors directly, so TerminalGraphicIO
+        // (v6) can substitute a different default without touching v3-5's
+        // TerminalIO theme behaviour at all.
+        var (fgHex, bgHex) = GetEffectiveThemeColors();
         _currentFg = ZColor.FromHex(fgHex);
         _currentBg = ZColor.FromHex(bgHex);
         // Apply immediately via ANSI so the terminal background matches.
@@ -567,6 +571,18 @@ public class TerminalIO : IZMachineIO
         if (!Console.IsOutputRedirected)
             TerminalApp.ApplyThemeAnsi(fgHex, bgHex);
     }
+
+    /// <summary>
+    /// Resolves the (fg, bg) hex colour pair applied as this session's
+    /// starting default. Base (v3-5) behaviour: just look up the configured
+    /// theme name, unchanged from before Bug #67. Overridden by
+    /// TerminalGraphicIO to substitute a light default scheme for v6
+    /// sessions -- see that override for the rationale. Safe to call from
+    /// this constructor despite being virtual: it only reads _config, which
+    /// is already assigned on the line above, and no subclass field.
+    /// </summary>
+    protected virtual (string fg, string bg) GetEffectiveThemeColors() =>
+        TerminalApp.GetThemeColors(_config.Theme);
 
     public int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
     public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;

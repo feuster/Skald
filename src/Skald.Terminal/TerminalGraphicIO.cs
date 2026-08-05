@@ -330,6 +330,25 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         : base(config) { }
 
     /// <summary>
+    /// Bug #67: WinFrotz (and every other real v6 interpreter) renders Zork
+    /// Zero's window 0 against a LIGHT background (~182,182,182 grey, per
+    /// pixel-sampling the reference screenshot), not the normal Skald
+    /// "default" theme's near-black #1A1A1A -- confirmed as a pure Skald
+    /// theme choice, not something the game specifies: header bytes 0x2C/0x2D
+    /// (default background/foreground) are, per Standard 11.1.3.2, WRITTEN BY
+    /// the interpreter to tell the game its colours, not read from the story
+    /// file, so there is no "the game wants dark" to defer to either way.
+    /// Only substituted when the person hasn''t chosen a different theme
+    /// explicitly (config.Theme == "default") -- an explicit theme choice
+    /// (e.g. "amber", "solarized") still applies as-is, to v6 sessions too.
+    /// #1A1A1A as the new foreground reuses the OLD default theme''s own
+    /// background hex, which happens to be a comfortably dark, readable
+    /// colour against the new light background.
+    /// </summary>
+    protected override (string fg, string bg) GetEffectiveThemeColors() =>
+        _config.Theme == "default" ? ("#1A1A1A", "#B6B6B6") : base.GetEffectiveThemeColors();
+
+    /// <summary>
     /// Resolves the on-screen origin (0-based row/col, before the fixed
     /// screen-top anchor) of the given v6 window from the layout snapshot
     /// last pushed via ApplyWindowLayout. Falls back to (0,0) if no layout
@@ -359,27 +378,34 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <summary>Left margin of the given window, in character cells (rounded up), from the latest layout snapshot.
-    /// Bug #60 follow-up: set_margins'' operands are in the SAME Blorb reference-resolution (Reso)
-    /// pixel units as draw_picture''s x/y (see Bug #42/PicCellScale) -- NOT already-real terminal
-    /// pixels. Treating them as real pixels undercounted badly (e.g. left=64 Reso-px at a typical
-    /// 320-wide Reso with a 120-col terminal is really ~24 cells, not 64/8=8), so text still
-    /// overlapped the pillar graphics after the first pass of this fix.</summary>
+    /// Bug #66 (supersedes the Bug #60-follow-up reasoning below the line): set_margins'' left/right
+    /// operands are WINDOW-GEOMETRY values -- the same device-pixel-equivalent "units" as window
+    /// origin/size and set_cursor's row/column (Standard 8.4.2 describes ONE unit system for all of
+    /// these; only a picture's actual bitmap dimensions are Blorb-Reso-relative, see Bug #64's
+    /// PositionCursor comment for the equivalent finding about draw_picture's x/y). This method
+    /// still multiplied by PicCellScale() -- the Reso-ratio scale meant ONLY for picture-size/position
+    /// conversion -- left over from before that distinction was established, so every margin came out
+    /// exactly PicCellScale().x / (1.0/FontPixelWidth) = 0.375 / 0.125 = 3x too large (confirmed via
+    /// SKALD_IO_TRACE: left=136 device-px resolved to 51 cells via the old PicCellScale path instead
+    /// of the correct 136/8=17; left=72 resolved to 27 instead of 9) -- pushing text/pictures far
+    /// deeper into the window than the pillar border actually requires. Converts like GetWindowOrigin/
+    /// GetWindowWidth now: divide by FontPixelWidth, not by the Reso ratio.</summary>
     private int GetWindowLeftMarginCells(int window)
     {
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return (int)Math.Ceiling(w.LeftMargin * PicCellScale().x);
+                    return (int)Math.Ceiling(w.LeftMargin / (double)FontPixelWidth);
         return 0;
     }
 
-    /// <summary>Right margin of the given window, in character cells (rounded up), from the latest layout snapshot (see GetWindowLeftMarginCells for the Reso-scaling rationale).</summary>
+    /// <summary>Right margin of the given window, in character cells (rounded up), from the latest layout snapshot (see GetWindowLeftMarginCells / Bug #66 for the unit-conversion rationale).</summary>
     private int GetWindowRightMarginCells(int window)
     {
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return (int)Math.Ceiling(w.RightMargin * PicCellScale().x);
+                    return (int)Math.Ceiling(w.RightMargin / (double)FontPixelWidth);
         return 0;
     }
 
@@ -442,8 +468,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // Bug #39).
             if (columnWasNegative)
             {
+                // Bug #65: this previously added a stray "+ 1", one column too
+                // far right of what the comment above actually describes ("N
+                // units in from the right edge" -> column (width - N), not
+                // (width - N + 1)). For a single right-justified character
+                // (e.g. the one-digit Score readout) the extra column was
+                // masked by ClampToBuffer bringing it back onto the last valid
+                // column anyway -- but for a longer right-justified string
+                // (Zork Zero's "Flatheadia" location name, 10 characters) it
+                // pushed the START column one too far right, so the LAST
+                // character no longer fit before the window's right edge and
+                // wrapped onto window 1's second row, stomping over "Moves:"
+                // (confirmed via SKALD_IO_TRACE: "Flatheadia" resolved to
+                // start column 111 of 0..119 -- 111+10=121, one past the last
+                // valid column 119 -- then a WriteStyledTracked WRAP moved the
+                // 10th character, and the padding/redraw that follows for the
+                // Moves digit, onto row 1, producing the garbled "Flathead0").
                 var width = GetWindowWidth(_activeWindow);
-                column = Math.Max(1, width + column + 1);
+                column = Math.Max(1, width + column);
                 if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) negative column resolved: width={width} -> column={column}");
             }
 
