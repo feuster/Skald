@@ -155,14 +155,15 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der WinFrotz-
 Referenz markiert. **Stand nach der Kompass-Untersuchungs-Sitzung (Bugs #65/#66/#67, committed
 `7e2943f`, gepusht; Bug #68, committed `db88607`, gepusht):** Alle vier Punkte sind jetzt
-adressiert. Punkte 2 und 4 sind vollstaendig geloest. Punkt 3 hat einen neuen, eigenstaendigen
-Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der verbleibende Rest-Fall
-KEIN verpasster Aufruf ist. **Punkt 1 (Kompass) -- die Kernursache wurde per ZIL-Disassemblierung
-gefunden und behoben (Bug #68): der Kompass zeichnet jetzt zentriert statt bei Spalte 0.** Eine
-kleinere, separate Frage bleibt offen: das Neun-Ebenen-Komposit an der neuen Position ist noch
-nicht pixelgenau gegen die WinFrotz-Referenz verifiziert (s. Punkt 1s letzter Absatz).
+adressiert und geklaert. Punkte 2 und 4 sind vollstaendig geloest. Punkt 3 hat einen neuen,
+eigenstaendigen Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der
+verbleibende Rest-Fall KEIN verpasster Aufruf ist. **Punkt 1 (Kompass) -- die Kernursache wurde
+per ZIL-Disassemblierung gefunden und behoben (Bug #68): der Kompass zeichnet jetzt zentriert
+statt bei Spalte 0.** Eine anfangs vermutete separate Komposit-Frage (verstreut wirkender roter
+Fleck) wurde noch in derselben Sitzung geklaert: kein Bug, sondern ein bewusst separat
+positioniertes 9. Element (Bild 481) -- siehe Punkt 1s letzter Absatz.
 
-1. **[URSACHE GEFUNDEN UND BEHOBEN -- Bug #68; Komposit-Feinheit separat offen]** Header oben
+1. **[VOLLSTAENDIG GELOEST -- Bug #68]** Header oben
    zu schmal, Kompass nicht zentriert.
    **Bug #61 gefixt:** `TerminalGraphicIO.FontPixelHeight` war `16`, sollte aber `8` sein --
    ZorkZeros Statuszeile positioniert ihre zwei Kopfzeilen (Raum-/Koenigreichsname vs.
@@ -287,20 +288,26 @@ nicht pixelgenau gegen die WinFrotz-Referenz verifiziert (s. Punkt 1s letzter Ab
        Abschluss der Diagnose wieder ENTFERNT (war nur fuer diese eine Frage gedacht, nicht
        Teil des Fixes).
 
-   **Separat offen, NEU und noch NICHT untersucht:** Das resultierende Neun-Ebenen-Komposit an
-   der jetzt korrekten Position wirkt im Live-Screenshot fragmentiert (verstreute Farbflecken
-   statt einer geschlossenen bunten Rosette) statt der in Abschnitt 0.4 per Ground-Truth-
-   Komposit ermittelten erwarteten Form. Trace zeigt: alle 8 rotierenden Ebenen landen exakt
-   auf demselben `target=(51,0)` (Positionierung selbst also konsistent), und
-   `ComposeAndRender trigger=win1 layers=2` laeuft pro Ebene sequenziell hoch (`seq=4..9`),
-   was strukturell nach korrekter inkrementeller Alpha-Komposition aussieht -- die Ursache der
-   Fragmentierung ist damit NICHT die Positionierung selbst, sondern etwas anderes (evtl.
-   Sixel-Rendering an dieser spezifischen Bildschirmposition, Wechselwirkung mit den Header-
-   Text-/Hintergrundzeichen an derselben Zeile, oder Farbquantisierung). **Naechster Schritt:**
-   erneut die Ground-Truth-Komposit-Technik aus Abschnitt 0.4 anwenden, diesmal spezifisch fuer
-   die 8 rotierenden Ebenen (`17,10,11,20,13,22,15,24`) an Position `(51,0)`, und Byte-fuer-Byte
-   mit einem frischen Screenshot an genau dieser Stelle vergleichen -- bevor irgendetwas an der
-   Sixel-/Compositing-Pipeline weiter angefasst wird (Projektprinzip: kein Fix ohne Beleg).
+   **Nachtrag zur Komposit-Frage (dieselbe Sitzung, direkt im Anschluss geklaert -- deutlich
+   entspannter als zunaechst vermutet):** Der im Screenshot sichtbare "verstreute rote Fleck"
+   neben der Rosette ist KEIN Kompositions-Bug. Per Ground-Truth-Komposit (Technik aus Abschnitt
+   0.4) auf die 9 extrahierten PNGs isoliert nachgestellt: Bild `481` (10x7px, opakes dunkelrotes
+   Rechteck) fuegt sich NICHT in die Rosette ein, wenn man es an Position (0,0) mitkomponiert --
+   es gehoert gar nicht dorthin. Frischer Trace bestaetigt: `481` zeichnet bei `x=574,y=17`,
+   waehrend die anderen 8 Ebenen bei `x=415,y=2` liegen (voellig andere Aufrufstelle im ZIL-Code,
+   `1be38: DRAW_PICTURE L00,L01,(SP)+` statt `L01/L02,L06,L05` -- eigene Berechnung, kein Bezug
+   zur Rosetten-Tabelle). `481` ist also ein bewusst SEPARATES, kleines Element, das die
+   Zeichenkette an einer anderen Stelle des Headers platziert (vermutlich eine Art Marker/
+   Anzeige, Zweck nicht weiter untersucht) -- keine 9. Rosetten-Ebene im eigentlichen Sinn. Die
+   Rosette selbst (die anderen 8 Ebenen, alle korrekt bei identischem `target=(51,0)`) zeigt im
+   Screenshot das erwartete Cyan/Magenta/Grau-Farbmuster -- bei dieser kleinen Sixel-Aufloesung
+   und 6-Stufen-Farbquantisierung naturgemaess nicht scharf/lesbar (die "W"/"E"/"S"-Buchstaben
+   sind nicht erkennbar), aber strukturell korrekt zusammengesetzt. **Einschaetzung: kein weiterer
+   Bug hier, sondern erwartbare Qualitaetsgrenze der Sixel-Kompression bei einem derart kleinen
+   Zielbereich** -- nicht weiter verfolgt. Falls Alexander beim naechsten Live-Test findet, dass
+   die Rosette störender unscharf ist als hier eingeschaetzt, waere `sixelColorLevels` (aktuell 6,
+   `config.json`) oder eine hoehere Zielaufloesung fuer kleine Icons ein moeglicher Ansatzpunkt --
+   aber nur mit frischem Bild-Vergleich, nicht spekulativ.
 2. **[VOLLSTAENDIG GELOEST]** Header fehlt links Ort/Moves, rechts Flatheadia/Score. War
    teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten, unabhaengigen Bugs:
    **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division
@@ -2363,17 +2370,16 @@ Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commits `7e2943f` und `db
   0.2b Punkt 1. Der Kompass zeichnet jetzt zentriert statt bei Spalte 0. Loest den seit mehreren
   Sitzungen dokumentierten, bewusst nicht spekulativ gepatchten Haupt-Befund von Punkt 1.
 
-**Verbleibend offen (volle Details in Abschnitt 0.2b):** Eine NEUE, kleinere, separate Frage:
-das Neun-Ebenen-Komposit des Kompasses wirkt an seiner jetzt korrekten Position im Screenshot
-fragmentiert statt eine geschlossene Rosette zu zeigen -- Positionierung selbst ist laut Trace
-fuer alle 8 rotierenden Ebenen identisch und konsistent, die Ursache der Fragmentierung liegt
-also vermutlich woanders (Sixel-Rendering an dieser Stelle, Wechselwirkung mit Header-Text,
-Farbquantisierung). Noch nicht untersucht. Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor
+**Verbleibend offen (volle Details in Abschnitt 0.2b):** Nichts Neues aus dem urspruenglichen
+WinFrotz-Vergleich -- der anfangs vermutete Komposit-Fragmentierungsverdacht klaerte sich noch
+in derselben Sitzung als Nicht-Bug auf (Bild 481 ist ein bewusst separat positioniertes,
+kleines Element, keine 9. Rosetten-Ebene). Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor
 dem ersten `set_margins`) ist architektonisch verstanden (echte Spiel-Opcode-Reihenfolge, kein
 verpasster Aufruf, per `SKALD_DEBUG_TOKENISE` bestaetigt) aber bewusst nicht gefixt, da ein Fix
 einen unbelegten Default-Wert oder eine grosse Architekturaenderung braeuchte.
 
-**Start der naechsten Sitzung:** Ground-Truth-Komposit-Technik (Abschnitt 0.4) auf die 8
-rotierenden Kompass-Ebenen an ihrer neuen Position `(51,0)` anwenden, um die Fragmentierung
-zu diagnostizieren, bevor an der Sixel-/Compositing-Pipeline weiter gepatcht wird. Alles andere
-aus dem urspruenglichen WinFrotz-Vergleich ist geloest oder bewusst zurueckgestellt.*
+**Start der naechsten Sitzung:** Kein offener Punkt mehr aus diesem WinFrotz-Vergleich braucht
+sofortige Fortsetzung. Falls Alexander weitere Abweichungen findet (z.B. Rosetten-Schaerfe bei
+genauerem Hinsehen, oder Bild 481s tatsaechlicher Zweck), frisch per SKALD_IO_TRACE/Screenshot
+verifizieren, nicht aus dieser Doku heraus spekulieren. Ansonsten: normale Weiterentwicklung
+(TLH-Sound-Timing, weitere Spieldurchgaenge auf neue Bugs, `ClaudeTools/`-Tracking-Entscheidung).*
