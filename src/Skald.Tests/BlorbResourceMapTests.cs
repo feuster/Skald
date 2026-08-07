@@ -169,4 +169,91 @@ public sealed class BlorbResourceMapTests
         Assert.False(r.IsOk);
         Assert.Contains("not found", r.Error, StringComparison.OrdinalIgnoreCase);
     }
+
+    // ── Bug #68: "Rect" placeholder pictures (no pixel data, declared size only) ─────
+
+    /// <summary>
+    /// Builds a minimal Blorb whose single "Pict" resource is backed by a Blorb
+    /// "Rect" chunk (8-byte width+height placeholder, no pixel data) rather than
+    /// a real PNG -- exactly the shape Zork Zero's picture #387 has, used purely
+    /// as layout/measurement metadata for positioning the window-1 compass icon
+    /// (see CLAUDE.md 0.2b point 1 / Bug #68). Constructed by hand rather than via
+    /// the shared BuildBlorb() helper above, because that helper always maps a
+    /// "Pict"-typed resource to a real "PNG " chunk id -- this test specifically
+    /// needs the RIdx entry to say "Pict" while the underlying chunk id is "Rect",
+    /// which is the actual real-world mismatch this bug is about.
+    /// </summary>
+    private static byte[] BuildBlorbWithRectPicture(int number, int width, int height)
+    {
+        var buf = new List<byte>();
+        // Resource chunk lands right after FORM header (12) + RIdx chunk (8 + 16).
+        const int offset = 12 + 8 + 16;
+
+        WriteAscii4(buf, "FORM");
+        WriteBE32(buf, offset + 8 + 8 - 8);   // FORM body size (everything after these 8 bytes)
+        WriteAscii4(buf, "IFRS");
+
+        WriteAscii4(buf, "RIdx");
+        WriteBE32(buf, 16);                    // one 12-byte entry + 4-byte count
+        WriteBE32(buf, 1);                      // count = 1
+        WriteAscii4(buf, "Pict");               // RIdx says this IS a picture resource...
+        WriteBE32(buf, number);
+        WriteBE32(buf, offset);
+
+        WriteAscii4(buf, "Rect");                // ...but the chunk itself is Rect-shaped.
+        WriteBE32(buf, 8);                       // chunk size: two 4-byte ints
+        WriteBE32(buf, width);
+        WriteBE32(buf, height);
+
+        return buf.ToArray();
+    }
+
+    [Fact]
+    public void TryGetPictureDimensions_RectPlaceholder_ReturnsDeclaredSize()
+    {
+        var blorb = BuildBlorbWithRectPicture(387, width: 43, height: 39);
+        var map   = BlorbResourceMap.Load(blorb).Value!;
+
+        var dims = map.TryGetPictureDimensions(387);
+
+        Assert.NotNull(dims);
+        Assert.Equal(43, dims!.Value.w);
+        Assert.Equal(39, dims.Value.h);
+    }
+
+    [Fact]
+    public void TryGetPictureDimensions_RectPlaceholder_NeverCollapsesToOneByOne()
+    {
+        // Bug #68 regression guard: before the fix this always came back (0,0)
+        // from the PNG-IHDR-length guard, then (1,1) once GraphicMachine's
+        // ScalePictureSize clamp ran -- collapsing Zork Zero's compass position
+        // to the window's top-left corner regardless of the Rect's real size.
+        var blorb = BuildBlorbWithRectPicture(387, width: 43, height: 39);
+        var map   = BlorbResourceMap.Load(blorb).Value!;
+
+        var dims = map.TryGetPictureDimensions(387);
+
+        Assert.NotEqual((0, 0), dims);
+        Assert.NotEqual((1, 1), dims);
+    }
+
+    [Fact]
+    public void TryGetPictureDimensions_RealPng_StillDecodesNormally()
+    {
+        // Guards against the Rect-detection check (Bug #68) accidentally
+        // swallowing genuine PNG resources -- a real IHDR is well over 16
+        // bytes and does not start with the ASCII bytes "Rect".
+        var png = new byte[24];
+        png[0] = 0x89; png[1] = 0x50; png[2] = 0x4E; png[3] = 0x47;   // PNG magic
+        // width = 10 at offset 16..20, height = 20 at offset 20..24 (big-endian)
+        png[16] = 0; png[17] = 0; png[18] = 0; png[19] = 10;
+        png[20] = 0; png[21] = 0; png[22] = 0; png[23] = 20;
+
+        var blorb = BuildBlorb(new[] { ("Pict", 2, png) });
+        var map   = BlorbResourceMap.Load(blorb).Value!;
+
+        var dims = map.TryGetPictureDimensions(2);
+
+        Assert.Equal((10, 20), dims);
+    }
 }

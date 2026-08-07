@@ -47,6 +47,27 @@ public sealed class BlorbResourceMap
     public (int w, int h)? TryGetPictureDimensions(int number)
     {
         if (!_pictures.TryGetValue(number, out var data)) return null;
+        // Bug #68: not every Blorb picture RESOURCE is backed by an actual
+        // image. The Blorb spec also defines a "Rect" chunk: an 8-byte
+        // placeholder (declared width + height, no pixel data at all) a game
+        // can use purely as layout/measurement metadata via picture_data,
+        // with no need for the Blorb author to supply real pixels. Confirmed
+        // via ZIL disassembly + a temporary PC-logged draw_picture/picture_data
+        // trace that Zork Zero relies on exactly this for picture #387: it
+        // queries ONLY this picture's size (never draws it) to compute the
+        // window-1 compass icon's on-screen position as (height+1, width+1)
+        // -- see CLAUDE.md 0.2b point 1 for the full call chain (routine at
+        // story-file address 0x1b890 -> ec24 -> PICTURE_DATA -> routine at
+        // 0x1be44's DRAW_PICTURE calls). Treating every chunk as PNG-shaped
+        // made ReadPngDimensions's own length guard (needs >=24 bytes for a
+        // real IHDR) correctly refuse the 8-byte Rect body and fall back to
+        // (0,0) -- which ScalePictureSize's Math.Max(1, ...) safety clamp
+        // then turned into a degenerate (1,1), silently discarding the
+        // picture's real declared size (43x39 Blorb-Reso units for #387) and
+        // collapsing the compass's computed position to the window's
+        // top-left corner instead of somewhere properly offset.
+        if (data.Length >= 16 && ReadAscii4(data, 0) == "Rect")
+            return (w: ReadBE32(data, 8), h: ReadBE32(data, 12));
         // _pictures stores the full IFF chunk (8-byte header + PNG payload).
         // ReadPngDimensions expects raw PNG, so strip the Blorb prefix first.
         var png = data.Length > 8 ? data[8..] : data;
