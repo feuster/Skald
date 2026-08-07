@@ -154,13 +154,16 @@ der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Ber
 
 Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der WinFrotz-
 Referenz markiert. **Stand nach der Kompass-Untersuchungs-Sitzung (Bugs #65/#66/#67, committed
-`7e2943f`, gepusht):** Punkte 2 und 4 sind jetzt vollstaendig geloest. Punkt 3 hat einen neuen,
-eigenstaendigen Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der
-verbleibende Rest-Fall KEIN verpasster Aufruf ist. Punkt 1 (Kompass) bleibt offen; eine
-ZIL-Disassemblierung wurde begonnen, aber noch nicht zur exakten Aufrufstelle durchverfolgt.
+`7e2943f`, gepusht; Bug #68, committed `db88607`, gepusht):** Alle vier Punkte sind jetzt
+adressiert. Punkte 2 und 4 sind vollstaendig geloest. Punkt 3 hat einen neuen, eigenstaendigen
+Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der verbleibende Rest-Fall
+KEIN verpasster Aufruf ist. **Punkt 1 (Kompass) -- die Kernursache wurde per ZIL-Disassemblierung
+gefunden und behoben (Bug #68): der Kompass zeichnet jetzt zentriert statt bei Spalte 0.** Eine
+kleinere, separate Frage bleibt offen: das Neun-Ebenen-Komposit an der neuen Position ist noch
+nicht pixelgenau gegen die WinFrotz-Referenz verifiziert (s. Punkt 1s letzter Absatz).
 
-1. **[GROSSER FORTSCHRITT, Kompass selbst weiterhin offen]** Header oben zu schmal, Kompass
-   nicht zentriert.
+1. **[URSACHE GEFUNDEN UND BEHOBEN -- Bug #68; Komposit-Feinheit separat offen]** Header oben
+   zu schmal, Kompass nicht zentriert.
    **Bug #61 gefixt:** `TerminalGraphicIO.FontPixelHeight` war `16`, sollte aber `8` sein --
    ZorkZeros Statuszeile positioniert ihre zwei Kopfzeilen (Raum-/Koenigreichsname vs.
    Moves:/Score:) nachweislich exakt 8 Roh-Einheiten auseinander (`rawRow=1` dann `rawRow=9`,
@@ -229,30 +232,75 @@ ZIL-Disassemblierung wurde begonnen, aber noch nicht zur exakten Aufrufstelle du
      `FontPixelWidth=8` zu klein fuer einen Zellensprung) -- **d.h. TODO-Punkt 3 unten (Wappen-
      Einzug) bleibt trotzdem vermutlich ungeloest**, obwohl derselbe Mechanismus jetzt genauer
      verstanden ist. Nicht weiter verfolgt in dieser Sitzung.
-   - Empfehlung fuer den naechsten Versuch: eher ZorkZeros ZIL-Bytecode um die
-     `draw_picture pic=17`-Aufrufstelle herum disassemblieren (um zu sehen, ob dort wirklich
-     eine Konstante `1` steht oder eine Berechnung mit einem noch nicht identifizierten Eingabe-
-     wert), als weitere Header-Felder/Opcodes blind durchzuprobieren -- Interpreter-Nummer,
-     deklarierte Bildschirmbreite UND `get_wind_prop` sind jetzt alle konkret ausgeschlossen.
-   - **Disassemblierung begonnen (diese Sitzung), noch NICHT zur Aufrufstelle durchverfolgt:**
-     `txd` aus `github.com/ecliptik/ztools` im Linux-Sandbox-Container geklont und gebaut
-     (`gcc -O2 -o txd txd.c txio.c showverb.c infinfo.c symbols.c showobj.c getopt.c`), `ZorkZero.z6`
-     disassembliert (31697 Zeilen, `/home/claude/zz_disasm.txt` im damaligen Sandbox-Container --
-     NICHT persistent, muesste in einer neuen Sitzung neu erzeugt werden). Nach `DRAW_PICTURE`
-     durchsucht: kein Treffer mit `17`/`#11` (hex) als direktem Operanden, und auch die
-     komplette Kompass-Ebenen-Liste (`17,10,11,20,13,22,15,24,481` bzw. hex `#11,#0a,#0b,#14,
-     #0d,#16,#0f,#18,#01e1`) taucht nirgends als Literal-Sequenz auf -- die Bildnummern werden
-     also vermutlich aus einer DATENTABELLE (per `loadw`/`loadb` in einer Schleife) gelesen,
-     nicht als Opcode-Immediates codiert, was reine Text-Suche im Disassemblat unzuverlaessig
-     macht. **Naechster Schritt (nicht mehr geschafft):** `ExecutionLoop.Op_DrawPicture`
-     temporaer instrumentieren, um den PC (Program Counter) beim `pic=17`-Aufruf mitzuloggen
-     (z.B. `Console.Error.WriteLine($"[PC] draw_picture pic={picNum} at PC=0x{pcBeforeCall:X}")`
-     direkt vor dem `g.DrawPicture(...)`-Aufruf, gated hinter `SKALD_DEBUG_TOKENISE` oder einer
-     neuen Env-Var), dann per Live-Lauf die exakte Adresse gewinnen und `txd`s Disassemblat an
-     genau dieser Adresse lesen (Routine-Header davor suchen). Diese Kombination aus echtem
-     Laufzeit-PC + Disassemblat sollte, anders als reine Text-Suche, zuverlaessig zur
-     Aufrufstelle fuehren. WICHTIG: Instrumentierung nach der Diagnose wieder entfernen (nicht
-     dauerhaft einbauen), es ist reines Debug-Werkzeug fuer diese eine Frage.
+   - Empfehlung fuer den naechsten Versuch (dieser Sitzung erfolgreich befolgt, s.u.): eher
+     ZorkZeros ZIL-Bytecode um die `draw_picture pic=17`-Aufrufstelle herum disassemblieren, als
+     weitere Header-Felder/Opcodes blind durchzuprobieren -- Interpreter-Nummer, deklarierte
+     Bildschirmbreite UND `get_wind_prop` waren bereits konkret ausgeschlossen.
+
+   **GELOEST (Bug #68, diese Sitzung) -- volle Befundkette:**
+   1. `txd` aus `github.com/ecliptik/ztools` im Linux-Sandbox-Container geklont und gebaut
+      (`gcc -O2 -o txd txd.c txio.c showverb.c infinfo.c symbols.c showobj.c getopt.c`),
+      `ZorkZero.z6` mit `-n` (Adressen statt Labels) disassembliert.
+   2. Reine Text-Suche nach den Kompass-Bildnummern (`17,10,11,20,13,22,15,24,481`) im
+      Disassemblat blieb erfolglos -- keine dieser Zahlen taucht als Opcode-Literal auf.
+   3. `ExecutionLoop.Op_DrawPicture` TEMPORAER instrumentiert (hinter `SKALD_DEBUG_TOKENISE`),
+      um den PC beim `pic=17`-Aufruf zu loggen (ueber den bestehenden Instruktions-Trace-
+      Ringpuffer, `_trace[(_traceIdx-1+TraceSize)%TraceSize].pc`). Live-Lauf ergab: alle 9
+      Ebenen laufen ueber NUR DREI Adressen (`0x1be38`, `0x1be83`, `0x1be98` -- je 3-4 Ebenen
+      pro Adresse, also Schleifen, keine 9 Einzel-Aufrufe).
+   4. Mit `txd -n` an diesen Adressen nachgesehen: `1be83: DRAW_PICTURE L01,L06,L05` und
+      `1be98: DRAW_PICTURE L02,L06,L05` -- L06 (y) und L05 (x) stammen aus
+      `LOADW #6e3b,#00 -> L06` / `LOADW #6e3b,#01 -> L05` (bzw. `#70a5` Wort 4/5 im anderen
+      Zweig) -- einer TABELLE in dynamischem Speicher, NICHT einem Opcode-Literal (deshalb war
+      Schritt 2 erfolglos).
+   5. Wo wird Tabelle `0x6e3b` beschrieben? Routine `1b890` (Fenster-1-Setup: `SET_WINDOW #01`,
+      `SET_COLOUR`, dann genau das): `CALL_2N ec24 (#0183)` -- ruft eine kleine Hilfsroutine mit
+      Bildnummer **#0183 = 387 (dezimal)** auf. Routine `ec24` macht `PICTURE_DATA L00,#6e3b`
+      (schreibt Hoehe/Breite von Bild 387 in die Tabelle), dann `+1` auf beide Werte, zurueck-
+      gespeichert in dieselbe Tabelle. **Bild 387 wird selbst NIE gezeichnet** -- es dient nur
+      als Groessen-Lieferant fuer `picture_data`.
+   6. Bild 387 direkt aus `ZorkZero.blb` gelesen (Python, IFF-Index von Hand geparst wie in
+      Abschnitt 0.4): Chunk-ID ist **`Rect`**, NICHT `PNG `, mit 8-Byte-Body = deklarierte
+      Breite 43, Hoehe 39. `Rect` ist ein regulaerer Blorb-Ressourcentyp: ein Platzhalter OHNE
+      Bilddaten, nur eine deklarierte Groesse -- fuer genau diesen Anwendungsfall gedacht
+      (ein Spiel will per `picture_data` eine Layout-Groesse abfragen, ohne dass der Blorb-
+      Autor echte Pixel liefern muss).
+   7. **Der eigentliche Bug:** `BlorbResourceMap.TryGetPictureDimensions` kannte nur `PNG `-
+      Chunks -- sie versuchte IMMER `ReadPngDimensions` auf die Nutzlast anzuwenden. Deren
+      eigene Laengenpruefung (braucht >=24 Bytes fuer einen echten IHDR-Chunk) verwarf den
+      8-Byte-`Rect`-Body korrekterweise und lieferte `(0,0)` zurueck -- `ScalePictureSize`s
+      `Math.Max(1, ...)`-Sicherheits-Clamp machte daraus danach ein entartetes `(1,1)`. Per
+      TEMPORAERER Instrumentierung von `Op_PictureData` live bestaetigt:
+      `[DBG picture_data] pic=387 dims=h=1 w=1`. Damit ist die komplette Kette lueckenlos vom
+      Symptom (Kompass bei Spalte 0) bis zur Ursache (falsches `(1,1)` statt `(43,39)`) belegt.
+   8. **Fix:** `TryGetPictureDimensions` erkennt jetzt `Rect`-Chunks (erste 4 Bytes == "Rect")
+      und liest Breite/Hoehe direkt aus dem Chunk-Body, statt `ReadPngDimensions` aufzurufen.
+      Damit fliesst die korrekte native Groesse (43,39) durch dieselbe `ScalePictureSize`-
+      Pipeline wie jedes echte Bild. 3 neue Tests (`BlorbResourceMapTests`): `Rect`-Bild liefert
+      deklarierte Groesse, kollabiert nie zu `(0,0)`/`(1,1)`, echte PNGs dekodieren weiterhin
+      normal (Guard gegen falsch-positive `Rect`-Erkennung). **326/326 Tests gruen.**
+   9. **Live verifiziert:** Der Kompass zeichnet nach dem Fix bei `target=(51,0)` fuer ALLE 8
+      rotierenden Ebenen (vorher `(0,0)` bzw. `(1,1)`-abgeleitet) -- Screenshot zeigt ihn jetzt
+      im Zentrum des Headers statt "Banquet Hall" zu ueberlagern. Deutliche, klar sichtbare
+      Verbesserung.
+   10. TEMPORAERE Instrumentierung (`Op_DrawPicture`-PC-Log, `Op_PictureData`-Werte-Log) nach
+       Abschluss der Diagnose wieder ENTFERNT (war nur fuer diese eine Frage gedacht, nicht
+       Teil des Fixes).
+
+   **Separat offen, NEU und noch NICHT untersucht:** Das resultierende Neun-Ebenen-Komposit an
+   der jetzt korrekten Position wirkt im Live-Screenshot fragmentiert (verstreute Farbflecken
+   statt einer geschlossenen bunten Rosette) statt der in Abschnitt 0.4 per Ground-Truth-
+   Komposit ermittelten erwarteten Form. Trace zeigt: alle 8 rotierenden Ebenen landen exakt
+   auf demselben `target=(51,0)` (Positionierung selbst also konsistent), und
+   `ComposeAndRender trigger=win1 layers=2` laeuft pro Ebene sequenziell hoch (`seq=4..9`),
+   was strukturell nach korrekter inkrementeller Alpha-Komposition aussieht -- die Ursache der
+   Fragmentierung ist damit NICHT die Positionierung selbst, sondern etwas anderes (evtl.
+   Sixel-Rendering an dieser spezifischen Bildschirmposition, Wechselwirkung mit den Header-
+   Text-/Hintergrundzeichen an derselben Zeile, oder Farbquantisierung). **Naechster Schritt:**
+   erneut die Ground-Truth-Komposit-Technik aus Abschnitt 0.4 anwenden, diesmal spezifisch fuer
+   die 8 rotierenden Ebenen (`17,10,11,20,13,22,15,24`) an Position `(51,0)`, und Byte-fuer-Byte
+   mit einem frischen Screenshot an genau dieser Stelle vergleichen -- bevor irgendetwas an der
+   Sixel-/Compositing-Pipeline weiter angefasst wird (Projektprinzip: kein Fix ohne Beleg).
 2. **[VOLLSTAENDIG GELOEST]** Header fehlt links Ort/Moves, rechts Flatheadia/Score. War
    teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten, unabhaengigen Bugs:
    **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division
@@ -1198,7 +1246,7 @@ sichtbar wurde.
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 311/311 Tests grün).
+Build und Tests zuletzt grün verifiziert (Exit Code 0, 326/326 Tests grün).
 
 **Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
 (`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
@@ -1969,6 +2017,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
 | 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
 | 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
+| 68 | **`BlorbResourceMap.TryGetPictureDimensions` only recognized `PNG ` chunks.** Zork Zero's window-1 compass icon gets its y/x draw position from a scratch table filled with `picture_data(387)+1` (confirmed via ZIL disassembly of the exact `draw_picture pic=17/etc.` call sites, reached by temporarily PC-logging `Op_DrawPicture`/`Op_PictureData`) -- but picture #387 is a valid Blorb **`Rect`** placeholder (8-byte declared-size-only chunk, no pixel data, per spec), not a PNG. `ReadPngDimensions`'s own length guard correctly refused the 8-byte body and returned `(0,0)`, which `ScalePictureSize`'s safety clamp then turned into a degenerate `(1,1)` -- collapsing the compass's computed position to the window's top-left corner (overlapping "Banquet Hall") instead of the Rect's real declared 43x39 | `TryGetPictureDimensions` now detects a `Rect`-tagged chunk and reads its declared width/height directly, bypassing PNG parsing for that case. 3 new tests (`BlorbResourceMapTests`). **326/326 tests green.** Live verified: compass now renders centered in the header instead of overlapping the location name -- nine-layer composite fidelity at the new position is a separate, not-yet-investigated follow-up (see 0.2b point 1) |
 | 67 | **Skalds "default"-Theme faerbte auch v6/`GraphicMachine`-Sitzungen fast schwarz (`#1A1A1A`)** -- Alexander verglich mit einem WinFrotz-Referenz-Screenshot (per Pixel-Sampling: ~182,182,182 helles Grau) und bemaengelte den dunklen Hintergrund. Geklaert: Header-Bytes 0x2C/0x2D (Standard-Hinter-/Vordergrundfarbe) werden vom INTERPRETER geschrieben, nicht vom Spiel vorgegeben -- reine Skald-Theme-Entscheidung, kein Bug im engeren Sinne, aber explizit vom Benutzer als Abweichung markiert | Neue `protected virtual GetEffectiveThemeColors()`-Hook-Methode in `TerminalIO` (v3-5 unveraendert), von `TerminalGraphicIO` ueberschrieben: liefert `("#1A1A1A","#B6B6B6")` nur wenn `config.Theme=="default"`, sonst die normale Theme-Farbe -- eine explizite Nutzer-Theme-Wahl bleibt unangetastet. **323/323 Tests gruen.** Live verifiziert (Theme temporaer auf "default" gesetzt, danach exakt zurueckgesetzt): hellgrauer Hintergrund passend zur Referenz |
 | 66 | **`GetWindowLeftMarginCells`/`GetWindowRightMarginCells` skalierten `set_margins`' Operanden ueber `PicCellScale()` (Reso-Verhaeltnis)**, obwohl Bug #64 bereits feststellte, dass Fenstergeometrie-Werte NIE Reso-skaliert sind, nur ueber `FontPixelWidth`/`FontPixelHeight` umgerechnet werden -- diese beiden Margin-Methoden (aus der Zeit vor Bug #64) wurden dabei uebersehen. Jede Marge kam dadurch exakt `PicCellScale().x / (1/FontPixelWidth)` = 3x zu gross heraus. Per frischem `SKALD_IO_TRACE` nachgewiesen: `left=136` (Geraetepixel) loeste 51 Zellen statt korrekt 17 auf (`136/8`); `left=72` ergab 27 statt 9 | Beide Methoden auf `/(double)FontPixelWidth` umgestellt, exakt wie `GetWindowOrigin`/`GetWindowWidth`. **323/323 Tests gruen.** Live verifiziert per Trace: `origin=(0,17)` fuer `pic=216` (vorher `(0,51)`); Raumicon sitzt jetzt sichtbar naeher am Rand, passend zur WinFrotz-Referenz |
 | 65 | **`TerminalGraphicIO.SetCursor`s Rechtsbuendig-Formel fuer negative Spalten hatte ein ueberzaehliges `+ 1`** (`column = Math.Max(1, width + column + 1)`), das jede rechtsbuendige Zielspalte eine Spalte zu weit rechts schickte -- widersprach dem eigenen Code-Kommentar ("N Einheiten vom rechten Rand" = Spalte `width - N`). Bei einem einzelnen Zeichen (Score-Ziffer) rettete `ClampToBuffer` das Ergebnis zufaellig; bei ZorkZeros 10-zeichigem Ortsnamen "Flatheadia" (Fenster-1-Breite 120 Spalten) ueberlief die Zielspalte 111 um genau eine Spalte (`111+10=121>119`), die Konsole wrappte den kompletten String auf Fenster 1s zweite Zeile, wo die nachfolgende "Moves:"-Ziffer-Auffrisch-Logik ihn teilweise ueberschrieb -- sichtbar als "Flathead0" statt "Moves:  0". Gefunden per frischem `SKALD_IO_TRACE` waehrend der Kompass-/WinFrotz-Vergleichs-Untersuchung (Abschnitt 0.2b Punkt 2) | Das ueberzaehlige `+ 1` entfernt. **323/323 Tests gruen.** Live verifiziert per SCREENDUMP: beide Header-Zeilen ("Banquet Hall"/"Flatheadia" und "Moves:  0"/"Score:   0") vollstaendig korrekt, keine Ueberlappung mehr |
@@ -2105,7 +2154,7 @@ src/Skald.Graphic/
 
 src/Skald.Sound/
   Skald.Sound.csproj
-  BlorbResourceMap.cs                ✅
+  BlorbResourceMap.cs                ✅ `TryGetPictureDimensions` erkennt Blorb-`Rect`-Platzhalter-Chunks (deklarierte Groesse, keine Pixel) statt sie als PNG zu fehlinterpretieren (Bug #68)
   SoundPlayerFactory.cs              ✅
   SoundPlayers.cs                    ✅
   PngDecoder.cs                      ✅ IHDR/PLTE/tRNS/IDAT-Parser, 1/2/4/8/16-Bit-Tiefen,
@@ -2292,9 +2341,9 @@ patchen.*
 
 ---
 
-**ECHTER aktueller Stand (diese Sitzung, Kompass-/WinFrotz-Vergleichs-Sitzung Nr. 2):** Drei
-weitere, eigenstaendige Bugs gefunden, gefixt, mit 323/323 Tests verifiziert, live per
-Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commit `7e2943f`:
+**ECHTER aktueller Stand (diese Sitzung, Kompass-/WinFrotz-Vergleichs-Sitzung Nr. 2):** Vier
+weitere, eigenstaendige Bugs gefunden, gefixt, mit Tests verifiziert, live per
+Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commits `7e2943f` und `db88607`:
 - **Bug #65** -- Off-by-One in `SetCursor`s Rechtsbuendig-Formel (`+ 1` zu viel), liess
   "Flatheadia" um eine Spalte ueberlaufen und auf Fenster 1s zweite Zeile wrappen, wo es
   "Moves: 0" zu "Flathead0" verstuemmelte. Damit ist Abschnitt 0.2b Punkt 2 (Header-Text fehlt)
@@ -2305,16 +2354,26 @@ Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commit `7e2943f`:
 - **Bug #67** -- v6-Sitzungen bekommen jetzt einen eigenen hellen Standard-Hintergrund
   (`#B6B6B6`) statt des normalen dunklen `"default"`-Themes, nur wenn der Nutzer keine eigene
   Theme-Wahl getroffen hat. Loest Abschnitt 0.2b Punkt 4 vollstaendig.
+- **Bug #68 -- der grosse Fund dieser Sitzung:** Der Kompass (Fenster 1, 9 PNG-Ebenen) bezog
+  seine Y/X-Zeichenposition aus `picture_data(387)+1` -- Bild 387 ist aber ein Blorb-`Rect`-
+  Platzhalter (deklarierte Groesse 43x39, KEINE echten Pixel), den `BlorbResourceMap` nicht
+  erkannte und stattdessen als PNG zu parsen versuchte, was zu `(0,0)` und nach Skalierung zu
+  einem entarteten `(1,1)` fuehrte. Gefunden per ZIL-Disassemblierung (`txd`) + temporaerer
+  PC-/Werte-Instrumentierung + direkter Blorb-Byte-Inspektion -- volle Befundkette in Abschnitt
+  0.2b Punkt 1. Der Kompass zeichnet jetzt zentriert statt bei Spalte 0. Loest den seit mehreren
+  Sitzungen dokumentierten, bewusst nicht spekulativ gepatchten Haupt-Befund von Punkt 1.
 
-**Verbleibend offen (volle Details in Abschnitt 0.2b):** Punkt 1 (Kompass zeichnet bei Spalte 0
-statt zentriert, ueberzeichnet den jetzt korrekten Header optisch) -- ZIL-Disassemblierung per
-`txd` begonnen, aber noch nicht zur exakten `draw_picture pic=17`-Aufrufstelle durchverfolgt;
-empfohlener naechster Schritt: PC-Instrumentierung + Disassemblat-Abgleich (s. Punkt 1, letzter
-Unterpunkt). Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor dem ersten `set_margins`) ist
-jetzt architektonisch verstanden (echte Spiel-Opcode-Reihenfolge, kein verpasster Aufruf,
-per `SKALD_DEBUG_TOKENISE` bestaetigt) aber bewusst nicht gefixt, da ein Fix entweder einen
-unbelegten Default-Wert oder eine grosse Architekturaenderung braeuchte.
+**Verbleibend offen (volle Details in Abschnitt 0.2b):** Eine NEUE, kleinere, separate Frage:
+das Neun-Ebenen-Komposit des Kompasses wirkt an seiner jetzt korrekten Position im Screenshot
+fragmentiert statt eine geschlossene Rosette zu zeigen -- Positionierung selbst ist laut Trace
+fuer alle 8 rotierenden Ebenen identisch und konsistent, die Ursache der Fragmentierung liegt
+also vermutlich woanders (Sixel-Rendering an dieser Stelle, Wechselwirkung mit Header-Text,
+Farbquantisierung). Noch nicht untersucht. Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor
+dem ersten `set_margins`) ist architektonisch verstanden (echte Spiel-Opcode-Reihenfolge, kein
+verpasster Aufruf, per `SKALD_DEBUG_TOKENISE` bestaetigt) aber bewusst nicht gefixt, da ein Fix
+einen unbelegten Default-Wert oder eine grosse Architekturaenderung braeuchte.
 
-**Start der naechsten Sitzung:** Direkt an Punkt 1 (Kompass) weiterarbeiten, PC-Instrumentierung
-wie in Abschnitt 0.2b Punkt 1 letzter Unterpunkt beschrieben. Alles andere aus dem WinFrotz-
-Vergleich ist entweder geloest oder bewusst zurueckgestellt.*
+**Start der naechsten Sitzung:** Ground-Truth-Komposit-Technik (Abschnitt 0.4) auf die 8
+rotierenden Kompass-Ebenen an ihrer neuen Position `(51,0)` anwenden, um die Fragmentierung
+zu diagnostizieren, bevor an der Sixel-/Compositing-Pipeline weiter gepatcht wird. Alles andere
+aus dem urspruenglichen WinFrotz-Vergleich ist geloest oder bewusst zurueckgestellt.*
