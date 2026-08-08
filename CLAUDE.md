@@ -457,13 +457,47 @@ Einzel-Korrekturrunden landen, die nie zusammen funktionieren):**
 
 | # | Punkt | Status |
 |---|---|---|
-| R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | offen |
-| R2-2 | Kompass in falschen Farben | offen |
+| R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | **visuell bestaetigt gefixt** (Bug #69), bleibt offen bis Gesamtabnahme |
+| R2-2 | Kompass in falschen Farben | in Arbeit -- siehe Befund unten, noch nicht gefixt |
 | R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe (von unterhalb des Banners bis unten) | offen |
 | R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | offen |
 | R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | offen |
-| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | offen |
-| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | offen |
+| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | offen (bei frischem Build sichtbar, aber ohne Banner-Hintergrund -- vermutlich Folge von R2-1, s.u.) |
+| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | offen (dito) |
+
+**Bug #69 (R2-1) -- gefixt:** `RenderSixel`/`RenderHalfBlock` reservierten `Console.WindowWidth - 2`
+bzw. `-2` Zeilen als Sicherheitsspanne, BEVOR das Downscale-Budget berechnet wird. ZorkZeros
+Fenster-7-Banner (`pic=5`, nativ 320x34 Reso-Einheiten) ist ABSICHTLICH exakt bildschirmbreit --
+nach Reso-Skalierung genau `Console.WindowWidth * FontPixelWidth` Geraetepixel breit. Mit der
+"-2"-Reserve war `maxPxWidth` 16px KLEINER als das (Trace bei WindowWidth=120: `maxPxWidth=944`
+vs. Banner-Breite `960`) -- knapp genug, um den "zu breit, 2x runterskalieren"-Zweig auszuloesen
+(bestaetigt: `RenderSixel 480x21px` statt der erwarteten `960x41px`). Das Banner wurde dadurch
+auf die linke Haelfte zusammengestaucht, die rechte Haelfte blieb Bildschirmhintergrund -- exakt
+R2-1s Symptom. **Fix:** die "-2"-Reserve entfernt (`maxCols=Console.WindowWidth`,
+`maxRows=Console.WindowHeight`, ohne Abzug) in BEIDEN Renderpfaden (`RenderSixel`,
+`RenderHalfBlock`). Die Reserve schuetzte nichts Reales -- `ClampToBuffer` sichert die
+Cursor-Zielposition an jeder Aufrufstelle ohnehin bereits ab. **326/326 Tests gruen. Live
+verifiziert per Screenshot:** Banner jetzt durchgehend ueber die volle Breite, "Banquet Hall"/
+"Moves:" links und "Flatheadia"/"Score:" rechts jetzt sichtbar AUF dem Banner-Hintergrund (nicht
+mehr auf nacktem Terminal-Hintergrund) -- **das erklaert vermutlich R2-6/R2-7 vollstaendig als
+Folgeeffekt von R2-1**, muss aber nach Abschluss aller Punkte nochmal gemeinsam bestaetigt
+werden, nicht isoliert als geloest gelten.
+
+**R2-2 -- Befund (noch nicht gefixt):** Nach dem Bug-#69-Fix ist jetzt sichtbar: `pic=5`
+enthaelt SELBST bereits ein vollstaendiges, gedecktes Kompass-Medaillon (braun/beige, N/S/E/W
+sichtbar) exakt im Stil der WinFrotz-Referenz. Das separate 9-Ebenen-Overlay (Fenster 1, seit
+Bug #68 bei Spalte ~51 zentriert) sitzt aber NICHT darauf, sondern sichtbar DANEBEN (per
+Pixel-Vermessung im Screenshot: `pic=5`s Medaillon-Zentrum ca. Screenshot-x=460, Overlay-Zentrum
+ca. x=535 -- ca. 75px Versatz, eindeutig zwei getrennte, nicht deckungsgleiche Elemente statt
+einem kombinierten Kompass). Bug #68s Fix (Positionsformel ueber `picture_data(387)+1`) hat die
+GROBE Fehlplatzierung (Spalte 0) behoben, trifft aber offenbar nicht exakt die Position, an der
+`pic=5`s eingebautes Medaillon liegt. **Noch zu klaeren:** entweder muss das Overlay auf
+`pic=5`s Medaillon-Position ausgerichtet werden (Formel-Feinkorrektur, braucht weitere
+ZIL-Analyse -- z.B. pruefen ob der L03-Bedingungszweig/`#70a5`-Tabelle fuer DIESEN Fall die
+richtige waere, oder ob ein Offset fehlt), oder die beiden Elemente sind laut Spieldesign
+tatsaechlich unabhaengig und nur zufaellig aehnlich aussehend (unwahrscheinlich, aber nicht
+ausgeschlossen). Braucht eine eigene Sitzung/mehr ZIL-Disassemblierung -- nicht spekulativ
+gepatcht, mit dem naechsten Punkt fortgefahren wie von Alexander vorgegeben.
 
 **Referenzmaterial:** derselbe WinFrotz-Screenshot wie in 0.2b (Banquet Hall, Moves: 0,
 Flatheadia, Score: 0). Der begleitende Skald-Screenshot dieser Runde zeigt insbesondere: das

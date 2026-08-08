@@ -906,8 +906,25 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private void RenderSixel(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
-        var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  - 2 : 78);
-        var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight - 2 : 22);
+        // R2-1 (WinFrotz-Vergleich Runde 2): this used to reserve an extra 2
+        // columns/rows of "safety margin" below the console's real size
+        // before computing the downscale budget. Zork Zero's window-7 banner
+        // (pic=5, native 320x34 Reso units) is DELIBERATELY sized to exactly
+        // fill the whole screen width -- after Reso scaling it comes out to
+        // exactly Console.WindowWidth*FontPixelWidth device px. With the -2
+        // margin, maxPxWidth was 16px SMALLER than that (confirmed via trace
+        // at WindowWidth=120: maxPxWidth=944 vs the banner's actual 960px),
+        // just barely tripping the "too wide, downscale by 2" branch below --
+        // silently halving the banner to 480px wide and leaving the right
+        // half of the top row with no banner image at all (visible as the
+        // banner "not spanning the full width", overlapping oddly with the
+        // window-1 compass draw, and no banner backdrop behind "Flatheadia").
+        // The margin bought no real safety here since ClampToBuffer (below
+        // and at every other call site) already guards the CURSOR position
+        // against running past the real buffer edge; it only hurt images
+        // that are intentionally sized to use the full window.
+        var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  : 80);
+        var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight : 24);
         var maxPxWidth  = maxCols * 8;
         var maxPxHeight = maxRows * 16;
         var scale = Math.Max(1, Math.Max(
