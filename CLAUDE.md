@@ -422,6 +422,67 @@ denselben Zellbereich wie "Banquet Hall"/"Moves:" beansprucht.
 
 ---
 
+### 0.2c ZWEITE WinFrotz-Vergleichsrunde (7 Punkte) -- VERBINDLICHE ARBEITSMETHODE
+
+**Alexander hat nach Abschluss von 0.2b einen frischen Skald-Screenshot (eigene interaktive
+Sitzung, Fenstertitel "pwsh in Skald" -- NICHT einer meiner automatisierten `wt.exe`-Testlaeufe)
+gegen dieselbe WinFrotz-Referenz gehalten und sieben konkrete, harte Abweichungen benannt. Der
+Skald-Screenshot dieser Runde sieht DEUTLICH schlechter aus als die eigenen Verifikations-
+Screenshots der 0.2b-Sitzung (dunkler/schwarzer statt hellgrauer Hintergrund, fleckige graue
+Bloecke nur hinter tatsaechlich geschriebenem Text, Saeulen zu kurz, Banner luecknehaft) --
+**erste Arbeitshypothese, NICHT bestaetigt:** `config.json`s `theme` stand zum Zeitpunkt dieses
+Screenshots vermutlich wieder auf `"green"` (nicht `"default"`) und/oder es lief ein anderer
+Build/Startweg als in meinen eigenen Tests -- muss zuerst per frischem, kontrolliertem
+Screenshot-Vergleich bestaetigt oder verworfen werden, NICHT einfach angenommen.
+
+**VERBINDLICHE ARBEITSMETHODE fuer diese Liste (von Alexander explizit vorgegeben -- gilt fuer
+alle 7 Punkte unten UND fuer jede kuenftige Runde dieser Art, damit wir nicht in endlosen
+Einzel-Korrekturrunden landen, die nie zusammen funktionieren):**
+1. Die Punkte werden EINZELN, der Reihe nach abgearbeitet.
+2. Nach JEDEM einzelnen Fix: ECHTER Screenshot (kein Text-/Trace-Ersatz) gegen die WinFrotz-
+   Referenz visuell vergleichen.
+3. Wenn ein EINZELNER Punkt visuell bestaetigt ist: **NICHT als geloest/erledigt markieren.**
+   Weiterhin als offen fuehren (Checkbox/Status bleibt "offen"), aber mit dem naechsten Punkt
+   fortfahren.
+4. Diesen Zyklus (fixen -> visuell pruefen -> offen lassen -> naechster Punkt) fuer alle 7
+   Punkte wiederholen.
+5. **Erst wenn ALLE 7 Punkte GEMEINSAM in ein und demselben finalen Screenshot gegen die
+   Referenz bestaetigt werden koennen, gilt die gesamte Liste als abgeschlossen** -- dann erst
+   duerfen einzelne Punkte als geloest markiert/geschlossen werden.
+6. Grund: einzelne Fixes koennen sich gegenseitig ins Gehege kommen (z.B. Marge-Fix vs.
+   Hintergrund-Fix vs. Fenstergroessen-Fix) -- nur eine GEMEINSAME Abschlussverifikation
+   verhindert, dass Punkt 5 durch den Fix von Punkt 2 wieder kaputtgeht, ohne dass es auffaellt.
+
+**Die 7 Punkte (Alexander, Screenshot-Vergleich Runde 2, Status: alle offen):**
+
+| # | Punkt | Status |
+|---|---|---|
+| R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | offen |
+| R2-2 | Kompass in falschen Farben | offen |
+| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe (von unterhalb des Banners bis unten) | offen |
+| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | offen |
+| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | offen |
+| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | offen |
+| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | offen |
+
+**Referenzmaterial:** derselbe WinFrotz-Screenshot wie in 0.2b (Banquet Hall, Moves: 0,
+Flatheadia, Score: 0). Der begleitende Skald-Screenshot dieser Runde zeigt insbesondere: das
+Top-Banner als zwei kurze, nicht verbundene Segmente statt einem durchgehenden Band; den
+Kompass in sehr gesaettigten Cyan/Magenta/Weiss-Toenen statt der gedeckten Braun-/Grautoene der
+Referenz; beide Saeulen enden deutlich vor dem unteren Bildschirmrand; Textzeilen, die bis an
+den linken/rechten Fensterrand reichen (ueber die Saeulen-Position hinaus); fleckige graue
+Hintergrund-Bloecke NUR hinter tatsaechlich geschriebenem Text (nicht durchgehend hellgrau).
+
+**Wichtig -- Widerspruch zur 0.2b-Schlussfolgerung ernst nehmen, nicht wegerklaeren:** 0.2b
+wurde als "alle vier Punkte geloest, gemeinsam verifiziert" abgeschlossen, basierend auf
+automatisierten Screenshots (eigene `wt.exe new-tab`-Testlaeufe). Dass Alexanders eigene
+interaktive Sitzung so viel schlechter aussieht, ist ENTWEDER ein Environment-/Config-
+Unterschied (siehe Arbeitshypothese oben) ODER es bedeutet, dass meine eigene
+Verifikationsmethode selbst einen blinden Fleck hat (z.B. andere Fenstergroesse, andere
+WT_SESSION-Bedingungen, oder mein automatisierter Testpfad nimmt einen anderen Code-Pfad als
+Alexanders echte interaktive Nutzung). Beides muss aufgeklaert werden, bevor einzelne Punkte
+unten als "fertig" gelten.
+
 ---
 
 ### 0.3 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
