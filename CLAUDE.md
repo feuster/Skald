@@ -458,46 +458,79 @@ Einzel-Korrekturrunden landen, die nie zusammen funktionieren):**
 | # | Punkt | Status |
 |---|---|---|
 | R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | **visuell bestaetigt gefixt** (Bug #69), bleibt offen bis Gesamtabnahme |
-| R2-2 | Kompass in falschen Farben | in Arbeit -- siehe Befund unten, noch nicht gefixt |
-| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe (von unterhalb des Banners bis unten) | offen |
-| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | offen |
-| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | offen |
-| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | offen (bei frischem Build sichtbar, aber ohne Banner-Hintergrund -- vermutlich Folge von R2-1, s.u.) |
-| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | offen (dito) |
+| R2-2 | Kompass in falschen Farben | diagnostiziert (Ausrichtungsproblem, nicht reine Farbfrage), NICHT gefixt |
+| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe | Ursache gefunden, Fix versucht + wieder verworfen (Regression), NICHT gefixt |
+| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | bei frischem Build keine offensichtliche Ueberschreibung mehr gefunden -- noch nicht abschliessend gezielt geprueft |
+| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | selbe Ursache wie R2-3 identifiziert, NICHT gefixt (selber verworfener Versuch) |
+| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | sichtbar jetzt korrekt auf dem (dank R2-1) durchgehenden Banner -- vermutlich reiner Folgeeffekt von R2-1, noch NICHT als geloest zu werten |
+| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | dito R2-6 |
 
-**Bug #69 (R2-1) -- gefixt:** `RenderSixel`/`RenderHalfBlock` reservierten `Console.WindowWidth - 2`
-bzw. `-2` Zeilen als Sicherheitsspanne, BEVOR das Downscale-Budget berechnet wird. ZorkZeros
-Fenster-7-Banner (`pic=5`, nativ 320x34 Reso-Einheiten) ist ABSICHTLICH exakt bildschirmbreit --
-nach Reso-Skalierung genau `Console.WindowWidth * FontPixelWidth` Geraetepixel breit. Mit der
-"-2"-Reserve war `maxPxWidth` 16px KLEINER als das (Trace bei WindowWidth=120: `maxPxWidth=944`
-vs. Banner-Breite `960`) -- knapp genug, um den "zu breit, 2x runterskalieren"-Zweig auszuloesen
-(bestaetigt: `RenderSixel 480x21px` statt der erwarteten `960x41px`). Das Banner wurde dadurch
-auf die linke Haelfte zusammengestaucht, die rechte Haelfte blieb Bildschirmhintergrund -- exakt
-R2-1s Symptom. **Fix:** die "-2"-Reserve entfernt (`maxCols=Console.WindowWidth`,
-`maxRows=Console.WindowHeight`, ohne Abzug) in BEIDEN Renderpfaden (`RenderSixel`,
-`RenderHalfBlock`). Die Reserve schuetzte nichts Reales -- `ClampToBuffer` sichert die
-Cursor-Zielposition an jeder Aufrufstelle ohnehin bereits ab. **326/326 Tests gruen. Live
-verifiziert per Screenshot:** Banner jetzt durchgehend ueber die volle Breite, "Banquet Hall"/
-"Moves:" links und "Flatheadia"/"Score:" rechts jetzt sichtbar AUF dem Banner-Hintergrund (nicht
-mehr auf nacktem Terminal-Hintergrund) -- **das erklaert vermutlich R2-6/R2-7 vollstaendig als
-Folgeeffekt von R2-1**, muss aber nach Abschluss aller Punkte nochmal gemeinsam bestaetigt
-werden, nicht isoliert als geloest gelten.
+**WICHTIG -- Stand nach dieser Untersuchungs-Session: NICHTS davon gilt als abgeschlossen.**
+Genau der von Alexander vorausgesagte Fall ist eingetreten: ein Versuch, R2-3/R2-5 zu fixen,
+hat R2-6/R2-7 (scheinbar bereits durch R2-1 geloest) wieder kaputtgemacht (Banner wurde durch
+eine Bildhoehen-Korrektur so hoch gestreckt, dass "Banquet Hall"/"Flatheadia" aus dem
+sichtbaren Bereich schoben) -- der Versuch wurde deshalb VERWORFEN, nicht behalten. Das ist
+genau die Art Wechselwirkung, die die vorgegebene Arbeitsmethode (kein Punkt gilt als fertig,
+bis ALLE gemeinsam verifiziert sind) verhindern soll. Ich halte mich daran: R2-1 ist visuell
+bestaetigt, bleibt aber im Status "offen", bis auch R2-2 bis R2-7 einzeln bearbeitet UND am
+Ende alle gemeinsam in einem Screenshot gegen die Referenz bestehen.
 
-**R2-2 -- Befund (noch nicht gefixt):** Nach dem Bug-#69-Fix ist jetzt sichtbar: `pic=5`
-enthaelt SELBST bereits ein vollstaendiges, gedecktes Kompass-Medaillon (braun/beige, N/S/E/W
-sichtbar) exakt im Stil der WinFrotz-Referenz. Das separate 9-Ebenen-Overlay (Fenster 1, seit
-Bug #68 bei Spalte ~51 zentriert) sitzt aber NICHT darauf, sondern sichtbar DANEBEN (per
-Pixel-Vermessung im Screenshot: `pic=5`s Medaillon-Zentrum ca. Screenshot-x=460, Overlay-Zentrum
-ca. x=535 -- ca. 75px Versatz, eindeutig zwei getrennte, nicht deckungsgleiche Elemente statt
-einem kombinierten Kompass). Bug #68s Fix (Positionsformel ueber `picture_data(387)+1`) hat die
-GROBE Fehlplatzierung (Spalte 0) behoben, trifft aber offenbar nicht exakt die Position, an der
-`pic=5`s eingebautes Medaillon liegt. **Noch zu klaeren:** entweder muss das Overlay auf
-`pic=5`s Medaillon-Position ausgerichtet werden (Formel-Feinkorrektur, braucht weitere
-ZIL-Analyse -- z.B. pruefen ob der L03-Bedingungszweig/`#70a5`-Tabelle fuer DIESEN Fall die
-richtige waere, oder ob ein Offset fehlt), oder die beiden Elemente sind laut Spieldesign
-tatsaechlich unabhaengig und nur zufaellig aehnlich aussehend (unwahrscheinlich, aber nicht
-ausgeschlossen). Braucht eine eigene Sitzung/mehr ZIL-Disassemblierung -- nicht spekulativ
-gepatcht, mit dem naechsten Punkt fortgefahren wie von Alexander vorgegeben.
+**Bug #69 (R2-1) -- gefixt (bleibt bestehen, nicht zurueckgerollt):** `RenderSixel`/
+`RenderHalfBlock` reservierten `Console.WindowWidth - 2` bzw. `-2` Zeilen als Sicherheitsspanne,
+BEVOR das Downscale-Budget berechnet wird. ZorkZeros Fenster-7-Banner (`pic=5`, nativ 320x34
+Reso-Einheiten) ist ABSICHTLICH exakt bildschirmbreit -- nach Reso-Skalierung genau
+`Console.WindowWidth * FontPixelWidth` Geraetepixel breit. Mit der "-2"-Reserve war
+`maxPxWidth` 16px KLEINER als das (Trace bei WindowWidth=120: `maxPxWidth=944` vs.
+Banner-Breite `960`) -- knapp genug, um den "zu breit, 2x runterskalieren"-Zweig auszuloesen
+(bestaetigt: `RenderSixel 480x21px` statt der erwarteten `960x41px`). **Fix:** die "-2"-Reserve
+in `RenderSixel` entfernt (`RenderHalfBlock` ist strukturell anders (spaltenbasiert) und noch
+nicht angepasst -- nicht der aktive Pfad in dieser Sixel-Testsitzung, fuer eine kuenftige
+Sitzung vorgemerkt). **326/326 Tests gruen. Live verifiziert:** Banner jetzt durchgehend ueber
+die volle Breite; "Banquet Hall"/"Moves:" links und "Flatheadia"/"Score:" rechts jetzt sichtbar
+AUF dem Banner-Hintergrund.
+
+**R2-2 -- Befund (nicht gefixt):** `pic=5` enthaelt selbst bereits ein vollstaendiges,
+gedecktes Kompass-Medaillon (braun/beige, N/S/E/W sichtbar) im Stil der WinFrotz-Referenz. Das
+separate 9-Ebenen-Overlay (Fenster 1, seit Bug #68 bei Spalte ~51 zentriert) sitzt NICHT
+darauf, sondern sichtbar DANEBEN (Pixel-Vermessung: Medaillon-Zentrum ca. Screenshot-x=460,
+Overlay-Zentrum ca. x=535, ~75px Versatz). Bug #68s Positionsformel (`picture_data(387)+1`)
+behebt die grobe Fehlplatzierung (Spalte 0), trifft aber nicht exakt `pic=5`s Medaillon-
+Position. Braucht weitere ZIL-Analyse (z.B. pruefen, ob der L03-Bedingungszweig/`#70a5`-Tabelle
+fuer DIESEN Fall die richtige waere, oder ob ein fester Offset fehlt) -- nicht spekulativ
+gepatcht.
+
+**R2-3/R2-5 -- gemeinsame Ursache gefunden, Fix versucht UND WIEDER VERWORFEN:** Bilder, die
+diese Methode erreichen, sind in "Geraetepixel-aequivalenten" Einheiten skaliert, die gegen die
+LOGISCHE `FontPixelWidth/Height`(8/8)-Konvention fuer Zell-Positionierung kalibriert sind --
+nicht gegen die REALE gerenderte Font-Groesse des Terminals. Direkt gemessen (bekannte
+Trace-Zeilennummer gegen ihre Bildschirm-Pixel-Position abgeglichen, sowie Zeilenabstand im
+Fliesstext): dieses Terminal rendert real ca. 19px pro logischer Zeile, nicht 8 -- reale
+Zeichenzellen sind naeher an einem typischen 9x19px-Font als an einem quadratischen 8x8. Ein
+Bild, das nur gegen die 8px-Konvention skaliert wird, kommt dadurch sichtbar zu KURZ heraus
+(Saeulen erreichen nur ~40% der Bildschirmhoehe statt fast 100%) und, bei kleineren Bildern,
+sichtbar geflacht/gestreckt gegenueber dem echten Seitenverhaeltnis. **Versuch:** Bildhoehe vor
+dem Sixel-Encoding um den gemessenen Faktor (~19/8) hochskaliert. **Ergebnis:** Saeulen wurden
+sichtbar hoeher, Wappen-/Raumicon-Seitenverhaeltnis sichtbar naeher an quadratisch -- ABER:
+Regression bei R2-6/R2-7, da Fenster-1-Text ("Banquet Hall"/"Flatheadia") weiterhin ueber
+`SetCursor` nach der ALTEN 8px-Konvention positioniert wird, unabhaengig von dieser
+Bild-Streckung -- das jetzt hoehere Banner schob/ueberlappte diesen Text aus dem sichtbaren
+Bereich. **Fix deshalb VERWORFEN**, Code zurueckgerollt auf den Bug-#69-Stand. **Fuer die naechste
+Sitzung:** eine echte Loesung braucht eine KONSISTENTE Korrektur -- entweder die
+Text-Cursor-Positionierung UND die Bild-Skalierung gemeinsam auf ein reales-Pixel-bewusstes
+Modell umstellen, oder einen Weg finden, Bilder OHNE Verschiebung nachfolgender Text-Zeilen
+sichtbar groesser darzustellen (z.B. pruefen, ob ein Sixel-natives Skalierungsattribut das ohne
+Auswirkung auf die Cursor-Nachverfolgung koennte). Nicht mit einer weiteren Vermutung
+weitermachen, ohne diese Kopplung explizit zu loesen.
+
+**R2-4 -- erster Befund (noch nicht abschliessend geprueft):** Bei frischem Build/Screenshot
+(nach Bug #69) keine offensichtliche Text-ueber-Saeule-Ueberschreibung mehr gefunden. Muss noch
+gezielt mit Pixel-Vermessung bestaetigt werden, bevor dieser Punkt als erledigt gelten darf.
+
+**R2-6/R2-7 -- erster Befund:** Nach Bug #69 sind "Banquet Hall"/"Moves:" (links) und
+"Flatheadia"/"Score:" (rechts) klar sichtbar auf dem jetzt durchgehenden Banner. Vermutlich
+vollstaendig durch R2-1 mit-geloest. **Noch nicht als eigenstaendig geloest zu werten**, da
+noch nicht klar ist, ob ein kuenftiger Fix fuer R2-2/R2-3/R2-5 dies wieder beeintraechtigen
+koennte (siehe die R2-3/R2-5-Regression oben als Warnung).
 
 **Referenzmaterial:** derselbe WinFrotz-Screenshot wie in 0.2b (Banquet Hall, Moves: 0,
 Flatheadia, Score: 0). Der begleitende Skald-Screenshot dieser Runde zeigt insbesondere: das

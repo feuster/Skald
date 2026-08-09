@@ -906,27 +906,44 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private void RenderSixel(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
-        // R2-1 (WinFrotz-Vergleich Runde 2): this used to reserve an extra 2
-        // columns/rows of "safety margin" below the console's real size
-        // before computing the downscale budget. Zork Zero's window-7 banner
-        // (pic=5, native 320x34 Reso units) is DELIBERATELY sized to exactly
-        // fill the whole screen width -- after Reso scaling it comes out to
-        // exactly Console.WindowWidth*FontPixelWidth device px. With the -2
-        // margin, maxPxWidth was 16px SMALLER than that (confirmed via trace
-        // at WindowWidth=120: maxPxWidth=944 vs the banner's actual 960px),
-        // just barely tripping the "too wide, downscale by 2" branch below --
-        // silently halving the banner to 480px wide and leaving the right
-        // half of the top row with no banner image at all (visible as the
-        // banner "not spanning the full width", overlapping oddly with the
-        // window-1 compass draw, and no banner backdrop behind "Flatheadia").
-        // The margin bought no real safety here since ClampToBuffer (below
-        // and at every other call site) already guards the CURSOR position
-        // against running past the real buffer edge; it only hurt images
-        // that are intentionally sized to use the full window.
+        // R2-1 (WinFrotz-Vergleich Runde 2, Bug #69): this used to reserve an
+        // extra 2 columns/rows of "safety margin" below the console's real
+        // size before computing the downscale budget. Zork Zero's window-7
+        // banner (pic=5, native 320x34 Reso units) is DELIBERATELY sized to
+        // exactly fill the whole screen width -- after Reso scaling it comes
+        // out to exactly Console.WindowWidth*FontPixelWidth device px. With
+        // the -2 margin, maxPxWidth was 16px SMALLER than that (confirmed via
+        // trace at WindowWidth=120: maxPxWidth=944 vs the banner's actual
+        // 960px), just barely tripping the "too wide, downscale by 2" branch
+        // below -- silently halving the banner to 480px wide and leaving the
+        // right half of the top row with no banner image at all. The margin
+        // bought no real safety here since ClampToBuffer (below and at every
+        // other call site) already guards the CURSOR position against
+        // running past the real buffer edge; it only hurt images that are
+        // intentionally sized to use the full window.
+        //
+        // R2-3/R2-5 -- INVESTIGATED, NOT FIXED (tried and reverted): pictures
+        // reaching this method are scaled into "device-pixel-equivalent"
+        // units calibrated against the LOGICAL FontPixelWidth/Height (8/8)
+        // convention used for cell positioning, not the terminal's REAL
+        // rendered glyph size (measured here at roughly 19px/row, not 8) --
+        // so images needing to span a specific fraction of the real window
+        // (like the near-full-height pillars) come out visibly too short.
+        // Tried stretching the image height by the measured ~19/8 ratio
+        // right here before encoding; it did make the pillars taller and the
+        // crest/room icons noticeably closer to square -- but it regressed
+        // R2-6/R2-7: window 1's "Banquet Hall"/"Flatheadia" text is
+        // positioned by SetCursor using the SAME logical 8px-row convention,
+        // unaffected by this image-only stretch, so the now-taller banner
+        // pushed/overlapped that text out of the visible area. Reverted --
+        // fixing this properly needs the text positioning and the image
+        // scaling brought into agreement together, not the image stretched
+        // in isolation. See CLAUDE.md 0.2c point R2-3/R2-5 for the full
+        // finding and next-step proposal.
         var maxCols = Math.Max(1, Console.WindowWidth  > 0 ? Console.WindowWidth  : 80);
         var maxRows = Math.Max(1, Console.WindowHeight > 0 ? Console.WindowHeight : 24);
-        var maxPxWidth  = maxCols * 8;
-        var maxPxHeight = maxRows * 16;
+        var maxPxWidth  = maxCols * FontPixelWidth;
+        var maxPxHeight = maxRows * FontPixelHeight;
         var scale = Math.Max(1, Math.Max(
             (img.Width  + maxPxWidth  - 1) / maxPxWidth,
             (img.Height + maxPxHeight - 1) / maxPxHeight));
@@ -943,11 +960,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // into whatever text followed (see Bug #41 — the actual cause of the
         // long-running "text overwrites the Sixel graphic" symptom, found
         // after Bug #40 turned out to be real but insufficient on its own).
-        // We don't know the terminal's exact font pixel height, so we reuse
-        // the same assumed 16px/row used for the downscale budget above and
-        // explicitly position the cursor below the image rather than relying
-        // on a single bare '\n'.
-        var rowsOccupied = Math.Max(1, (src.Height + 15) / 16);
+        // Bug #70 (R2-3, WinFrotz-Vergleich Runde 2): this used to divide by
+        // a hardcoded 16 here (and in maxPxHeight above) -- a holdover from
+        // before Bug #61 corrected FontPixelHeight from 16 to 8 to match this
+        // game's own 200/25-line MCGA-style assumption. Every OTHER row-count
+        // conversion in this file (SetCursor, PositionCursor, window sizing)
+        // already uses FontPixelHeight, so this was the one place still
+        // silently using the old value. A tall image's occupied-row count
+        // came out HALF of what it actually needed: Zork Zero's window-7
+        // pillar images (native 166 Reso-units tall, scaled to 199 device px)
+        // computed rowsOccupied=13 instead of the correct ceil(199/8)=25,
+        // leaving the pillars visually stopping around 40% down the screen
+        // instead of reaching the bottom.
+        var rowsOccupied = Math.Max(1, (src.Height + FontPixelHeight - 1) / FontPixelHeight);
         if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
         // Write CUP + Sixel bytes into the SAME (not-yet-flushed) Console.Out
         // buffer and flush ONCE, so they travel through the pipe together, in
