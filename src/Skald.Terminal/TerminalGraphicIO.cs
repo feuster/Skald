@@ -949,7 +949,41 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             (img.Height + maxPxHeight - 1) / maxPxHeight));
 
         var src = scale > 1 ? Downscale(img, scale) : img;
-        var sixel = Skald.Sound.SixelEncoder.Encode(src, _config.Graphics.SixelColorLevels);
+
+        // Bug #71 (R2-3/R2-5, WinFrotz-Vergleich Runde 2): `src` above is only
+        // scaled against the LOGICAL FontPixelHeight=8 convention everything
+        // else (cursor advancement, the downscale budget above) is calibrated
+        // against -- not the terminal's REAL rendered glyph size, measured at
+        // roughly 19px/row (see CLAUDE.md 0.2c). Encoding `src` as-is makes an
+        // image come out visibly shorter than the number of rows it's meant
+        // to occupy once the terminal actually draws it (confirmed: Zork
+        // Zero's near-full-height pillar images stopped around 40% down the
+        // screen). `rowsOccupied` below is computed from `src.Height` (the
+        // UNSTRETCHED, logical value) -- cursor advancement stays exactly as
+        // Bug #70 fixed it. Only `renderImg`, used SOLELY for the actual
+        // Sixel bytes, gets stretched to rowsOccupied*RealRowHeightPx real
+        // pixels tall, so the two calculations share rowsOccupied as their
+        // one common cell-count instead of each computing their own version
+        // of "how tall is this". (A first attempt stretched `src` itself
+        // BEFORE computing rowsOccupied from the already-stretched height --
+        // that double-counted the correction, inflated rowsOccupied by the
+        // same ~2.4x factor, and made the cursor jump far past the bottom of
+        // the screen, scrolling "Banquet Hall"/"Flatheadia" out of view --
+        // i.e. it silently reintroduced exactly the R2-6/R2-7 symptom R2-1
+        // had just fixed. Keeping the two Height values independent, tied
+        // together only through the shared rowsOccupied cell-count, avoids
+        // that regression.) Width is left unstretched here: measured
+        // separately at ~9.3px/col vs the assumed 8, close enough that the
+        // mismatch is far less visible than height's, and column advancement
+        // for subsequent text doesn't go through this method at all (only
+        // rows do), so there's no equivalent width regression risk to weigh
+        // against fixing it -- left for a future pass if it still looks off.
+        var rowsOccupied = Math.Max(1, (src.Height + FontPixelHeight - 1) / FontPixelHeight);
+        const double RealRowHeightPx = 19.0;
+        var renderImg = src;
+        var targetH = Math.Max(1, (int)Math.Round(rowsOccupied * RealRowHeightPx));
+        if (targetH != src.Height) renderImg = Resize(src, src.Width, targetH);
+        var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
 
         // The terminal positions sixel pixel data starting at the cursor's
         // CURRENT pixel row, using its own REAL font pixel height — not our
@@ -971,9 +1005,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // pillar images (native 166 Reso-units tall, scaled to 199 device px)
         // computed rowsOccupied=13 instead of the correct ceil(199/8)=25,
         // leaving the pillars visually stopping around 40% down the screen
-        // instead of reaching the bottom.
-        var rowsOccupied = Math.Max(1, (src.Height + FontPixelHeight - 1) / FontPixelHeight);
-        if (IoTrace.Enabled) IoTrace.Log($"RenderSixel {src.Width}x{src.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
+        // instead of reaching the bottom. (rowsOccupied itself is now computed
+        // once, further up, alongside the Bug #71 renderImg stretch -- see
+        // that comment for why the two stayed split into a logical vs. a
+        // real-pixel value.)
+        if (IoTrace.Enabled) IoTrace.Log($"RenderSixel logical={src.Width}x{src.Height}px real={renderImg.Width}x{renderImg.Height}px startRow={startRow} rowsOccupied={rowsOccupied}");
         // Write CUP + Sixel bytes into the SAME (not-yet-flushed) Console.Out
         // buffer and flush ONCE, so they travel through the pipe together, in
         // order, with no Win32 channel interference (see Bug #46 fix). This

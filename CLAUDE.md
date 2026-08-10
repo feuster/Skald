@@ -459,21 +459,50 @@ Einzel-Korrekturrunden landen, die nie zusammen funktionieren):**
 |---|---|---|
 | R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | **visuell bestaetigt gefixt** (Bug #69), bleibt offen bis Gesamtabnahme |
 | R2-2 | Kompass in falschen Farben | diagnostiziert (Ausrichtungsproblem, nicht reine Farbfrage), NICHT gefixt |
-| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe | Ursache gefunden, Fix versucht + wieder verworfen (Regression), NICHT gefixt |
-| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | bei frischem Build keine offensichtliche Ueberschreibung mehr gefunden -- noch nicht abschliessend gezielt geprueft |
-| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | selbe Ursache wie R2-3 identifiziert, NICHT gefixt (selber verworfener Versuch) |
-| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | sichtbar jetzt korrekt auf dem (dank R2-1) durchgehenden Banner -- vermutlich reiner Folgeeffekt von R2-1, noch NICHT als geloest zu werten |
+| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe | **visuell bestaetigt gefixt** (Bug #71), bleibt offen bis Gesamtabnahme |
+| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | bestaetigt real (Text stoesst direkt an die rechte Saeule) -- Ursache noch nicht hart belegt, NICHT gefixt |
+| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | **visuell bestaetigt gefixt** (Bug #71, selbe Ursache/selber Fix wie R2-3), bleibt offen bis Gesamtabnahme |
+| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | sichtbar korrekt, NICHT durch Bug #71 zerstoert -- vermutlich reiner Folgeeffekt von R2-1, noch NICHT eigenstaendig als geloest zu werten |
 | R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | dito R2-6 |
 
-**WICHTIG -- Stand nach dieser Untersuchungs-Session: NICHTS davon gilt als abgeschlossen.**
-Genau der von Alexander vorausgesagte Fall ist eingetreten: ein Versuch, R2-3/R2-5 zu fixen,
-hat R2-6/R2-7 (scheinbar bereits durch R2-1 geloest) wieder kaputtgemacht (Banner wurde durch
-eine Bildhoehen-Korrektur so hoch gestreckt, dass "Banquet Hall"/"Flatheadia" aus dem
-sichtbaren Bereich schoben) -- der Versuch wurde deshalb VERWORFEN, nicht behalten. Das ist
-genau die Art Wechselwirkung, die die vorgegebene Arbeitsmethode (kein Punkt gilt als fertig,
-bis ALLE gemeinsam verifiziert sind) verhindern soll. Ich halte mich daran: R2-1 ist visuell
-bestaetigt, bleibt aber im Status "offen", bis auch R2-2 bis R2-7 einzeln bearbeitet UND am
-Ende alle gemeinsam in einem Screenshot gegen die Referenz bestehen.
+**Bug #71 (R2-3/R2-5) -- gefixt, KEINE Regression bei R2-6/R2-7 (anders als der erste,
+verworfene Versuch):** Root cause wie zuvor vermutet -- Bilder werden nur gegen die LOGISCHE
+`FontPixelHeight=8`-Konvention skaliert, nicht gegen die REALE Zeilenhoehe des Terminals
+(gemessen ~19px/Zeile). Der ENTSCHEIDENDE Unterschied zum verworfenen ersten Versuch: diesmal
+wird `rowsOccupied` (Cursor-Vorschub) weiterhin aus der UNGESTRECKTEN, logischen Bildhoehe
+berechnet (`src.Height`) -- NUR eine separate Kopie (`renderImg`), die ausschliesslich fuer die
+tatsaechlichen Sixel-Bytes verwendet wird, wird auf `rowsOccupied * 19px` hochskaliert. Cursor-
+Vorschub und sichtbare Bildgroesse teilen sich damit `rowsOccupied` als gemeinsame Zellen-Zahl,
+statt dass die Bild-Streckung versehentlich in die Vorschub-Berechnung mit einfliesst (das war
+der Fehler im ersten Versuch: dort wurde `rowsOccupied` aus der BEREITS gestreckten Hoehe
+berechnet, was den Vorschub um denselben Faktor ~2,4x zu weit trieb und den Header aus dem
+sichtbaren Bereich schob). Breite bleibt unveraendert (naeher an korrekt, ~9,3px/Spalte
+gemessen vs. angenommene 8, und Spalten-Vorschub haengt ohnehin nicht von dieser Methode ab).
+**326/326 Tests gruen. Live verifiziert per Trace + Screenshot:** Saeulen jetzt `rowsOccupied=25`
+(vorher 13), reale Bildhoehe 475px (25*19), beginnend bei Zeile 5 -> endet exakt bei Zeile 30 --
+erreicht den unteren Bildschirmrand. Wappen-Icon jetzt sichtbar quadratisch (~1,07:1 statt
+vorher ~1,78:1 gemessen). "Banquet Hall"/"Flatheadia" weiterhin oben sichtbar, keine
+Verschiebung.
+
+**R2-2 -- weiterhin nur diagnostiziert, nicht gefixt:** siehe vorherige Notiz -- `pic=5`s
+eingebautes Medaillon und das 9-Ebenen-Overlay sitzen sichtbar nebeneinander statt uebereinander.
+Durch den Bug-#71-Fix jetzt BEIDE groesser/deutlicher sichtbar, aber der Versatz selbst
+unveraendert. Braucht weitere ZIL-Analyse.
+
+**R2-4 -- bestaetigt real, Ursache noch nicht hart belegt:** Nach Bug #71 (Saeulen jetzt volle
+Hoehe) klar sichtbar per Pixel-Crop: Flieesstext stoesst in mehreren Zeilen direkt an die rechte
+Saeule, ohne sichtbaren Randabstand (z.B. "...cross the crowded" / "...ion! We'll give" enden
+direkt an der Saeulen-Kante). Per `SKALD_DEBUG_TOKENISE` bereits FRueher in dieser Sitzung
+beobachtet: das Spiel ruft `set_margins` immer mit `right=0` auf -- `GetWindowRightMarginCells`
+gibt also korrekterweise 0 zurueck, es ist KEIN Bug in dieser Methode selbst. Die Frage, WOMIT
+die WinFrotz-Referenz stattdessen einen sauberen rechten Randabstand erzielt (obwohl das Spiel
+selbst keinen anfordert), ist noch offen -- moegliche Ansaetze fuer die naechste Sitzung: (a)
+pruefen ob `GetEffectiveWidth`/`GetWindowWidth` versehentlich die volle `Console.WindowWidth`
+statt Fenster 0s eigene, etwas schmalere `w.Width`-Deklaration (958 von 960 Geraetepixeln)
+verwendet; (b) pruefen, ob ein SYMMETRISCHER rechter Rand (gleich dem linken, ueber `set_margins`
+gesetzten Wert) plausibel ist, aber NUR mit Trace-Beleg, nicht als Vermutung uebernehmen; (c)
+ZIL-Disassemblierung der Fenster-0-Breitenberechnung, aehnlich der Kompass-Untersuchung. NICHT
+spekulativ gefixt.
 
 **Bug #69 (R2-1) -- gefixt (bleibt bestehen, nicht zurueckgerollt):** `RenderSixel`/
 `RenderHalfBlock` reservierten `Console.WindowWidth - 2` bzw. `-2` Zeilen als Sicherheitsspanne,
