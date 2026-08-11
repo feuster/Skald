@@ -424,6 +424,102 @@ denselben Zellbereich wie "Banquet Hall"/"Moves:" beansprucht.
 
 ### 0.2c ZWEITE WinFrotz-Vergleichsrunde (7 Punkte) -- VERBINDLICHE ARBEITSMETHODE
 
+**0.2d NACHTRAG -- DRITTE Rueckmeldung von Alexander (eigener interaktiver Test, NACH Bug
+#69/#70/#71), aendert die Untersuchungsrichtung grundlegend:**
+
+1. Bereits bekannte Punkte erneut bestaetigt (Top-Banner-Breite, Kompass) -- **KRITISCHE
+   ERKENNTNIS, warum:** Alexander testet interaktiv (tippt Befehle ein). Meine gesamte
+   bisherige Verifikation lief ausschliesslich auf dem STATISCHEN Anfangsbildschirm (Moves: 0,
+   VOR jeder Eingabe) -- ich habe NIE geprueft, was nach einer Eingabe passiert. Punkt 5 unten
+   erklaert vermutlich genau das: Banner/Saeulen scrollen bei Eingabe weg und werden nicht neu
+   gezeichnet, sodass "bekannte, bereits gefixte" Symptome nach der ersten Eingabe wieder
+   auftreten (oder nie weg waren, weil die Redraw-Logik einen ANDEREN, ungefixten Codepfad
+   nimmt als der initiale Draw).
+2. **NEU:** Saeulen setzen nicht direkt unterhalb des Top-Banners an, sondern im UNTEREN
+   Bereich INNERHALB des Banners (Y-Positionierung falsch, nicht nur Hoehe).
+3. **NEU:** Banquet-Hall-Icon jetzt gestreckt in die ANDERE Richtung (hoeher als breit) --
+   vermutlich eine UEBERKORREKTUR durch Bug #71s hartcodierten Faktor `19.0/8`. Diese Zahl war
+   eine Messung aus MEINEM EIGENEN automatisierten Testfenster (`wt.exe new-tab`), NICHT eine
+   Eigenschaft des Terminals generell -- Alexanders echtes Terminal ("pwsh in Skald" oder
+   wie auch immer aktuell benannt) kann eine ANDERE Schriftgroesse konfiguriert haben. Ein
+   hartcodierter Schaetzwert ist damit grundsaetzlich fragil und umgebungsabhaengig -- **muss
+   durch eine ECHTE Abfrage der Font-Pixelgroesse ersetzt werden** (Windows Console API
+   `GetCurrentConsoleFontEx` liefert `dwFontSize.X`/`.Y` direkt), statt eine Konstante zu raten.
+4. **NEU:** Textfarbe (dunkel/schwarz) und Hintergrundfarbe der Textausgabe (weiss/hell) passen
+   nicht zum allgemeinen Konsolen-Hintergrund (schwarz) -- klingt nach demselben "fleckigen"
+   Erscheinungsbild, das schon im allerersten Alexander-Screenshot dieser Baustelle auffiel
+   (helle Bloecke nur hinter tatsaechlich geschriebenem Text, Rest der Konsole schwarz). Noch
+   nicht untersucht, ob das mit Bug #67s Theme-Logik zusammenhaengt oder ein eigenstaendiges,
+   davon unabhaengiges Problem in `WriteStyled`/`ApplyThemeAnsi` ist.
+5. **NEU, potenziell am wichtigsten:** Bei Texteingabe wandert die Grafikdarstellung von
+   Top-Banner UND Saeulen nach oben aus der sichtbaren Konsole heraus und wird NICHT an
+   derselben Position neu gezeichnet. Das ist ein INTERAKTIVES Verhalten (Scroll-Verhalten bei
+   neuem Text/Spielerinput), das durch KEINEN meiner bisherigen statischen Screenshots (immer
+   Moves: 0, vor jeder Eingabe) je haette auffallen koennen. Zusammenhang mit Bug #37s
+   `_screenTopRow`-Pinning-Mechanismus fuer Fenster 1 wahrscheinlich, aber Fenster 7
+   (Banner/Saeulen) ist davon eventuell nicht abgedeckt.
+
+**Konsequenz fuer die Arbeitsmethode:** Ab sofort IMMER auch NACH mindestens einer Test-Eingabe
+(z.B. "look" oder eine Richtung ueber den Automation-Socket) pruefen, nicht nur den
+Anfangsbildschirm -- der initiale Zustand ist nur die HALBE Verifikation.
+
+**Bug #72 (R2-5-Ueberkorrektur) -- gefixt:** Bug #71s hartcodierte `19.0` fuer die reale
+Zeilenhoehe war eine Messung aus MEINEM EIGENEN `wt.exe`-Testfenster, keine allgemeine
+Terminal-Eigenschaft. Versucht, dies durch eine ECHTE Abfrage zu ersetzen:
+`GetRealFontPixelSize()` ruft `GetCurrentConsoleFontEx` (Win32) per P/Invoke auf. **Ergebnis:**
+Die API liefert unter Windows Terminal/ConPTY KEINEN brauchbaren Wert (bekannte Einschraenkung --
+ConPTY hat keinen "echten" Konsolen-Font im klassischen Sinne, das Rendering macht das Terminal
+selbst). Fallback (fest 9x19px) greift dadurch praktisch immer. **Trotzdem eine Verbesserung:**
+Jetzt wird auch die BREITE mit gestreckt (vorher nur Hoehe) -- das gleicht die vorherige
+Ueberkorrektur (Icons zu hoch statt zu breit) aus, da beide Dimensionen jetzt proportional
+behandelt werden statt nur einer. **326/326 Tests gruen. Live verifiziert:** Wappen-/Raumicon-
+Seitenverhaeltnis sichtbar ausgeglichener. **Bekannte Einschraenkung, die bestehen bleibt:** Der
+Fallback-Wert (9x19) ist IMMER NOCH ein Schaetzwert, keine Messung von Alexanders tatsaechlichem
+Terminal -- falls das Seitenverhaeltnis fuer Alexander noch spuerbar daneben liegt, braucht es
+einen konfigurierbaren Override (z.B. `SKALD_REAL_FONT_WIDTH_PX`/`_HEIGHT_PX` Env-Vars oder ein
+neues `config.json`-Feld), NOCH NICHT implementiert -- erst mit konkretem Beleg vom tatsaechlich
+benutzten Terminal, nicht spekulativ.
+
+**NEU UND WICHTIG -- Bug #73 (Punkt 5, Grafiken verschwinden bei Eingabe) -- REPRODUZIERT,
+NICHT GEFIXT, architektonische Lueck, keine Kleinigkeit:** Per Automation-Socket "look" gesendet
+und per Screenshot bestaetigt: Banner (Fenster 7) UND der Kompass verschwinden nach der ERSTEN
+Eingabe VOLLSTAENDIG aus dem sichtbaren Bereich -- nur Textfragmente ("Banq1", "all", vermutlich
+Ueberreste von "Banquet Hall") bleiben zurueck, beide Saeulen bleiben zwar sichtbar, aber ohne
+verbindendes Banner obenrueber. **Ursache (Architektur-Analyse, noch nicht per ZIL/Trace
+abschliessend verifiziert):** Sixel-Grafiken werden als Bilddaten FEST in den Scrollback-Puffer
+des Terminals eingebrannt -- anders als TEXT (das Skald ueber `EffectiveScreenTopRow()`/Bug #37s
+Pinning-Mechanismus bei Bedarf NEU an die aktuelle Scroll-Position schreiben kann) gibt es fuer
+bereits gezeichnete SIXEL-BILDER keinen Mechanismus, der sie nach einem Scroll-Ereignis am
+oberen Rand NEU zeichnet -- sie scrollen einfach mit dem Rest des Puffers weg. Fenster 1s
+Text-Pinning (Bug #37) loest das Problem nur fuer TEXT, nicht fuer die Fenster-7-Bilddekoration
+(Banner/Saeulen) und vermutlich auch nicht fuer den Kompass (ebenfalls Sixel). **Meine bisherige
+gesamte Verifikation dieser Sitzung war NUR auf dem statischen Anfangsbildschirm (Moves: 0) --
+dieses Problem war deshalb bisher unsichtbar.** Ein echter Fix braucht vermutlich: nach jedem
+Erkennen eines Scroll-Ereignisses in Fenster 0 (oder einfacher: proaktiv nach jeder
+Eingabe-Verarbeitung) die zuletzt bekannten Fenster-7- und Fenster-1-Bildinhalte ERNEUT an der
+aktuellen `EffectiveScreenTopRow()`-Position zeichnen -- dafuer muesste Skald sich "merken",
+welche Bilder zuletzt in diesen Fenstern standen (nicht nur einmalig zeichnen und vergessen).
+Das ist eine groessere Architektur-Ergaenzung, kein Einzeiler -- **bewusst NICHT in dieser
+Sitzung hastig umgesetzt**, sondern fuer eine eigene, sorgfaeltige Sitzung vorgemerkt. Naechste
+Schritte: (1) `SKALD_IO_TRACE` waehrend eines Eingabe-Vorgangs aufzeichnen, um zu sehen, ob/wann
+ein Scroll tatsaechlich erkannt wird und was mit Fenster 7/1 in diesem Moment passiert; (2)
+pruefen, ob es bereits einen Hook-Punkt gibt (aehnlich `NotifyLayout()`), an dem ein
+"RedrawPinnedWindows()" sinnvoll eingehaengt werden koennte; (3) klaeren, ob ECHTE V6-
+Interpreter (WinFrotz) hierfuer ein STRUKTURELL ANDERES Modell nutzen (echtes Split-Screen mit
+unabhaengig scrollenden Regionen statt eines einzigen linearen Konsolen-Streams) -- falls ja,
+koennte das eine grundlegendere Ueberarbeitung nahelegen, die ueber einen Redraw-Trigger
+hinausgeht.
+
+**Noch nicht untersucht (Punkt 2 und 4 aus 0.2d):** Saeulen-Y-Position (setzen innerhalb des
+Banners an statt direkt darunter -- per Crop bestaetigt: Fenster-7-Bild `pic=497`/`498` startet
+bei Row 5, waehrend Banner (`pic=5`, `rowsOccupied=6`) bis Row 5 reicht -- ein Zeilen-Ueberlapp,
+vermutlich zu klein, um den beobachteten SUBSTANZIELLEN visuellen Ueberlapp allein zu erklaeren,
+braucht weitere Untersuchung); Textfarben-Diskrepanz (dunkler Text/heller Hintergrund der
+Textausgabe vs. schwarzer allgemeiner Konsolenhintergrund -- noch nicht untersucht, ob mit Bug
+#67 zusammenhaengend oder eigenstaendig).
+
+---
+
 **Alexander hat nach Abschluss von 0.2b einen frischen Skald-Screenshot (eigene interaktive
 Sitzung, Fenstertitel "pwsh in Skald" -- NICHT einer meiner automatisierten `wt.exe`-Testlaeufe)
 gegen dieselbe WinFrotz-Referenz gehalten und sieben konkrete, harte Abweichungen benannt. Der

@@ -1,6 +1,7 @@
 using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
+using System.Runtime.InteropServices;
 
 namespace Skald.Terminal;
 
@@ -861,6 +862,71 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         return Resize(img, newW, newH);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct COORD { public short X; public short Y; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct CONSOLE_FONT_INFO_EX
+    {
+        public uint cbSize;
+        public uint nFont;
+        public COORD dwFontSize;
+        public int FontFamily;
+        public int FontWeight;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string FaceName;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetStdHandle(int nStdHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetCurrentConsoleFontEx(IntPtr hConsoleOutput, bool bMaximumWindow, ref CONSOLE_FONT_INFO_EX lpConsoleCurrentFontEx);
+
+    private const int STD_OUTPUT_HANDLE = -11;
+    private static (double col, double row)? _cachedRealFontPx;
+
+    /// <summary>
+    /// Bug #72: the REAL pixel size of one console character cell, queried
+    /// directly from Windows via GetCurrentConsoleFontEx instead of guessed.
+    /// Replaces Bug #71's hardcoded 19.0 real-row-height estimate, which was
+    /// measured from one specific terminal window (mine, during that
+    /// session) and overcorrected images the other way in a different
+    /// terminal/font setup (Alexander's own interactive session, third
+    /// WinFrotz feedback round). Cached for the process's lifetime -- the
+    /// font size does not change mid-session, and GetCurrentConsoleFontEx is
+    /// a real syscall not worth repeating per picture. Falls back to a
+    /// reasonable typical-monospace-font estimate (9x19) ONLY if the API
+    /// call itself fails (e.g. output redirected to something without a
+    /// real console font) -- Console.IsOutputRedirected sessions never reach
+    /// RenderSixel in the first place, so this fallback is a last resort,
+    /// not the normal path.
+    /// </summary>
+    private static (double col, double row) GetRealFontPixelSize()
+    {
+        if (_cachedRealFontPx.HasValue) return _cachedRealFontPx.Value;
+        try
+        {
+            var handle = GetStdHandle(STD_OUTPUT_HANDLE);
+            var info = new CONSOLE_FONT_INFO_EX();
+            info.cbSize = (uint)Marshal.SizeOf<CONSOLE_FONT_INFO_EX>();
+            if (handle != IntPtr.Zero && GetCurrentConsoleFontEx(handle, false, ref info)
+                && info.dwFontSize.X > 0 && info.dwFontSize.Y > 0)
+            {
+                _cachedRealFontPx = (info.dwFontSize.X, info.dwFontSize.Y);
+                if (IoTrace.Enabled) IoTrace.Log($"GetRealFontPixelSize: real console font = {info.dwFontSize.X}x{info.dwFontSize.Y}px (queried via GetCurrentConsoleFontEx)");
+                return _cachedRealFontPx.Value;
+            }
+            if (IoTrace.Enabled) IoTrace.Log("GetRealFontPixelSize: GetCurrentConsoleFontEx returned no usable font size, using fallback 9x19");
+        }
+        catch (Exception ex)
+        {
+            if (IoTrace.Enabled) IoTrace.Log($"GetRealFontPixelSize: GetCurrentConsoleFontEx threw {ex.GetType().Name}, using fallback 9x19");
+        }
+        _cachedRealFontPx = (9.0, 19.0);
+        return _cachedRealFontPx.Value;
+    }
+
     /// <summary>Nearest-neighbour resize — keeps the crisp look appropriate for pixel-art Blorb resources.</summary>
     private static Skald.Sound.PngDecoder.PngImage Resize(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)
     {
@@ -953,36 +1019,48 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #71 (R2-3/R2-5, WinFrotz-Vergleich Runde 2): `src` above is only
         // scaled against the LOGICAL FontPixelHeight=8 convention everything
         // else (cursor advancement, the downscale budget above) is calibrated
-        // against -- not the terminal's REAL rendered glyph size, measured at
-        // roughly 19px/row (see CLAUDE.md 0.2c). Encoding `src` as-is makes an
-        // image come out visibly shorter than the number of rows it's meant
-        // to occupy once the terminal actually draws it (confirmed: Zork
-        // Zero's near-full-height pillar images stopped around 40% down the
-        // screen). `rowsOccupied` below is computed from `src.Height` (the
-        // UNSTRETCHED, logical value) -- cursor advancement stays exactly as
-        // Bug #70 fixed it. Only `renderImg`, used SOLELY for the actual
-        // Sixel bytes, gets stretched to rowsOccupied*RealRowHeightPx real
-        // pixels tall, so the two calculations share rowsOccupied as their
-        // one common cell-count instead of each computing their own version
-        // of "how tall is this". (A first attempt stretched `src` itself
-        // BEFORE computing rowsOccupied from the already-stretched height --
-        // that double-counted the correction, inflated rowsOccupied by the
-        // same ~2.4x factor, and made the cursor jump far past the bottom of
-        // the screen, scrolling "Banquet Hall"/"Flatheadia" out of view --
-        // i.e. it silently reintroduced exactly the R2-6/R2-7 symptom R2-1
-        // had just fixed. Keeping the two Height values independent, tied
-        // together only through the shared rowsOccupied cell-count, avoids
-        // that regression.) Width is left unstretched here: measured
-        // separately at ~9.3px/col vs the assumed 8, close enough that the
-        // mismatch is far less visible than height's, and column advancement
-        // for subsequent text doesn't go through this method at all (only
-        // rows do), so there's no equivalent width regression risk to weigh
-        // against fixing it -- left for a future pass if it still looks off.
+        // against -- not the terminal's REAL rendered glyph size. Encoding
+        // `src` as-is makes an image come out visibly shorter than the number
+        // of rows it's meant to occupy once the terminal actually draws it
+        // (confirmed: Zork Zero's near-full-height pillar images stopped
+        // around 40% down the screen). `rowsOccupied`/`colsOccupied` below are
+        // computed from `src`'s UNSTRETCHED, logical dimensions -- cursor
+        // advancement stays exactly as Bug #70 fixed it. Only `renderImg`,
+        // used SOLELY for the actual Sixel bytes, gets stretched to
+        // rowsOccupied/colsOccupied times the REAL font pixel size, so the
+        // logical and visual sizes share those cell-counts as their one
+        // common reference instead of each computing an independent "how big
+        // is this". (A first attempt stretched `src` itself BEFORE computing
+        // rowsOccupied from the already-stretched height -- that double-
+        // counted the correction, inflated rowsOccupied by the same factor,
+        // and made the cursor jump far past the bottom of the screen,
+        // scrolling "Banquet Hall"/"Flatheadia" out of view -- i.e. it
+        // silently reintroduced exactly the R2-6/R2-7 symptom R2-1 had just
+        // fixed. Keeping the two dimensions independent, tied together only
+        // through the shared cell-counts, avoids that regression.)
+        //
+        // Bug #72 (R2-5 overcorrection, third feedback round): the first
+        // version of this fix used a HARDCODED 19.0 for the real row height,
+        // measured from a screenshot of MY OWN automated wt.exe test window
+        // -- not a property of terminals in general. Alexander's own
+        // interactive terminal apparently uses a different font size, so the
+        // same hardcoded factor overcorrected the crest/room icons the other
+        // way (now visibly taller than wide, having previously been wider
+        // than tall). Replaced with a real, per-session query via
+        // GetRealFontPixelSize() (Win32 GetCurrentConsoleFontEx) instead of a
+        // guessed constant -- see that method for the fallback if the query
+        // itself fails. Width is now stretched too, using the same real
+        // per-session measurement (no longer a guess), for the same reason
+        // height is: column advancement for subsequent text doesn't depend
+        // on this method's output at all, so there's no equivalent
+        // regression risk to weigh against fixing it.
         var rowsOccupied = Math.Max(1, (src.Height + FontPixelHeight - 1) / FontPixelHeight);
-        const double RealRowHeightPx = 19.0;
+        var colsOccupied = Math.Max(1, (src.Width + FontPixelWidth - 1) / FontPixelWidth);
+        var (realColPx, realRowPx) = GetRealFontPixelSize();
         var renderImg = src;
-        var targetH = Math.Max(1, (int)Math.Round(rowsOccupied * RealRowHeightPx));
-        if (targetH != src.Height) renderImg = Resize(src, src.Width, targetH);
+        var targetW = Math.Max(1, (int)Math.Round(colsOccupied * realColPx));
+        var targetH = Math.Max(1, (int)Math.Round(rowsOccupied  * realRowPx));
+        if (targetW != src.Width || targetH != src.Height) renderImg = Resize(src, targetW, targetH);
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
 
         // The terminal positions sixel pixel data starting at the cursor's
