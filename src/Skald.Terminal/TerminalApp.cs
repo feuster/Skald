@@ -584,6 +584,20 @@ public class TerminalIO : IZMachineIO
     protected virtual (string fg, string bg) GetEffectiveThemeColors() =>
         TerminalApp.GetThemeColors(_config.Theme);
 
+    /// <summary>
+    /// Bug #73 hook: called right before ReadLineAsync/ReadCharAsync starts
+    /// blocking for player input -- i.e. right when the person is looking at
+    /// the prompt, about to type. No-op for v3-5 games (TerminalIO itself),
+    /// which have no persistent pinned-window graphics to worry about.
+    /// Overridden by TerminalGraphicIO to redraw window 7's banner/pillars,
+    /// which DECSTBM's scroll region can't protect on its own since they
+    /// span the SAME rows as window 0's scrolling text, just different
+    /// columns -- VT100 scroll regions are always full-row, so anything
+    /// drawn in window 0's scrollable rows drifts away one row at a time as
+    /// text scrolls, no matter how narrow or off to the side it visually is.
+    /// </summary>
+    protected virtual void BeforeBlockingRead() { }
+
     public int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
     public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;
     public bool SupportsColor  => AnsiConsole.Profile.Capabilities.ColorSystem != ColorSystem.NoColors;
@@ -903,6 +917,7 @@ public class TerminalIO : IZMachineIO
         int maxChars, int timeoutMs = 0, CancellationToken ct = default)
     {
         FlushWordBuffer();
+        BeforeBlockingRead();
 
         if (_commandPlayback != null)
         {
@@ -940,6 +955,7 @@ public class TerminalIO : IZMachineIO
         int timeoutMs = 0, CancellationToken ct = default)
     {
         FlushWordBuffer();
+        BeforeBlockingRead();
         char key;
         if (timeoutMs > 0)
         {

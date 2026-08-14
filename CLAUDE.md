@@ -480,35 +480,53 @@ einen konfigurierbaren Override (z.B. `SKALD_REAL_FONT_WIDTH_PX`/`_HEIGHT_PX` En
 neues `config.json`-Feld), NOCH NICHT implementiert -- erst mit konkretem Beleg vom tatsaechlich
 benutzten Terminal, nicht spekulativ.
 
-**NEU UND WICHTIG -- Bug #73 (Punkt 5, Grafiken verschwinden bei Eingabe) -- REPRODUZIERT,
-NICHT GEFIXT, architektonische Lueck, keine Kleinigkeit:** Per Automation-Socket "look" gesendet
-und per Screenshot bestaetigt: Banner (Fenster 7) UND der Kompass verschwinden nach der ERSTEN
-Eingabe VOLLSTAENDIG aus dem sichtbaren Bereich -- nur Textfragmente ("Banq1", "all", vermutlich
-Ueberreste von "Banquet Hall") bleiben zurueck, beide Saeulen bleiben zwar sichtbar, aber ohne
-verbindendes Banner obenrueber. **Ursache (Architektur-Analyse, noch nicht per ZIL/Trace
-abschliessend verifiziert):** Sixel-Grafiken werden als Bilddaten FEST in den Scrollback-Puffer
-des Terminals eingebrannt -- anders als TEXT (das Skald ueber `EffectiveScreenTopRow()`/Bug #37s
-Pinning-Mechanismus bei Bedarf NEU an die aktuelle Scroll-Position schreiben kann) gibt es fuer
-bereits gezeichnete SIXEL-BILDER keinen Mechanismus, der sie nach einem Scroll-Ereignis am
-oberen Rand NEU zeichnet -- sie scrollen einfach mit dem Rest des Puffers weg. Fenster 1s
-Text-Pinning (Bug #37) loest das Problem nur fuer TEXT, nicht fuer die Fenster-7-Bilddekoration
-(Banner/Saeulen) und vermutlich auch nicht fuer den Kompass (ebenfalls Sixel). **Meine bisherige
-gesamte Verifikation dieser Sitzung war NUR auf dem statischen Anfangsbildschirm (Moves: 0) --
-dieses Problem war deshalb bisher unsichtbar.** Ein echter Fix braucht vermutlich: nach jedem
-Erkennen eines Scroll-Ereignisses in Fenster 0 (oder einfacher: proaktiv nach jeder
-Eingabe-Verarbeitung) die zuletzt bekannten Fenster-7- und Fenster-1-Bildinhalte ERNEUT an der
-aktuellen `EffectiveScreenTopRow()`-Position zeichnen -- dafuer muesste Skald sich "merken",
-welche Bilder zuletzt in diesen Fenstern standen (nicht nur einmalig zeichnen und vergessen).
-Das ist eine groessere Architektur-Ergaenzung, kein Einzeiler -- **bewusst NICHT in dieser
-Sitzung hastig umgesetzt**, sondern fuer eine eigene, sorgfaeltige Sitzung vorgemerkt. Naechste
-Schritte: (1) `SKALD_IO_TRACE` waehrend eines Eingabe-Vorgangs aufzeichnen, um zu sehen, ob/wann
-ein Scroll tatsaechlich erkannt wird und was mit Fenster 7/1 in diesem Moment passiert; (2)
-pruefen, ob es bereits einen Hook-Punkt gibt (aehnlich `NotifyLayout()`), an dem ein
-"RedrawPinnedWindows()" sinnvoll eingehaengt werden koennte; (3) klaeren, ob ECHTE V6-
-Interpreter (WinFrotz) hierfuer ein STRUKTURELL ANDERES Modell nutzen (echtes Split-Screen mit
-unabhaengig scrollenden Regionen statt eines einzigen linearen Konsolen-Streams) -- falls ja,
-koennte das eine grundlegendere Ueberarbeitung nahelegen, die ueber einen Redraw-Trigger
-hinausgeht.
+**NEU UND WICHTIG -- Bug #73 (Punkt 5, Grafiken verschwinden bei Eingabe) -- GEFIXT nach
+mehreren Iterationen, live ueber drei aufeinanderfolgende Eingaben verifiziert:**
+
+Zweiteilige Loesung, beide Teile noetig:
+
+1. **DECSTBM-Scroll-Region** (`ApplyWindowLayout`): `\x1b[{top};{bottom}r` beschraenkt, welche
+   Zeilen ueberhaupt auf "Scroll bei Ueberlauf" reagieren -- Textueberlauf in Fenster 0 scrollt
+   dadurch NUR innerhalb Fenster 0s eigener Zeilen, alles darueber ist strukturell dagegen
+   immun. Funktioniert PERFEKT fuer den Banner + Kompass (volle Zeilenbreite, komplett oberhalb
+   von Fenster 0). **Reicht ABER NICHT fuer die Saeulen** -- die sind zwar links/rechts
+   "neben" dem Text, liegen aber in DENSELBEN Zeilen wie der scrollende Fliesstext (nur andere
+   Spalten). VT100-Scroll-Regionen sind IMMER zeilenweise (volle Breite), es gibt keine
+   spaltenweise Ausnahme -- die Saeulen scrollten dadurch trotzdem weg, obwohl sie "nur am Rand"
+   stehen.
+2. **`BeforeBlockingRead()`-Hook** (neue `protected virtual` Methode in `TerminalIO`, aufgerufen
+   aus `ReadLineAsync`/`ReadCharAsync` direkt vor dem Blockieren auf Spielereingabe -- also genau
+   dann, wenn der Mensch den Prompt anschaut und gleich tippt): `TerminalGraphicIO` ueberschreibt
+   sie und zeichnet Fenster 7s Inhalte neu. **Wichtige Erkenntnis unterwegs:** `_windowBuffers`
+   (das bestehende Compositing-System) ist fuer UEBERLAPPENDE Ebenen an DERSELBEN Position
+   gedacht (z.B. die 9 Kompass-Layer) und merkt sich pro Fenster nur das ZULETZT gezeichnete
+   Bild -- fuer Fenster 7 (Banner + zwei RAEUMLICH GETRENNTE Saeulen) reicht das nicht, es haette
+   beim Neuzeichnen nur die zuletzt gezeichnete Saeule zurueckgeliefert (genau das erste
+   Testergebnis dieser Iteration: nur die rechte Saeule kam zurueck). Fix: neue, EIGENSTAENDIGE
+   `_window7History`-Liste, die JEDEN `DrawPicture`-Aufruf fuer Fenster 7 sammelt (nicht nur den
+   letzten), per `_isReplayingWindow7`-Flag gegen rekursives Selbst-Anhaengen waehrend der
+   Wiedergabe abgesichert. **Zweite Erkenntnis unterwegs:** Nicht die GESAMTE Historie sollte
+   wiedergegeben werden -- der Banner (`pic=5`) beginnt bei Zeile 0 und ist bereits vollstaendig
+   von DECSTBM geschuetzt; ihn TROTZDEM neu zu zeichnen uebermalt Fenster 1s Statustext
+   ("Banquet Hall"/"Moves:"/etc.), der NACH dem Banner gezeichnet wird und optisch darauf liegt
+   -- das Neuzeichnen des Banners allein bringt den Text nicht zurueck. Fix: nur Eintraege
+   wiedergeben, deren START-Zeile bei oder unterhalb der Scroll-Grenze liegt (`startRow < top`
+   -> ueberspringen) -- die Saeulen (Start Zeile 5) werden erfasst, der Banner (Start Zeile 0)
+   nicht.
+
+**326/326 Tests gruen. Live verifiziert ueber DREI aufeinanderfolgende Eingaben** ("look",
+"wait", "inventory" per Automation-Socket): Banner, "Banquet Hall"/"Moves: 3"/"Flatheadia"/
+"Score: 0" UND beide Saeulen bleiben durchgehend sichtbar, keine der drei Eingaben liess
+irgendetwas verschwinden.
+
+**Bekannter Rest-Befund nach diesem Fix (verbindet sich mit dem bereits dokumentierten R2-4):**
+Jetzt, da beide Saeulen durchgehend ueber viele Zeilen bestehen bleiben, ist deutlicher sichtbar,
+dass Fliesstext teilweise BIS AN bzw. LEICHT IN die Saeulen hineinreicht (abgeschnittene
+Zeilenenden an beiden Raendern erkennbar). Das ist dasselbe, bereits unter R2-4 dokumentierte
+Fehlen eines rechten (und jetzt sichtbar auch linken) Randabstands -- durch diesen Fix nicht neu
+entstanden, aber jetzt durchgaengiger sichtbar, weil die Saeulen vorher gar nicht bis in diese
+Zeilen bestanden. Naechster Schritt: R2-4 wie bereits dokumentiert angehen (Fenster-0-Breite vs.
+volle Konsolenbreite pruefen, oder symmetrischer Rand -- mit Beleg, nicht spekulativ).
 
 **Noch nicht untersucht (Punkt 2 und 4 aus 0.2d):** Saeulen-Y-Position (setzen innerhalb des
 Banners an statt direkt darunter -- per Crop bestaetigt: Fenster-7-Bild `pic=497`/`498` startet

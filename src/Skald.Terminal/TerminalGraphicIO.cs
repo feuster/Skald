@@ -186,6 +186,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     private readonly Dictionary<int, WindowPictureBuffer> _windowBuffers = new();
+    private readonly List<(int PicNum, byte[] PngData, int X, int Y)> _window7History = new();
+    private bool _isReplayingWindow7;
     private long _drawSeq;
 
     private int ScreenTopRow()
@@ -348,6 +350,57 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     protected override (string fg, string bg) GetEffectiveThemeColors() =>
         _config.Theme == "default" ? ("#1A1A1A", "#B6B6B6") : base.GetEffectiveThemeColors();
+
+    /// <summary>
+    /// Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5): DECSTBM (see
+    /// ApplyWindowLayout) keeps window 7's TOP rows -- the ones entirely
+    /// above window 0 -- structurally immune to scrolling. But Zork Zero's
+    /// pillar images are tall enough to extend DOWN INTO window 0's own
+    /// scrollable rows (same rows, different columns) -- and VT100 scroll
+    /// regions are always full-row, so there is no way to protect "just the
+    /// side columns" of a row that's otherwise scrollable. Every scroll
+    /// event nudges whatever pixels happen to sit in those rows up by one,
+    /// including the pillars, even though window 0's actual TEXT lives in
+    /// different columns of those same rows. Cheapest reliable fix: redraw
+    /// window 7's already-composed content (_windowBuffers already has it --
+    /// no need to re-decode or re-fetch anything) right before the person
+    /// looks at the prompt and starts typing, i.e. after all of this turn's
+    /// scrolling has already happened. Guarded to skip entirely if window 7
+    /// was never drawn (e.g. non-v6 Blorb-less sessions).
+    /// </summary>
+    protected override void BeforeBlockingRead()
+    {
+        if (_window7History.Count == 0) return;
+        var savedActiveWindow = _activeWindow;
+        var savedColumn = _column;
+        _isReplayingWindow7 = true;
+        try
+        {
+            _activeWindow = 7;
+            foreach (var (picNum, pngData, x, y) in _window7History)
+            {
+                // Only entries that START at or below the scrollable
+                // boundary need replaying (the pillars, pic=497/498, start
+                // at row 5) -- the banner (pic=5) starts at row 0 and merely
+                // EXTENDS one row into the boundary (it's 6 rows tall,
+                // window 0 starts at row 5), which isn't worth replaying:
+                // doing so repaints OVER window 1's status text ("Banquet
+                // Hall"/"Moves:"/etc.), drawn AFTER the banner and visually
+                // sitting on top of it, erasing that text without anything
+                // putting it back. Checking the START row rather than the
+                // picture's full extent sidesteps that 1-row edge case.
+                var (_, startRow) = PositionCursor(x, y);
+                if (_scrollRegionTopRow is int top && startRow < top) continue;
+                DrawPicture(picNum, pngData, x, y);
+            }
+        }
+        finally
+        {
+            _isReplayingWindow7 = false;
+            _activeWindow = savedActiveWindow;
+            _column = savedColumn;
+        }
+    }
 
     /// <summary>
     /// Resolves the on-screen origin (0-based row/col, before the fixed
@@ -577,11 +630,60 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (IoTrace.Enabled)
             foreach (var w in windows)
                 IoTrace.Log($"ApplyWindowLayout win={w.Window} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width} (cells: row={(w.Y - 1) / FontPixelHeight} col={(w.X - 1) / FontPixelWidth} rows={Math.Max(1, w.Height / FontPixelHeight)} cols={Math.Max(1, w.Width / FontPixelWidth)})");
+
+        // Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5) -- EXPERIMENT, not yet
+        // confirmed safe to keep: window 7's banner/pillar decoration and
+        // window 1's compass are drawn via Sixel, which gets baked into the
+        // terminal's scrollback at the row it was drawn on -- unlike text,
+        // there is no mechanism that redraws them after window 0's content
+        // scrolls the viewport, so they scroll away and vanish after the
+        // very first player input (confirmed via automation-socket "look").
+        // Trying the standard VT100/ANSI answer to "keep some rows immune to
+        // scrolling" -- DECSTBM (Set Top and Bottom Margins, CSI r) restricts
+        // which rows respond to scroll-on-overflow at all, so text overflow
+        // in window 0 only scrolls WITHIN window 0's own rows, structurally
+        // protecting whatever is above it instead of needing to notice a
+        // scroll happened and redraw. Only applied when window 0's own
+        // top row moved past row 0 (i.e. there IS a reserved area above it
+        // worth protecting) and output isn't redirected (tests/CI).
+        if (!Console.IsOutputRedirected)
+        {
+            var win0 = Array.Find(windows, w => w.Window == 0);
+            if (win0 is not null)
+            {
+                var win0TopRow = (win0.Y - 1) / FontPixelHeight;
+                if (win0TopRow != _scrollRegionTopRow)
+                {
+                    _scrollRegionTopRow = win0TopRow;
+                    var bottom = Math.Max(win0TopRow + 1, Console.WindowHeight);
+                    if (win0TopRow > 0)
+                        Console.Write($"\x1b[{win0TopRow + 1};{bottom}r");
+                    else
+                        Console.Write("\x1b[r");   // no reserved area above window 0 -- release any prior region
+                    if (IoTrace.Enabled) IoTrace.Log($"ScrollRegion set top={win0TopRow + 1} bottom={bottom}");
+                }
+            }
+        }
     }
+
+    private int? _scrollRegionTopRow;
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
         if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} x={x} y={y} win={_activeWindow} pngLen={pngData?.Length ?? -1}");
+        // Bug #73: _windowBuffers (see UpdateWindowBuffer/ComposeAndRender)
+        // is designed for OVERLAPPING layers at the SAME position within a
+        // window (e.g. the compass's 9 stacked PNGs) and only remembers the
+        // most recent merge -- it has no way to represent "three separate,
+        // non-overlapping images" like window 7's banner + left pillar +
+        // right pillar. Keep our OWN full history for window 7 specifically,
+        // purely so BeforeBlockingRead can replay every one of them (not
+        // just whichever was drawn last) after a scroll has carried them
+        // away. Not applied to other windows -- this is the one window
+        // known to need it, and replaying window 0's history would be both
+        // wrong (it's meant to scroll) and unbounded in size.
+        if (_activeWindow == 7 && pngData is not null && !_isReplayingWindow7)
+            _window7History.Add((picNum, pngData, x, y));
         if (pngData is not null)
         {
             var img = Skald.Sound.PngDecoder.Decode(pngData);
