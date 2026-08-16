@@ -84,11 +84,41 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // already an absolute column past the left margin (it was positioned
         // via GetWindowOrigin, which now folds the margin in) -- subtracting
         // the left margin again on top of that would narrow the line twice.
+        //
+        // Bug #74 (R2-4, WinFrotz-Vergleich Runde 2): the above only ever
+        // capped the right edge at ScreenWidth minus set_margins'' right
+        // operand -- but Zork Zero always sends right=0 (confirmed via
+        // SKALD_DEBUG_TOKENISE), so rightAdjusted came out as the full
+        // 120-column screen width, with nothing stopping text from running
+        // into the right pillar. The game DOES separately declare window 0''s
+        // own, narrower extent via window_size/move_window (confirmed via
+        // trace: X=130 W=702 device px, ending at column ~103 -- comfortably
+        // left of the right pillar at column ~106). GetWindowDeclaredRightEdgeCol
+        // reads that boundary directly; if it''s narrower than the
+        // margin-based figure, it wins.
         var rightAdjusted = Math.Max(1, ScreenWidth - GetWindowRightMarginCells(0));
+        if (GetWindowDeclaredRightEdgeCol(0) is int declaredRight)
+            rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, declaredRight));
         var sideFlowWidth = ComputeEffectiveWidth(rightAdjusted, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
         return sideFlowWidth < rightAdjusted
             ? sideFlowWidth
             : Math.Max(1, rightAdjusted - GetWindowLeftMarginCells(0));
+    }
+
+    /// <summary>
+    /// Window 0''s own declared right edge in cells (its move_window X plus
+    /// window_size W, both device-pixel-equivalent per Bug #64''s "one unit
+    /// system" finding -- never Reso-scaled), or null if window 0 has no
+    /// layout yet. See Bug #74 / GetEffectiveWidth for why this matters
+    /// separately from set_margins'' right operand.
+    /// </summary>
+    private int? GetWindowDeclaredRightEdgeCol(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window && w.Width > 0)
+                    return (w.X - 1) / FontPixelWidth + w.Width / FontPixelWidth;
+        return null;
     }
 
     /// <summary>See TerminalIO.AfterLineBreak. Re-indents the just-started row to
