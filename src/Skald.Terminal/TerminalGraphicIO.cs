@@ -100,9 +100,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (GetWindowDeclaredRightEdgeCol(0) is int declaredRight)
             rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, declaredRight));
         var sideFlowWidth = ComputeEffectiveWidth(rightAdjusted, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
+        // Bug #75: subtract the window''s absolute origin column (GetWindowOrigin,
+        // which already folds the left margin in), not the bare left-margin cell
+        // count -- see AfterLineBreak''s Bug #75 comment for the full trace-backed
+        // finding. Must stay consistent with the column AfterLineBreak actually
+        // repositions to, or text would be allowed to run past the right pillar
+        // by exactly the window''s raw origin offset (16 cells, confirmed).
         return sideFlowWidth < rightAdjusted
             ? sideFlowWidth
-            : Math.Max(1, rightAdjusted - GetWindowLeftMarginCells(0));
+            : Math.Max(1, rightAdjusted - GetWindowOrigin(0).col);
     }
 
     /// <summary>
@@ -135,17 +141,94 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             else if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
             {
                 try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
+                PaintRestOfRow(_sideFlowColStart);
                 return;
             }
         }
         // Bug #60 follow-up: no (or no longer any) active side-flow picture --
         // still apply window 0''s persistent left margin (set_margins), so a
         // fresh line lands past the pillar graphic instead of at column 0.
-        var leftMargin = GetWindowLeftMarginCells(0);
-        if (leftMargin > 0)
+        //
+        // Bug #75 (WinFrotz-Vergleich Runde 2, Zeilenumbruch verschluckt die
+        // ersten 2-3 Zeichen): this used to reposition to GetWindowLeftMarginCells
+        // (0) ALONE -- the set_margins indent relative to the window''s own left
+        // edge -- instead of the window''s absolute screen column. Confirmed via
+        // temporary AfterLineBreak-DIAG trace instrumentation: for the "Dimwit is
+        // seated..." paragraph (window 0 origin col=16, left margin=9 cells),
+        // AfterLineBreak set the real cursor to column 9 (realAfter=(9,23))
+        // instead of the correct absolute column 25 (=16+9) -- a deficit of
+        // EXACTLY the window''s own raw origin column, landing 16 columns inside
+        // the left pillar graphic''s column range. "the " then got written
+        // starting there: "t"/"h" fell on pillar-occupied cells (invisible),
+        // "e" landed right at the pillar''s visible edge, and " crowded hall."
+        // continued normally from the correctly-following columns -- exactly
+        // the "first 2-3 characters missing" symptom, reproduced and confirmed
+        // against a fresh WinFrotz reference screenshot. The SAME deficit was
+        // present for every non-side-flow wrapped line (also confirmed for the
+        // pic=2 paragraph, margin=17/origin=33 -> lands at 17), but only
+        // visibly clips text where the wrong column still falls inside the
+        // pillar''s opaque region -- elsewhere it just silently under-indents.
+        // GetWindowOrigin already folds the margin into the window''s own
+        // absolute origin column (see its own doc comment and the side-flow
+        // branch above, which already relies on that): using it here instead
+        // of the bare margin fixes both the visible clipping and the invisible
+        // under-indent in one change. GetEffectiveWidth''s matching fallback
+        // (subtracting the bare margin from the right edge) had the same gap
+        // and is fixed alongside this for consistency -- otherwise the wider,
+        // margin-only WIDTH would let text overrun into the right pillar again
+        // once the start column moved 16 cells to the right.
+        var origin = GetWindowOrigin(0);
+        if (origin.col > 0)
         {
-            try { Console.SetCursorPosition(leftMargin, row); } catch { }
+            try { Console.SetCursorPosition(origin.col, row); } catch { }
         }
+        PaintRestOfRow(origin.col);
+    }
+
+    /// <summary>
+    /// Bug #76 (WinFrotz-Vergleich Runde 2, fleckiger Hintergrund): cells a
+    /// scroll newly exposes at the bottom of window 0''s DECSTBM scroll region
+    /// (Bug #73) come back from Windows Terminal painted with ITS OWN default
+    /// background, not our active True-Colour SGR background -- only cells an
+    /// actual character later gets written to pick up the correct colour,
+    /// which is why the mismatch traced out exactly the shape of printed text
+    /// (confirmed by pixel-sampling a screenshot: text cells measured
+    /// (182,182,182) = the configured #B6B6B6 v6 default bg, untouched cells
+    /// measured (204,204,204) regardless of how early or late in the session
+    /// they were written). Called from AfterLineBreak AFTER the cursor has
+    /// already been repositioned past the left pillar/picture (startCol),
+    /// paints ONLY from there to window 0''s own declared right edge (never
+    /// the screen''s right edge) with plain spaces under the correct SGR
+    /// background, then snaps the cursor back to startCol via CHA (\x1b[{n}G,
+    /// no Win32 call, stays on the current row) so the text that follows
+    /// still lands exactly where AfterLineBreak put it.
+    ///
+    /// An earlier version of this fix ran a bare \x1b[K (erase to the
+    /// SCREEN''S right edge) unconditionally at the top of AfterLineBreak,
+    /// BEFORE repositioning -- confirmed via screenshot to have painted over
+    /// part of the pic=2/pic=216 inline pictures (still sitting at column 0..
+    /// origin.col-1 at that point) and to bleed past the window''s own right
+    /// edge into the right pillar''s columns. Both mistakes are why this is a
+    /// separate, explicitly bounded helper rather than a single escape code.
+    /// </summary>
+    private void PaintRestOfRow(int startCol)
+    {
+        var rightEdge = GetWindowDeclaredRightEdgeCol(0);
+        if (rightEdge is not int edge) return;
+        var count = edge - startCol;
+        if (count <= 0) return;
+        try
+        {
+            var (_, bgHex) = GetEffectiveThemeColors();
+            var hex = bgHex.TrimStart('#');
+            var br = Convert.ToInt32(hex[..2], 16);
+            var bg2 = Convert.ToInt32(hex[2..4], 16);
+            var bb = Convert.ToInt32(hex[4..6], 16);
+            Console.Write($"\x1b[48;2;{br};{bg2};{bb}m");
+            Console.Write(new string(' ', count));
+            Console.Write($"\x1b[{startCol + 1}G");
+        }
+        catch { }
     }
 
     /// <summary>

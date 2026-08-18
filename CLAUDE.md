@@ -2322,6 +2322,8 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 61 | **`TerminalGraphicIO.FontPixelHeight` war `16` (generische PC-Textmode-Annahme 8x16), ZorkZeros Statuszeile rechnet aber nachweislich mit einem 8x8-Einheiten-Raster** (passend zum klassischen MCGA-320x200-Modus, fuer den dieses Spiel gebaut wurde: 200/25 Zeilen = 8px). Per temporaerem `[RAWCURSOR]`-Trace bestaetigt: die zwei Kopfzeilen-Zeilen (Raum-/Koenigreichsname vs. Moves:/Score:) liegen bei rohen Y-Werten `1` und `9` -- 8 Einheiten auseinander. Mit `FontPixelHeight=16` kollabierten `(1-1)/16+1` und `(9-1)/16+1` beide auf Zelle 1, wodurch die zweite Kopfzeile die erste ueberschrieb ("Banquet Hall" wurde von "Moves:" verdraengt und umgekehrt) | `FontPixelHeight` von `16` auf `8` geaendert (jetzt symmetrisch zu `FontPixelWidth=8`). **323/323 Tests gruen.** Live verifiziert (SCREENDUMP): beide Kopfzeilen liegen jetzt auf getrennten Bildschirmzeilen. **Bekannter Rest-Fall (siehe Abschnitt 0.2b Punkt 1):** das Kompass-Icon selbst zeichnet weiterhin bei Spalte 0 statt zentriert -- eigenstaendiges, noch ungeloestes Positionierungsproblem, unabhaengig von diesem Fix |
 | 60 | **Auf Wunsch von Alexander (Vergleich mit WinFrotz-Screenshot):** Skald stapelte Text in Fenster 0 IMMER unter einem inline gezeichneten Bild (`RenderSixel` positionierte den Cursor unconditional auf col=0, row=startRow+rowsOccupied), waehrend WinFrotz/jeder echte v6-Interpreter Text NEBEN das Bild fliessen laesst, solange die Zeile noch im Bild-Bereich liegt. Per SKALD_IO_TRACE bestaetigt: Text begann immer erst unterhalb, nie daneben | `TerminalIO.WriteStyledTracked` nutzt neue `GetEffectiveWidth()`/`AfterLineBreak()`-Hooks statt fest codierter Breite/Spalte-0-Logik; `TerminalGraphicIO` ueberschreibt beide, um Wrap-Breite und Zeilenstart auf den Platz rechts vom Bild zu setzen (nur Fenster 0, mit 20-Spalten-Sicherheitsschwelle fuer breite Banner). Kernlogik als reine `internal static` Methoden ausgelagert + unit-getestet (neues `AssemblyInfo.cs` mit InternalsVisibleTo). Live verifiziert: Text jetzt bei real=(16,0)/(8,0) statt (0,6)/(0,4). **320/320 Tests gruen**. Nachtrag: `PrintLine()` (@new_line, Absatzumbrueche) rief `AfterLineBreak()` nicht auf, wodurch Absatzwechsel INNERHALB eines Bild-Bereichs faelschlich auf Spalte 0 zurueckfielen -- gefixt, live erneut verifiziert, Commit `97e7c14` Nachtrag 1: `PrintLine()` (@new_line) rief `AfterLineBreak()` nicht auf, Absatzumbrueche innerhalb eines Bildes fielen auf Spalte 0 zurueck -- gefixt. Nachtrag 2 (Alexander meldete Statusleiste fehlt/Text zerrissen/Cursor falsch): zwei Fenster-0-Bilder mit y=1 zielten beide auf dieselbe noch nicht weggescrollte Zeile (EffectiveScreenTopRow), da Side-Flow weniger vertikalen Platz verbraucht -- zweites Bild ueberschrieb noch sichtbaren Side-Flow-Text des ersten. Fix: neues `_maxWin0Row`-High-Water-Mark-Feld + `ClampTargetRowPastHighWaterMark()`, zwingt jedes Fenster-0-Bild dazu nie eine bereits beschriebene Zeile zu treffen. **323/323 Tests gruen**, Commits `97e7c14`/`0186598`/`ed43a42` |
 | 59 | **Folgefehler zu #58, gefunden per direktem Quellcode-Vergleich mit Frotz (`src/common/variable.c`):** (1) `Op_PushStack` verzweigte IMMER `true` bei erfolgreichem Schreiben; Frotz verzweigt auf `spare` NACH dem Dekrement -- beim Belegen des letzten freien Slots wird der Wert geschrieben, aber `branch(false)` gemeldet. (2) `Op_PopStack` (Verwerfen von N Elementen) SUBTRAHIERTE `count` von `spare` statt zu ADDIEREN (Frotz: `size += zargs[0]`) -- exakt umgekehrt. ZorkZeros Generalized-Parser-Schleife verbrauchte dadurch Stack-Kapazitaet nur, aber gab sie beim Verwerfen gescheiterter Kandidaten nie zurueck, wodurch ein fest dimensionierter User-Stack (Kapazitaet 20) beim Verarbeiten eines EINZIGEN Wortes wie 'look' volllief (360 Pushes vs. 222 Pulls beobachtet) und `push_stack` fehlschlug -- direkte Ursache von Bug #58s Restproblem. Diagnoseweg: `apt-get install frotz` + `dfrotz` als externer Referenzinterpreter bewies zweifelsfrei einen echten Skald-Bug; selbst kompilierter `txd`-Disassembler (aus `github.com/ecliptik/ztools`) legte die ZIL-Routinen offen; gezielte Laufzeit-Sonden lokalisierten den erschoepften Stack; direkter Vergleich mit `github.com/DavidGriffith/frotz`s Quellcode deckte die beiden exakten Vorzeichen-/Branch-Fehler auf | `Op_PushStack` verzweigt jetzt auf `spare != 0` NACH dem Dekrement. `Op_PopStack` addiert `count` zu `spare`. 3 neue Tests. **314/314 Tests gruen.** LIVE VERIFIZIERT: `look`/`wait`/`hide under table`/`stand up`/`take parchment` funktionieren jetzt fehlerfrei; komplette Megaboz-Szene laeuft durch; **Prolog-Uebergang erstmals erreicht** (Titelbild + echte Spielwelt "Great Hall"/"Entrance Hall"). Bug #53 (Kompass) zeigt nach mehreren Raumwechseln keine Gelb/Schwarz-Kollaps mehr (170-445 einzigartige Farben) -- vermutlich als Nebeneffekt mitbehoben, aber noch nicht mit frischem `SKALD_IO_TRACE` re-verifiziert, siehe Abschnitt 0.3 |
+| 75 | `AfterLineBreak()`'s no-side-flow fallback repositioned wrapped lines to `GetWindowLeftMarginCells(0)` alone (the set_margins indent relative to the window's own left edge) instead of the window's absolute screen column -- missing the window's own raw origin offset (16 cells, from window_size/move_window's X). Confirmed via temporary trace instrumentation: for the "Dimwit is seated..." paragraph (origin col=16, margin=9), the real cursor landed at column 9 instead of the correct 25 (=16+9). Wherever the wrong column still fell inside the left pillar's opaque region, the first 2-3 characters of the wrapped line silently vanished -- confirmed directly against a fresh WinFrotz reference screenshot (round 3 of the comparison): "carries across" -> next line missing "th" from "the crowded hall", "A" -> missing "de" from "dedication", "the scullery," -> missing "ser" from "servant". Elsewhere (e.g. the pic=2 paragraph, margin=17/origin=33) the identical 16-cell deficit just silently under-indented text with no visible clipping, since the pillar's opaque region didn't reach that far -- same root cause, different visual impact depending on how close the wrong column landed to the pillar's edge | `AfterLineBreak`'s fallback and `GetEffectiveWidth`'s matching fallback both switched from `GetWindowLeftMarginCells(0)` to `GetWindowOrigin(0).col` (which already folds the margin into the window's own absolute origin column, exactly like the pre-existing side-flow branch using `_sideFlowColStart` already did) -- keeping the repositioned column and the width calculation consistent with each other, otherwise text would run 16 columns past the true right pillar again. No dedicated unit test (pure console/cursor interaction, same as other `TerminalGraphicIO` positioning bugs -- verified live instead). Build: 0 errors, **326/326 tests green** (unchanged). **Live verified against the WinFrotz reference screenshot: all three previously-clipped lines now render in full, correctly left-aligned with the paragraph's other wrapped lines** |
+| 76 | Cells a scroll newly exposes at the bottom of window 0's DECSTBM scroll region (Bug #73) came back from Windows Terminal painted with its own default background, not Skald's active True-Colour SGR background -- only cells an actual character later got written to picked up the correct colour. Confirmed by pixel-sampling a screenshot: text cells measured (182,182,182) = the configured #B6B6B6 v6 default bg, untouched cells measured (204,204,204) regardless of how early or late in the session they were written -- visible as patchy grey rectangles trailing exactly the shape of printed text against an otherwise uniform light background, matching Alexander's WinFrotz-comparison finding | New `PaintRestOfRow(startCol)` helper, called from `AfterLineBreak` AFTER the cursor is repositioned past the left pillar/picture, paints from there to window 0's own declared right edge (`GetWindowDeclaredRightEdgeCol`, never the screen's right edge) with plain spaces under the correct background SGR, then snaps the cursor back via CHA (`\x1b[{n}G`, no Win32 call, stays on the current row -- can't race per Bug #46). First attempt (a bare `\x1b[K` unconditionally at the very top of `AfterLineBreak`, before repositioning) was wrong on two counts, both caught by screenshot before committing: it erased from column 0 -- still under the still-undrawn inline picture at that point in the call -- visibly wiping part of pic=2/pic=216's artwork; and `\x1b[K` erases to the *screen's* right edge, which would have painted over the right pillar too. Build: 0 errors, **326/326 tests green**. **Live verified: background now uniformly (182,182,182) across the entire window 0 content area -- both paragraphs and previously-blank rows alike -- both inline pictures fully intact** |
 
 ---
 
@@ -2671,3 +2673,54 @@ sofortige Fortsetzung. Falls Alexander weitere Abweichungen findet (z.B. Rosette
 genauerem Hinsehen, oder Bild 481s tatsaechlicher Zweck), frisch per SKALD_IO_TRACE/Screenshot
 verifizieren, nicht aus dieser Doku heraus spekulieren. Ansonsten: normale Weiterentwicklung
 (TLH-Sound-Timing, weitere Spieldurchgaenge auf neue Bugs, `ClaudeTools/`-Tracking-Entscheidung).*
+
+---
+
+## 20. Sitzungsstand nach Bug #75/#76 (aktuellster Stand -- ueberschreibt die Zusammenfassung oben, die noch bei #67/#68 steht)
+
+**WICHTIG fuer den naechsten Chat: dieser Abschnitt UND Abschnitt 0.2c/0.2d spiegeln den Stand
+VOR dieser Sitzung. Die Bug-Tabelle in Abschnitt 16 (Eintraege #75, #76, ganz am Ende) ist die
+aktuelle Wahrheit fuer diese beiden Themen.**
+
+**config.json `"theme"` steht jetzt dauerhaft auf `"default"`** (nicht mehr `"green"`) --
+**explizite Anweisung von Alexander in dieser Sitzung, NICHT zurueckstellen.** Vorherige
+Sitzungen (Bug #67) hatten "default" nur TEMPORAER fuer Screenshot-Vergleiche gesetzt und
+danach immer zurueckgesetzt -- das gilt ab jetzt nicht mehr.
+
+Alexander lieferte einen neuen WinFrotz-Referenz-Screenshot (Banquet Hall, Moves:0) fuer eine
+dritte Vergleichsrunde. Direkt gefunden und BEHOBEN (beide live gegen den Referenz-Screenshot
+verifiziert, siehe Abschnitt 16 fuer die volle Befundkette):
+
+- **Bug #75:** Zeilenumbrueche ausserhalb eines Bild-Side-Flows (z.B. der "Dimwit is seated..."-
+  Absatz) verschluckten die ersten 2-3 Zeichen -- `AfterLineBreak` nutzte `GetWindowLeftMarginCells`
+  allein statt `GetWindowOrigin(0).col`, ein Defizit von genau 16 Zellen (dem rohen
+  Fenster-Ursprungs-Offset). Gefixt.
+- **Bug #76:** Fleckiger Hintergrund (dunkleres Grau nur hinter tatsaechlich geschriebenem Text)
+  -- von einem Scroll neu freigelegte Zellen am unteren Rand von Fenster 0s DECSTBM-Scroll-Region
+  kamen mit Windows Terminals EIGENEM Default-Hintergrund zurueck, nicht mit Skalds aktiver SGR-
+  Hintergrundfarbe. Gefixt ueber neue `PaintRestOfRow`-Hilfsmethode (NACH Cursor-Repositionierung,
+  nur bis zur eigenen Fensterkante -- ein erster Versuch mit ungeschuetztem `\x1b[K` VOR der
+  Repositionierung uebermalte Teile der Bild-Icons und waere bis zur rechten Saeule gelaufen;
+  per Screenshot erkannt und korrigiert, BEVOR es committet wurde).
+
+**Aus derselben Vergleichsrunde noch offen (nicht angefasst in dieser Sitzung, Reihenfolge nicht
+festgelegt):**
+- **R2-2, Kompass-Farben:** saettigtes Cyan/Magenta/Weiss statt gedeckter Braun-/Grautoene mit
+  lesbarem W/E/S -- deckt sich mit dem alten Befund "pic=5-Medaillon vs. 9-Ebenen-Overlay-Versatz",
+  noch nicht erneut mit frischem Trace untersucht in dieser Sitzung.
+- Roter Fleck (pic=481) neben dem Kompass -- in der Referenz nicht sichtbar; alter Befund
+  ("bewusst separates Element, Zweck ungeklaert") noch nicht in dieser Sitzung neu geprueft.
+- Saeulen-Y-Position ggue. Banner (beginnen sie exakt an der Banner-Unterkante oder leicht
+  darueber versetzt?) -- in den Screenshots dieser Sitzung visuell unauffaellig, aber nicht
+  pixelgenau nachgemessen.
+- Bug #73 (Grafiken verschwinden bei Spielereingabe) -- Fix von voriger Sitzung, in DIESER
+  Sitzung noch nicht durch eine echte Eingabe am aktuellen Codestand re-verifiziert.
+
+**Empfehlung fuer den naechsten Schritt:** Kompass (R2-2) als naechstes angehen -- groesster
+verbleibender visueller Unterschied zur Referenz. Ground-Truth-Komposit-Technik aus Abschnitt
+0.4 (falls noch vorhanden/relevant) bzw. frischer SKALD_IO_TRACE fuer die neun
+`DrawPicture pic=17/10/11/20/13/22/15/24/481 win=1`-Aufrufe ist der etablierte Einstiegspunkt --
+nicht spekulativ patchen. Danach roten Fleck (481) und Saeulen-Y-Position pruefen, dann Bug #73
+per echter Eingabe re-verifizieren, bevor die gesamte Liste als geschlossen gilt (Methodik:
+alle Punkte muessen gemeinsam in EINEM finalen Screenshot bestehen).
+
