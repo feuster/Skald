@@ -141,7 +141,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             else if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
             {
                 try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
-                PaintRestOfRow(_sideFlowColStart);
+                PaintWindow0Rows(row, row, _sideFlowColStart);
                 return;
             }
         }
@@ -182,51 +182,69 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             try { Console.SetCursorPosition(origin.col, row); } catch { }
         }
-        PaintRestOfRow(origin.col);
+        PaintWindow0Rows(row, row, GetWindowRawOriginCol(0));
     }
 
     /// <summary>
-    /// Bug #76 (WinFrotz-Vergleich Runde 2, fleckiger Hintergrund): cells a
-    /// scroll newly exposes at the bottom of window 0''s DECSTBM scroll region
-    /// (Bug #73) come back from Windows Terminal painted with ITS OWN default
-    /// background, not our active True-Colour SGR background -- only cells an
-    /// actual character later gets written to pick up the correct colour,
-    /// which is why the mismatch traced out exactly the shape of printed text
-    /// (confirmed by pixel-sampling a screenshot: text cells measured
-    /// (182,182,182) = the configured #B6B6B6 v6 default bg, untouched cells
-    /// measured (204,204,204) regardless of how early or late in the session
-    /// they were written). Called from AfterLineBreak AFTER the cursor has
-    /// already been repositioned past the left pillar/picture (startCol),
-    /// paints ONLY from there to window 0''s own declared right edge (never
-    /// the screen''s right edge) with plain spaces under the correct SGR
-    /// background, then snaps the cursor back to startCol via CHA (\x1b[{n}G,
-    /// no Win32 call, stays on the current row) so the text that follows
-    /// still lands exactly where AfterLineBreak put it.
+    /// Bug #76 (WinFrotz-Vergleich Runde 2, fleckiger Hintergrund) + Bug #77
+    /// (dieselbe Ursache, zweite Fundstelle: Alexander bestaetigte per Pixel-
+    /// Vergleich, dass "Hintergrundfarbe und Texthintergrund zwei
+    /// unterschiedliche Grautoene sind" NACH dem #76-Fix -- eine systematische
+    /// Kartierung (gray value 182 vs 204 ueber den gesamten Screenshot, nicht
+    /// nur Stichproben) zeigte: der Fix wirkte NUR fuer Zeilen, die durch
+    /// AfterLineBreak liefen (Wortumbruch). Der Bereich UNTER einem Bild
+    /// (z.B. zwischen dem Ende des pic=2-Icons und der naechsten Zeile
+    /// "Banquet Hall", die per EXPLIZITEM @set_cursor erreicht wird, nicht per
+    /// Umbruch) blieb rot/falsch, weil SetCursor/SetWindow denselben Scroll-
+    /// Fuellfarben-Effekt ausloesen koennen, aber NIE PaintRestOfRow aufriefen.
+    /// Cells a scroll newly exposes at the bottom of window 0''s DECSTBM scroll
+    /// region (Bug #73) come back from Windows Terminal painted with ITS OWN
+    /// default background, not our active True-Colour SGR background -- only
+    /// cells an actual character later gets written to pick up the correct
+    /// colour, which is why the mismatch traces out exactly the shape of
+    /// printed text (confirmed by pixel-sampling a screenshot: text cells
+    /// measured (182,182,182) = the configured #B6B6B6 v6 default bg, untouched
+    /// cells measured (204,204,204)).
     ///
-    /// An earlier version of this fix ran a bare \x1b[K (erase to the
-    /// SCREEN''S right edge) unconditionally at the top of AfterLineBreak,
-    /// BEFORE repositioning -- confirmed via screenshot to have painted over
-    /// part of the pic=2/pic=216 inline pictures (still sitting at column 0..
-    /// origin.col-1 at that point) and to bleed past the window''s own right
-    /// edge into the right pillar''s columns. Both mistakes are why this is a
-    /// separate, explicitly bounded helper rather than a single escape code.
+    /// Paints EVERY row from <paramref name="fromRow"/> to <paramref name="toRow"/>
+    /// (inclusive, screen-absolute rows) from <paramref name="startCol"/> to
+    /// window 0''s own declared right edge (never the screen''s right edge --
+    /// an earlier version of this fix ran a bare \x1b[K unconditionally,
+    /// confirmed via screenshot to paint over inline pictures and bleed into
+    /// the right pillar, see the old single-row PaintRestOfRow this replaces)
+    /// with plain spaces under the correct background SGR, then restores
+    /// whatever cursor position the CALLER had already set (all three call
+    /// sites -- AfterLineBreak, SetCursor, SetWindow -- position the cursor
+    /// themselves first; this only fills in the background behind/around
+    /// that, it never decides where the next character actually gets typed).
+    /// A no-op if fromRow &gt; toRow (nothing to catch up on) or window 0 has
+    /// no layout yet.
     /// </summary>
-    private void PaintRestOfRow(int startCol)
+    private void PaintWindow0Rows(int fromRow, int toRow, int startCol, int? endCol = null)
     {
-        var rightEdge = GetWindowDeclaredRightEdgeCol(0);
+        if (fromRow > toRow) return;
+        var rightEdge = endCol ?? GetWindowDeclaredRightEdgeCol(0);
         if (rightEdge is not int edge) return;
         var count = edge - startCol;
         if (count <= 0) return;
         try
         {
+            var (curCol, curRow) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
             var (_, bgHex) = GetEffectiveThemeColors();
             var hex = bgHex.TrimStart('#');
             var br = Convert.ToInt32(hex[..2], 16);
             var bg2 = Convert.ToInt32(hex[2..4], 16);
             var bb = Convert.ToInt32(hex[4..6], 16);
-            Console.Write($"\x1b[48;2;{br};{bg2};{bb}m");
-            Console.Write(new string(' ', count));
-            Console.Write($"\x1b[{startCol + 1}G");
+            var spaces = new string(' ', count);
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"\x1b[48;2;{br};{bg2};{bb}m");
+            for (var row = fromRow; row <= toRow; row++)
+            {
+                sb.Append($"\x1b[{row + 1};{startCol + 1}H");
+                sb.Append(spaces);
+            }
+            sb.Append($"\x1b[{curRow + 1};{curCol + 1}H");
+            Console.Write(sb.ToString());
         }
         catch { }
     }
@@ -531,6 +549,32 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         return (0, 0);
     }
 
+    /// <summary>
+    /// Bug #77 follow-up: same as <see cref="GetWindowOrigin"/> but WITHOUT
+    /// folding in the window''s set_margins left indent -- i.e. the column
+    /// immediately after the decorative pillar graphic itself, regardless of
+    /// how far any particular paragraph''s text is additionally inset from
+    /// it. GetWindowOrigin''s column is right for POSITIONING TEXT (which
+    /// should respect the current margin), but wrong as the left edge for
+    /// PaintWindow0Rows''s background fill: margins change per paragraph
+    /// (confirmed Bug #75: 17 cells beside pic=2, 9 beside pic=216), so
+    /// painting from the margin-adjusted column left a strip between the
+    /// pillar and the actual text start -- e.g. the space below/right of an
+    /// inline picture, where no text ever lands -- permanently at Windows
+    /// Terminal''s wrong scroll-fill grey (204) instead of the configured
+    /// background. Confirmed via a full-screenshot grey-value map (not just
+    /// point samples, which initially gave a false all-clear): a solid red
+    /// block traced out exactly that strip, unchanged across repeated runs.
+    /// </summary>
+    private int GetWindowRawOriginCol(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window)
+                    return (w.X - 1) / FontPixelWidth;
+        return 0;
+    }
+
     /// <summary>Width (in character cells) of the given window from the latest layout snapshot, converted from the real pixel width WindowManager stores (see Bug #48), MINUS left+right margins (Bug #60 follow-up -- see CLAUDE.md: ZorkZero calls set_margins on window 0 to inset text from the decorative pillar graphics, e.g. left=64px; this was tracked in WindowManager/WindowLayout but never actually applied by the terminal renderer). Falls back to the full screen width.</summary>
     private int GetWindowWidth(int window)
     {
@@ -661,11 +705,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var targetRow = Math.Max(0, EffectiveScreenTopRow() + rowOrigin + row - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={EffectiveScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            // Bug #77: read the row we're jumping FROM before moving, so any
+            // window-0 rows this jump skips over (e.g. the gap between an
+            // inline picture's last row and the next @set_cursor-positioned
+            // heading, which never passes through AfterLineBreak) still get
+            // the correct background painted -- see PaintWindow0Rows's doc
+            // comment for the full finding. Only forward jumps are painted
+            // (backward ones re-visit rows that were already handled when
+            // the cursor first reached them).
+            var jumpFromRow = _activeWindow == 0 ? IoTrace.SafeCursorTop() : -1;
             Console.SetCursorPosition(targetCol, targetRow);
             // See Bug #38: keep the shared word-wrap column tracker in sync with
             // the real cursor position so the next Print() doesn't insert a
             // spurious wrap newline based on stale state from a different window.
             _column = targetCol;
+            if (_activeWindow == 0 && targetRow > jumpFromRow)
+            {
+                PaintWindow0Rows(Math.Max(jumpFromRow, EffectiveScreenTopRow() + rowOrigin), targetRow, GetWindowRawOriginCol(0));
+            }
             if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) realAfter={IoTrace.Cursor()}");
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) EXCEPTION {ex.Message}"); }
@@ -717,6 +774,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // 1-based row/col for ANSI CUP.
             try { Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H"); Console.Out.Flush(); } catch { }
             _column = targetCol;
+            // Bug #77: re-entering window 0 (e.g. after the player''s input
+            // prompt in window 1/7) can land on a row that was never painted
+            // with the correct background -- same underlying cause as
+            // PaintWindow0Rows's other two call sites, just a third place the
+            // cursor can jump to a window-0 row without going through
+            // AfterLineBreak first.
+            PaintWindow0Rows(targetRow, targetRow, Math.Max(targetCol, GetWindowRawOriginCol(0)));
         }
 
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
@@ -840,6 +904,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     var rowAfter    = IoTrace.SafeCursorTop();
                     var rowsOccupied = Math.Max(1, rowAfter - row);
                     _maxWin0Row = Math.Max(_maxWin0Row, rowAfter - 1);
+                    // Bug #77 (last gap): PositionCursor already painted the
+                    // picture''s FIRST row left of it before the picture was
+                    // rendered -- but a multi-row picture (e.g. pic=216, the
+                    // small room icon) occupies rowsOccupied rows, and rows
+                    // 2..rowsOccupied were never separately visited by
+                    // anything that paints, since the picture itself covers
+                    // their picture-column range and nothing else moves the
+                    // cursor through them. Painting now, AFTER the picture is
+                    // already on screen, is safe as long as it''s bounded to
+                    // col..edge (this picture''s own columns), never touching
+                    // startCol..col where the picture pixels actually sit.
+                    if (rowsOccupied > 1)
+                        PaintWindow0Rows(row + 1, rowAfter - 1, GetWindowRawOriginCol(0), col);
                     var sideFlowCol = col + cellWidth;
                     // Only flow text beside the picture if that leaves a reasonably
                     // usable column count -- a near-full-width banner/title image
@@ -913,6 +990,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // before changing the cursor position, ensures all prior buffered
         // output is physically sent first.
         Console.Out.Flush();
+        var jumpFromRow = _activeWindow == 0 ? IoTrace.SafeCursorTop() : -1;
         try
         {
             // Per spec: a value of 0 for x or y means "use the CURRENT cursor
@@ -985,6 +1063,17 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // or to ComposeOverlapping's union position if another window's
             // buffer overlaps this one (Bug #52).
             Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H");
+            // Bug #77: same background-painting gap as SetCursor/SetWindow --
+            // DrawPicture''s own PositionCursor call is a FOURTH place the
+            // cursor can jump to a window-0 row without going through
+            // AfterLineBreak, e.g. the small room icon (pic=216) drawn right
+            // after the "Banquet Hall" heading. Painting BEFORE the picture
+            // itself is rendered (by the caller, right after this returns) is
+            // safe -- whatever picture pixels land on top simply overwrite
+            // the flat background colour painted here, same as painting the
+            // background of a fresh text row before any text is written to it.
+            if (_activeWindow == 0 && syv != 0 && targetRow > jumpFromRow)
+                PaintWindow0Rows(Math.Max(jumpFromRow, EffectiveScreenTopRow() + rowOrigin), targetRow, GetWindowRawOriginCol(0));
             // Do NOT call Console.SetCursorPosition here — see above.
             return (targetCol, targetRow);
         }
