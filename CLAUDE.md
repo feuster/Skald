@@ -707,7 +707,116 @@ unten als "fertig" gelten.
 
 ---
 
-### 0.3 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
+### 0.3 AKTUELLER STAND (nach Bug #77) — HIER ZUERST LESEN
+
+**Dieser Abschnitt ersetzt/ueberschreibt alle aelteren Status-Angaben im Dokument** (die Abschnitte
+"0.3-Archiv-2" und "0.3-vorherige-Sitzung" weiter unten sowie "0.2b"/"0.2c" — deren FUNDE und
+TECHNIKEN bleiben gueltig und lesenswert, aber ihre STATUS-Angaben "noch offen"/"nicht gefixt"
+sind veraltet. Dieser Abschnitt hier ist der einzige verlaessliche aktuelle Stand.**
+
+**Zuletzt gepusht:** Commit `817dd27` (Bug #77), davor `4a8cfc2` (Bug #75+#76), beide auf
+`origin/main` (verifiziert via `git fetch` + `git log origin/main`). **326/326 Tests gruen.**
+
+**config.json `"theme"` steht auf `"default"` — DAUERHAFT, nicht `"green"`.** Explizite Anweisung
+von Alexander in der Sitzung, in der Bugs #75-#77 gefixt wurden ("lass das theme auf default").
+NICHT zurueckstellen, auch nicht am Ende einer Sitzung, auch nicht nur "testweise".
+
+**Diese Sitzung (WinFrotz-Vergleichsrunde 3, neuer Referenz-Screenshot der Banquet-Hall-Szene,
+vom Nutzer als Bild hochgeladen — NICHT auf der Platte gespeichert, s. Hinweis am Ende dieses
+Abschnitts) fand und behob:**
+- **Bug #75:** Umgebrochene Zeilen ausserhalb eines Bild-Side-Flows verschluckten die ersten 2-3
+  Zeichen (`AfterLineBreak` nutzte `GetWindowLeftMarginCells` statt `GetWindowOrigin(0).col`, ein
+  Defizit von exakt 16 Zellen). Gefixt, live verifiziert.
+- **Bug #76 + #77 (zwei Runden noetig):** Fleckiger Hintergrund. #76 fixte nur den
+  `AfterLineBreak`-Pfad; Alexander meldete direkt danach zu Recht, dass es noch nicht einheitlich
+  war. Eine VOLLFLAECHIGE Screenshot-Grauwert-Diff-Karte (Python/PIL, nicht nur Stichproben — eine
+  erste Stichprobe gab faelschlich Entwarnung) deckte drei weitere Cursor-Sprung-Stellen auf
+  (`SetCursor`, `SetWindow`-Wiedereintritt, `PositionCursor`), die nie gemalt hatten, plus eine
+  zweite Luecke (Malen ab der Margin-Spalte statt der rohen Fensterkante). Alle vier gefixt.
+  **Vollstaendig verifiziert:** kompletter Fenster-0-Inhaltsbereich jetzt durchgehend `#B6B6B6`.
+  Volle technische Details zu beiden: Abschnitt 16, Eintraege #75/#76/#77.
+
+**Diagnose-Technik, die sich in dieser Sitzung bewaehrt hat:** Eine screenshot-weite Farbwert-
+Kartierung (jeden Pixel klassifizieren: erwarteter Wert vs. abweichender Wert, als Karte
+visualisieren, z.B. gruen/rot) ist VERLAESSLICHER als Einzelpunkt-Stichproben — eine Stichprobe
+kann zufaellig in einem bereits korrekten Fleck landen und faelschlich Entwarnung geben (ist in
+dieser Sitzung genau so passiert). Bei aehnlichen "sieht an manchen Stellen falsch aus"-Meldungen
+kuenftig zuerst so eine Karte erstellen, bevor man einen Fix fuer vollstaendig haelt.
+
+**Hinweis zum WinFrotz-Referenz-Screenshot:** Alexander hat in dieser Sitzung einen neuen
+Referenz-Screenshot (Banquet Hall, Moves:0, WinFrotz) direkt im Chat hochgeladen. Der lag NUR im
+Kontext dieses Chats vor und wurde NICHT auf der Platte gespeichert — ein neuer Chat hat ihn nicht
+automatisch verfuegbar. Alle relevanten Beobachtungen daraus (exakter Text, Layout, Farben) sind
+in diesem Abschnitt sowie in Abschnitt 16 (#75/#76/#77) und den offenen Punkten unten schriftlich
+festgehalten. Falls fuer die verbleibenden Punkte (v.a. Kompass-Farben) ein erneuter visueller
+Abgleich noetig ist: Alexander bitten, den Screenshot erneut hochzuladen, oder ihn selbst dauerhaft
+unter z.B. `C:\AI\Skald\ClaudeTools\winfrotz-reference-banquethall.png` ablegen, damit kuenftige
+Sitzungen ihn direkt lesen koennen.
+
+---
+
+**OFFENE PUNKTE aus der WinFrotz-Vergleichsrunde — mit naechstem Schritt:**
+
+1. **R2-2, Kompass-Farben (vermutlich wichtigster verbleibender Punkt):** Fenster-1-Kompass zeigt
+   sattes Cyan/Magenta/Weiss statt gedeckter Braun-/Grautoene mit lesbarem N/S/E/W.
+   **Bereits geklaert** (nicht nochmal von vorne anfangen):
+   - Kein Compositing-Problem: `SKALD_IO_TRACE`-Suche nach `ComposeAndRender` zeigte `layers=2`
+     beim Kompass-Rendering — Fenster 1 (die 8 Overlay-Sterne + `pic=481`) UND Fenster 7
+     (`pic=5`, das Bannerbild mit dem eingebauten korrekten Braun-Kompass) werden zusammengefuehrt.
+   - Kein PNG-Decoder-Problem: Alpha-Werte der 8 Overlay-Bilder direkt per PowerShell/
+     `Skald.Sound.dll` (`Add-Type` + `PngDecoder.Decode`) gegen eine unabhaengige Python/PIL-
+     Dekodierung geprueft — identisch (77-98 opake von 1800 Pixeln je Ebene, Rest transparent).
+   - Die Positions-/Skalierungslogik ist im Prinzip korrekt: ein Ground-Truth-Komposit (Technik
+     aus Abschnitt 0.4), von Hand in Python/PIL nachgebaut — `pic=5` (320x34 nativ) als Basis,
+     die 8 Overlay-Bilder (je 45x40 nativ) bei nativem Offset **(138, 0)** darueber gelegt — sieht
+     EXAKT wie die WinFrotz-Referenz aus. Dieser Offset wurde abgeleitet aus den tatsaechlichen
+     `SKALD_IO_TRACE`-Koordinaten: Overlays bei device `(415,2)` in Fenster 1, `pic=5` bei device
+     `(1,1)` in Fenster 7, beide Fenster bei Y=1/X=1 verankert, Skalierungsfaktor 3x (960/320)
+     -> relativer device-Offset (414,1) / 3 ≈ native (138, 0).
+   - **Naechster Schritt:** Frischen `SKALD_IO_TRACE` fuer genau den Kompass-Zeitraum ziehen und
+     nach `ComposeAndRender`/`WindowBuffer`-Log-Zeilen suchen, die die TATSAECHLICH zur Laufzeit
+     berechnete Position/Groesse des zusammengefuehrten Bildes zeigen — dann mit dem oben
+     dokumentierten erwarteten Wert (native Offset (138,0) auf 320x34-Canvas, bzw. dessen 3x-
+     skaliertes device-Aequivalent) abgleichen. Die Abweichung (falscher Offset? falsche
+     Skalierung? falsche Layer-Reihenfolge beim Merge?) sollte sich daraus direkt ablesen lassen.
+     NICHT spekulativ patchen, bevor diese Zahlen vorliegen.
+
+2. **Roter Fleck (`pic=481`) neben dem Kompass:** in der WinFrotz-Referenz nicht sichtbar, in
+   Skald als auffaelliges rotes Rechteck sichtbar. Alter Befund aus einer frueheren Sitzung:
+   "10x7px opakes dunkelrotes Rechteck bei einer vom Kompass-Overlay ABWEICHENDEN Position —
+   vermutlich ein bewusst separates Element (Marker/Indikator?), Zweck nicht geklaert." In dieser
+   Sitzung nicht erneut untersucht. **Naechster Schritt:** Zuerst klaeren, ob es ueberhaupt
+   sichtbar sein SOLLTE an dieser Spielstelle (evtl. zeigt WinFrotz es nur in einem anderen
+   Spielzustand, oder es ist absichtlich unauffaellig gefaerbt/positioniert) — dazu den Referenz-
+   Screenshot nochmal sehr genau um die Kompass-Region herum absuchen (leicht zu uebersehen bei
+   aehnlicher Farbe zum Banner). Falls es dort wirklich fehlt: `pic=481`s Farbpalette/Alpha per
+   PngDecoder direkt pruefen (analog zur Kompass-Diagnose oben), dann Zielposition im Vergleich
+   zur Referenz messen.
+
+3. **Saeulen-Y-Position gegenueber dem Banner:** ein frueherer Befund vermutete, die Saeulen
+   (Fenster 7, `pic=497`/`pic=498`) beginnen leicht INNERHALB des Banners statt exakt an dessen
+   Unterkante. In den Screenshots dieser Sitzung visuell unauffaellig, aber NICHT pixelgenau
+   nachgemessen. **Naechster Schritt:** Frischen Screenshot (Theme bereits `default`) praezise
+   croppen und die exakte Pixel-Y-Position von Banner-Unterkante vs. Saeulen-Oberkante messen
+   (analog zur Pixel-Sampling-Methode, die fuer Bug #76/#77 genutzt wurde), gegen den WinFrotz-
+   Referenz-Screenshot vergleichen.
+
+4. **Bug #73 (Grafiken verschwinden bei Spielereingabe) — Re-Check aussteht:** Der Fix ist von
+   einer frueheren Sitzung und war damals verifiziert, aber in DIESER Sitzung nie erneut ueber
+   eine ECHTE Spieler-Eingabe (Automation-Socket) am jetzigen Codestand geprueft — reine
+   Vorsichtsmassnahme, kein konkreter neuer Verdacht. **Naechster Schritt:** Ueber den
+   Automation-Socket (Port 5199) einen Befehl senden (z.B. `northeast`, passend zum
+   dokumentierten Prolog-Walkthrough), danach screenshotten und pruefen, ob Banner/Saeulen/
+   Kompass weiterhin sichtbar bleiben.
+
+**Verbindliche Arbeitsmethode (unveraendert, siehe auch 0.2c):** Jeden Punkt einzeln angehen, nach
+JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Punkte bleiben einzeln
+als offen markiert, bis ALLE vier gemeinsam in EINEM finalen, gemeinsamen Screenshot bestehen —
+einzelne Fixes koennen sich gegenseitig wieder brechen, daher keine vorzeitige Gesamt-Freigabe.
+
+---
+
+### 0.3-Archiv-2 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
 
 **Zuletzt gepuscht: Commit `b5a22b3` (Bug #60 + Regressionstests).**
 
@@ -2204,16 +2313,16 @@ Byte-Adresse.
 - **KRITISCH, gefixt:** Bug #54 (v6-`pull`-Opcode-Absturz) — spielbeendender "Unknown opcode"-
   Crash bei JEDER Verwendung von `pull` in v6, gefunden beim Versuch, Bug #53 zu verifizieren.
   Gefixt, live per Trace bestaetigt (mehrere Spielzuege ohne Absturz). Commit `debbff1`.
-- v6 Bildrendering: Bugs #35–#52 (Positionierung, Skalierung, Transparenz, Halbblock- UND
-  Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Maßstab, SetCursor-Pixelumrechnung,
-  SetWindow(0)-Cursor-Wiederherstellung, fensteruebergreifendes Compositing) gefixt und live/per
-  Trace getestet. **EINE offene Frage bleibt (voller Befund in Abschnitt 0.3):** Kompass-9.-Ebene
-  (`pic=481`, andere native Groesse als die anderen 8) setzt den Fenster-1-Puffer zurueck, BEVOR
-  Bug #52s Compositing greift — Kompass zeigt deshalb weiterhin nicht seine volle Farbkomposition.
-  Turn-Grenzen-Hypothese noch UNGEPRUEFT (Bug #54 blockierte den geplanten Verifikations-
-  Spielzug; "south"/"west" in der Banquet Hall beide "You can't go that way", kein Raumwechsel
-  erreicht). **Danach:** Text-Umfliessen von Bildern (Bug #50) — groessere, separate
-  Architekturfrage. Letzter Commit: `debbff1`. 306/306 Tests grün.
+- v6 Bildrendering: Bugs #35-#77 (Positionierung, Skalierung, Transparenz, Halbblock- UND
+  Sixel-Compositing, VT/Win32-Race-Condition, Header-/Fenster-Massstab, SetCursor-Pixelumrechnung,
+  SetWindow(0)-Cursor-Wiederherstellung, fensteruebergreifendes Compositing, Zeilenumbruch-
+  Zeichenverlust, Hintergrund-Fuellluecken) gefixt und live/per Trace getestet. **Aktueller
+  Stand, offene Punkte und je ein naechster Schritt: siehe Abschnitt 0.3 (nicht mehr in diesem
+  Absatz aktuell gehalten).** Kurzfassung: Kompass-Farben (R2-2) sind der wichtigste offene
+  Punkt -- Cross-Window-Compositing zwischen Fenster 1 und Fenster 7 findet nachweislich statt
+  (`ComposeAndRender layers=2`), ein Ground-Truth-Komposit bestaetigt die erwartete Zielposition;
+  noch fehlt der Abgleich mit den tatsaechlichen Laufzeitwerten. Letzte Commits: `4a8cfc2`,
+  `817dd27`. 326/326 Tests gruen.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -2572,181 +2681,22 @@ ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBloc
 
 ---
 
-*Letzte Aktualisierung: Bugs #56 und #57 gefunden, gefixt und gepusht — dritter und vierter
-Absturz-Bug, beide beim erneuten Versuch entdeckt, Bug #53 endlich zu verifizieren. Alexander
-lieferte wieder den entscheidenden Bildschirminhalt statt eines vermuteten Tooling-Problems.
+*Letzte Aktualisierung: Bugs #75, #76 und #77 gefunden, gefixt, mit Tests verifiziert und live
+per Screenshot bestaetigt und gepusht (Commits `4a8cfc2`, `817dd27`). WinFrotz-Vergleichsrunde 3
+(neuer Referenz-Screenshot der Banquet-Hall-Szene): Zeilenumbruch-Zeichenverlust (#75) und
+fleckiger Hintergrund (#76, dann #77 fuer die verbliebenen Luecken) vollstaendig geloest und per
+Grauwert-Diff-Karte verifiziert. **326/326 Tests gruen.** `config.json`s `"theme"` steht jetzt
+DAUERHAFT auf `"default"` (Alexanders explizite Anweisung, nicht zurueckstellen).
 
-**Bug #56:** 0OP:9 `pop`/`catch` — dieselbe Fallen-Klasse wie Bug #54, anderer Opcode. v1-4:
-`pop` (kein Store-Byte). v5+: `catch -> (result)` (MIT Store-Byte). `Op_Pop` lief immer den
-v1-4-Zweig, exakt dasselbe PC-Alignment-Problem wie Bug #54. Gefixt durch Versionsverzweigung
-auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert.
-Zusätzlich `@throw` (2OP:28) komplett neu implementiert (war unmapped).
+**Voller aktueller Stand, offene Punkte und je ein naechster Schritt: Abschnitt 0.3 (ganz oben,
+direkt nach diesem Kopfbereich) -- das ist ab jetzt die einzige Quelle, die man fuer den
+Sitzungseinstieg braucht.** Kurzfassung: Kompass-Farben (R2-2) sind der wichtigste offene Punkt,
+mit bereits ausgeschlossenem PNG-Decoder- und Compositing-Problem sowie einer bestaetigten
+Ground-Truth-Zielposition -- als naechstes fehlt nur noch der Abgleich mit den tatsaechlichen
+Laufzeit-Werten aus einem frischen SKALD_IO_TRACE. Daneben: roter Fleck (`pic=481`),
+Saeulen-Y-Position, und ein Bug-#73-Re-Check nach echter Spielereingabe -- keiner davon in dieser
+Sitzung bearbeitet.
 
-**Bug #57:** v6-`pull`s Stack-Operand ist OPTIONAL, nicht nur potenziell 0 ("otherwise it is
-the game's stack" deckt beide Fälle ab). Der Bug-#54-Fix indexierte blind `ops[0]` und
-crashte mit `IndexOutOfRangeException` bei weggelassenem Operanden. Live reproduziert beim
-`dive`-Befehl. **Ursache unabhängig bestätigt** über eine komplett neu geschriebene
-Python-Disassemblierung UND eine Byte-genaue Neusimulation der echten Story-Datei: die zwei
-`dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsächlich zu diesem
-Null-Operanden-`pull` durchzufallen — erreichbarer, beabsichtigter Spielcode, keine
-Dekoder-Drift. Gefixt mit einer Ein-Zeilen-Absicherung (`ops.Length > 0 ? ops[0] : 0`).
-
-**Live-Verifikation:** ZorkZero übersteht den `dive`-Befehl jetzt in mehreren Formulierungen
-(`dive`, `dive under table`, `get under table`, `hide`) OHNE Absturz — der Parser meldet
-sauber "zu kompliziert" statt abzustürzen. Die exakte Parser-Syntax für "unter den Tisch
-tauchen" ist noch nicht gefunden (Vokabular-/Gameplay-Detail, kein Skald-Bug mehr).
-
-Build: 0 Fehler, **311/311 Tests grün** (307 + 4 neue). Commit `244c2c4`, gepusht.
-
-**Bug #53 (Kompass-9.-Ebene) bleibt weiterhin offen** — der Weg dorthin ist jetzt frei von
-Abstürzen, aber die richtige Formulierung für "unter den Tisch tauchen" fehlt noch, um
-Megabozs Szene abzuschliessen und zur echten Spielwelt (94 Jahre später) zu gelangen.
-
-**Weiterhin gültiger Story-Kontext von Alexander:** ZorkZero beginnt als Diener am Hof von Lord
-Dimwit Flathead. Sequenz: `northeast, south, west, east, west` (vom Spieltext vorgegeben), bis
-Megaboz auftaucht; examine ihn; wenn alle unter die Tische tauchen, dasselbe tun; nach dem
-Feuerball aufstehen und Pergament nehmen; dann wechselt die Szene zur echten Spielwelt, 94 Jahre
-später. Erklärt, warum einfache Richtungsbefehle in der Banquet Hall zunächst blockiert wirken
-(kein Bug, Spielskript).
-
-**GUI-Automatisierungs-Erkenntnisse (weiterhin gültig, Abschnitt 0.5):** `wt.exe new-tab
---title X` setzt nur den Anfangstitel — Windows Terminal benennt den Tab nach `dotnet
-run`-Start automatisch um; IMMER `Screenshot.exe --list-windows` unmittelbar vor jedem
-`AppActivate`-Versuch neu abfragen. Und: ein scheinbar fehlgeschlagener Eingabe-
-Zustellungsversuch (Trace wächst nicht weiter) kann auch einen ECHTEN Absturz bedeuten (der
-"Spiel beendet"-Bildschirm läuft nicht durch die getracte `IZMachineIO`) — immer zuerst per
-Screenshot/Bildschirminhalt prüfen, bevor man auf ein Tooling-Problem schliesst — genau das
-führte diese Sitzung zweimal zur falschen Diagnose, bis Alexander den echten Bildschirminhalt
-mitteilte.
-
-**Naechster Schritt in neuem Chat (Stand: siehe Abschnitt 0.2b fuer den vollen, aktuellen
-Befund -- dieser Absatz ist ein aelterer Zwischenstand aus der Bug-#53/#58-#60-Sitzung und
-wird hier nur noch aus historischen Gruenden nicht geloescht):** Bug #53 (Kompass), #58/#59
-(Parser-Stack-Semantik) und #60 (Text-neben-Bild-Layout, inkl. zweier Nachtraege:
-PrintLine/AfterLineBreak und High-Water-Mark gegen Bild-Ueberschreibung) sind alle gefixt und
-gepusht (damaliger Stand: Commit `ed43a42`). Der Prolog-Uebergang ist erreichbar, das Spiel ist
-erstmals im Projekt ausgedehnt spielbar. Alexander hat den Bug-#60-Fix bereits gegen einen
-WinFrotz-Referenzscreenshot verifiziert und zwei weitere Abweichungen gemeldet (beide
-inzwischen gefixt, s. Abschnitt 0.3). Prioritaeten: (1) Mit Alexander den aktuellen Stand
-nochmal gegen WinFrotz gegenpruefen. (2) Weiter durchs echte Spiel navigieren und nach neuen
-v6-Rendering-/Parser-Bugs suchen. **Ab sofort IMMER**
-**`SKALD_AUTOMATION_PORT` setzen und ueber den TCP-Socket automatisieren** (s. Abschnitt 0.3) --
-GUI-Automatisierung (`Click`/`Type`/`SendKeys`) hat sich in mehreren Sitzungen als zunehmend
-unzuverlaessig erwiesen und ist fuer Terminal-Spieltests nicht mehr noetig. Bei Layout-Bugs IMMER
-zeilengenaue OCR (kein Resize, direkte Row-Crops) statt grob skalierter Crops nutzen -- letztere
-koennen Text von benachbarten Zeilen faelschlich vermischt erscheinen lassen. Nicht spekulativ
-patchen.*
-
----
-
-**ECHTER aktueller Stand (diese Sitzung, Kompass-/WinFrotz-Vergleichs-Sitzung Nr. 2):** Vier
-weitere, eigenstaendige Bugs gefunden, gefixt, mit Tests verifiziert, live per
-Screenshot/SCREENDUMP/Trace bestaetigt und gepusht als Commits `7e2943f` und `db88607`:
-- **Bug #65** -- Off-by-One in `SetCursor`s Rechtsbuendig-Formel (`+ 1` zu viel), liess
-  "Flatheadia" um eine Spalte ueberlaufen und auf Fenster 1s zweite Zeile wrappen, wo es
-  "Moves: 0" zu "Flathead0" verstuemmelte. Damit ist Abschnitt 0.2b Punkt 2 (Header-Text fehlt)
-  vollstaendig geloest.
-- **Bug #66** -- `GetWindowLeftMarginCells`/`GetWindowRightMarginCells` skalierten ueber die
-  falsche (Reso-)Einheit, Marge kam 3x zu gross heraus (51 statt 17 Zellen). Reduziert Abschnitt
-  0.2b Punkt 3 (Grafiken/Text nicht zwischen den Saeulen) auf einen viel kleineren Rest-Fall.
-- **Bug #67** -- v6-Sitzungen bekommen jetzt einen eigenen hellen Standard-Hintergrund
-  (`#B6B6B6`) statt des normalen dunklen `"default"`-Themes, nur wenn der Nutzer keine eigene
-  Theme-Wahl getroffen hat. Loest Abschnitt 0.2b Punkt 4 vollstaendig.
-- **Bug #68 -- der grosse Fund dieser Sitzung:** Der Kompass (Fenster 1, 9 PNG-Ebenen) bezog
-  seine Y/X-Zeichenposition aus `picture_data(387)+1` -- Bild 387 ist aber ein Blorb-`Rect`-
-  Platzhalter (deklarierte Groesse 43x39, KEINE echten Pixel), den `BlorbResourceMap` nicht
-  erkannte und stattdessen als PNG zu parsen versuchte, was zu `(0,0)` und nach Skalierung zu
-  einem entarteten `(1,1)` fuehrte. Gefunden per ZIL-Disassemblierung (`txd`) + temporaerer
-  PC-/Werte-Instrumentierung + direkter Blorb-Byte-Inspektion -- volle Befundkette in Abschnitt
-  0.2b Punkt 1. Der Kompass zeichnet jetzt zentriert statt bei Spalte 0. Loest den seit mehreren
-  Sitzungen dokumentierten, bewusst nicht spekulativ gepatchten Haupt-Befund von Punkt 1.
-
-**Verbleibend offen (volle Details in Abschnitt 0.2b):** Nichts Neues aus dem urspruenglichen
-WinFrotz-Vergleich -- der anfangs vermutete Komposit-Fragmentierungsverdacht klaerte sich noch
-in derselben Sitzung als Nicht-Bug auf (Bild 481 ist ein bewusst separat positioniertes,
-kleines Element, keine 9. Rosetten-Ebene). Punkt 3s Wappen-Einzug-Rest-Fall (Bild zeichnet vor
-dem ersten `set_margins`) ist architektonisch verstanden (echte Spiel-Opcode-Reihenfolge, kein
-verpasster Aufruf, per `SKALD_DEBUG_TOKENISE` bestaetigt) aber bewusst nicht gefixt, da ein Fix
-einen unbelegten Default-Wert oder eine grosse Architekturaenderung braeuchte.
-
-**Start der naechsten Sitzung:** Kein offener Punkt mehr aus diesem WinFrotz-Vergleich braucht
-sofortige Fortsetzung. Falls Alexander weitere Abweichungen findet (z.B. Rosetten-Schaerfe bei
-genauerem Hinsehen, oder Bild 481s tatsaechlicher Zweck), frisch per SKALD_IO_TRACE/Screenshot
-verifizieren, nicht aus dieser Doku heraus spekulieren. Ansonsten: normale Weiterentwicklung
-(TLH-Sound-Timing, weitere Spieldurchgaenge auf neue Bugs, `ClaudeTools/`-Tracking-Entscheidung).*
-
----
-
-## 20. Sitzungsstand nach Bug #75/#76 (aktuellster Stand -- ueberschreibt die Zusammenfassung oben, die noch bei #67/#68 steht)
-
-**WICHTIG fuer den naechsten Chat: dieser Abschnitt UND Abschnitt 0.2c/0.2d spiegeln den Stand
-VOR dieser Sitzung. Die Bug-Tabelle in Abschnitt 16 (Eintraege #75, #76, ganz am Ende) ist die
-aktuelle Wahrheit fuer diese beiden Themen.**
-
-**config.json `"theme"` steht jetzt dauerhaft auf `"default"`** (nicht mehr `"green"`) --
-**explizite Anweisung von Alexander in dieser Sitzung, NICHT zurueckstellen.** Vorherige
-Sitzungen (Bug #67) hatten "default" nur TEMPORAER fuer Screenshot-Vergleiche gesetzt und
-danach immer zurueckgesetzt -- das gilt ab jetzt nicht mehr.
-
-Alexander lieferte einen neuen WinFrotz-Referenz-Screenshot (Banquet Hall, Moves:0) fuer eine
-dritte Vergleichsrunde. Direkt gefunden und BEHOBEN (beide live gegen den Referenz-Screenshot
-verifiziert, siehe Abschnitt 16 fuer die volle Befundkette):
-
-- **Bug #75:** Zeilenumbrueche ausserhalb eines Bild-Side-Flows (z.B. der "Dimwit is seated..."-
-  Absatz) verschluckten die ersten 2-3 Zeichen -- `AfterLineBreak` nutzte `GetWindowLeftMarginCells`
-  allein statt `GetWindowOrigin(0).col`, ein Defizit von genau 16 Zellen (dem rohen
-  Fenster-Ursprungs-Offset). Gefixt.
-- **Bug #76 + #77 (fleckiger Hintergrund, ZWEI Runden noetig):** #76 fixte NUR den Fall, dass
-  `AfterLineBreak` (Wortumbruch/Leerzeile) die aktuelle Zeile faerbt -- Alexander meldete DANACH
-  direkt "Hintergrundfarbe und Texthintergrund sind zwei unterschiedliche Grautoene", zu Recht:
-  eine VOLLFLAECHIGE Screenshot-Grauwert-Karte (nicht nur Stichproben -- eine erste Stichprobe
-  gab faelschlich Entwarnung) zeigte, dass `SetCursor` (z.B. "Banquet Hall"-Ueberschrift),
-  `SetWindow`-Wiedereintritt (nach Eingabeaufforderung) und `PositionCursor` (Bild-Positionierung,
-  z.B. das zweite Raumicon) denselben Effekt ausloesen koennen, aber NIE gemalt haben. Zusaetzlich
-  hatte selbst der AfterLineBreak-Pfad eine LUECKE: er malte ab der MARGIN-Spalte (17 oder 9 Zellen
-  je nach Absatz, s. Bug #75), nie ab der rohen Saeulenkante -- der Streifen dazwischen (meist
-  neben/unter einem Bild) blieb dauerhaft falsch. Fix: neue `GetWindowRawOriginCol` (Fensterursprung
-  OHNE Margin) als Mal-Startspalte ueberall ausser im Side-Flow-Zweig; dieselbe "Zeile-vor-Sprung
-  merken, alle uebersprungenen Zeilen bei Vorwaertssprung malen"-Logik auf SetWindow und
-  PositionCursor erweitert. **Vollstaendig verifiziert** per Screenshot-Grauwert-Diff-Karte
-  (gruen=korrekt/rot=falsch): gesamter Fenster-0-Inhaltsbereich jetzt durchgehend gruen, inkl. der
-  Streifen neben/unter beiden Bildern.
-
-**Wichtiger Nebenfund waehrend der (noch nicht abgeschlossenen) Kompass-Untersuchung (R2-2):**
-Ziemlich sicher KEIN Compositing-Problem -- `ComposeAndRender`-Trace zeigte `layers=2` beim
-Kompass-Rendering (Fenster 1 UND Fenster 7 werden also zusammengefuehrt, Cross-Window-Compositing
-FINDET statt). Per Ground-Truth-Komposit (Technik aus Abschnitt 0.4, in Python/PIL nachgebaut:
-`pic=5` als Basis + die 8 Overlay-Ebenen bei nativer Position (138,0), abgeleitet aus
-device-Koordinaten (415,2 relativ zu pic=5s Ursprung 1,1, durch Skalierungsfaktor 3 geteilt))
-sieht das Ergebnis EXAKT wie die WinFrotz-Referenz aus (bunter Kompass mit lesbarem N/S/E/W auf
-gedecktem Braun) -- die Positionsberechnung/das Grundprinzip ist also nachweislich korrekt, der
-Fehler muss in der TATSAECHLICHEN Skald-Ausfuehrung liegen (falsche Position/Skalierung zur
-Laufzeit, oder ein Detail in `ComposeOverlapping`s Zusammenfuehrung). PNG-Decoder-Alpha-Werte der
-8 Overlay-Bilder direkt per PowerShell/`Skald.Sound.dll` gegengeprueft (Python/PIL: 77-98 opake
-von 1800 Pixeln pro Ebene; Skald.Sound.PngDecoder via `Add-Type`: IDENTISCHE Werte) -- der
-PNG-Decoder selbst ist NICHT die Ursache. Noch NICHT untersucht: die exakte, zur Laufzeit
-berechnete Position/Groesse des zusammengefuehrten Bildes (naechster Schritt: frischen
-SKALD_IO_TRACE fuer `ComposeAndRender`/`WindowBuffer`-Zeilen um den Kompass-Bereich lesen, mit
-den hier dokumentierten erwarteten Werten (native Overlay-Offset (138,0) auf 320x34-Canvas)
-vergleichen).
-
-**Aus derselben Vergleichsrunde noch offen:**
-- **R2-2, Kompass-Farben:** saettigtes Cyan/Magenta/Weiss statt gedeckter Braun-/Grautoene mit
-  lesbarem W/E/S -- s. Nebenfund oben, Compositing findet nachweislich statt, Ursache noch nicht
-  lokalisiert.
-- Roter Fleck (pic=481) neben dem Kompass -- in der Referenz nicht sichtbar; alter Befund
-  ("bewusst separates Element, Zweck ungeklaert") noch nicht in dieser Sitzung neu geprueft.
-- Saeulen-Y-Position ggue. Banner (beginnen sie exakt an der Banner-Unterkante oder leicht
-  darueber versetzt?) -- in den Screenshots dieser Sitzung visuell unauffaellig, aber nicht
-  pixelgenau nachgemessen.
-- Bug #73 (Grafiken verschwinden bei Spielereingabe) -- Fix von voriger Sitzung, in DIESER
-  Sitzung noch nicht durch eine echte Eingabe am aktuellen Codestand re-verifiziert.
-
-**Empfehlung fuer den naechsten Schritt:** Kompass (R2-2) direkt am obigen Nebenfund weiter
-verfolgen -- NICHT von vorne anfangen, die Ground-Truth-Referenz und der Ausschluss von
-PNG-Decoder/Compositing-Praesenz sind bereits erledigt. Frischer `SKALD_IO_TRACE` fuer
-`WindowBuffer`/`ComposeAndRender`-Zeilen beim Kompass ist der naechste Schritt. Danach roten
-Fleck (481) und Saeulen-Y-Position pruefen, dann Bug #73 per echter Eingabe re-verifizieren,
-bevor die gesamte Liste als geschlossen gilt (Methodik: alle Punkte muessen gemeinsam in EINEM
-finalen Screenshot bestehen).
-
+**Weiterhin gueltiger Story-Kontext:** ZorkZero-Prolog-Walkthrough: `northeast, south, west,
+east, west`, dann unter den Tisch tauchen wenn Megaboz erscheint, nach dem Feuerball aufstehen
+und das Pergament nehmen -- danach wechselt die Szene zur echten Spielwelt (94 Jahre spaeter).*
