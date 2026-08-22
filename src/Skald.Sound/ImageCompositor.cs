@@ -119,10 +119,10 @@ public static class ImageCompositor
     public sealed record WindowLayer(int WindowNumber, int Col, int Row, PngDecoder.PngImage Image, long Seq);
 
     /// <summary>
-    /// Finds every layer in <paramref name="layers"/> that overlaps
-    /// <paramref name="triggerWindow"/>'s current footprint on screen (AABB
-    /// overlap in cell space, converting each image's pixel size to a cell
-    /// span via <paramref name="cellPixelWidth"/>/<paramref name="cellPixelHeight"/>),
+    /// Finds every layer in <paramref name="layers"/> that overlaps the
+    /// TRIGGER layer's own current footprint on screen (AABB overlap in cell
+    /// space, converting each image's pixel size to a cell span via
+    /// <paramref name="cellPixelWidth"/>/<paramref name="cellPixelHeight"/>),
     /// and composites all of them (trigger included) into ONE image in
     /// ascending Seq order (oldest/bottom first), returning the merged image
     /// plus its top-left cell position. Returns the trigger's own image/
@@ -140,22 +140,44 @@ public static class ImageCompositor
     /// cannot reproduce that: whichever window is drawn LAST simply
     /// overwrites the screen cells an EARLIER window already painted there.
     ///
-    /// Simplification: only DIRECT overlap with the trigger window is
+    /// Bug #78 (WinFrotz-Vergleich Runde 3, Kompassfarben R2-2): the trigger
+    /// is now identified by (<paramref name="triggerWindow"/>, <paramref
+    /// name="triggerCol"/>, <paramref name="triggerRow"/>) instead of by
+    /// window number alone. A single v6 window can legitimately hold SEVERAL
+    /// simultaneous, non-overlapping picture regions at once now (see
+    /// TerminalGraphicIO's _windowBuffers, Bug #78) — Zork Zero's window 7
+    /// holds its banner AND both pillars concurrently, each at a different
+    /// (Col,Row). Matching on window number alone (the pre-#78 behaviour)
+    /// meant <c>layers.First(l =&gt; l.WindowNumber == triggerWindow)</c> could
+    /// pick ANY of that window's regions arbitrarily (dictionary/list
+    /// enumeration order, not necessarily the one just drawn) — confirmed via
+    /// SKALD_IO_TRACE as the direct cause of Zork Zero's window-1 compass
+    /// icon never actually merging with window 7's banner (whose own baked-in
+    /// compass artwork the 8 accent overlays are meant to sit on top of): by
+    /// the time the compass drew, window 7's single remembered region had
+    /// already been overwritten by the later-drawn right pillar, which does
+    /// NOT overlap the compass, so ComposeOverlapping's fast path silently
+    /// returned the compass alone -- a ground-truth Python/PIL composite of
+    /// the SAME 8 layers over the banner (CLAUDE.md 0.3/0.4) had already
+    /// confirmed that combination matches the WinFrotz reference exactly, so
+    /// the banner never reaching the merge was the missing piece.
+    ///
+    /// Simplification: only DIRECT overlap with the trigger region is
     /// checked, not transitive chains (A overlaps B, B overlaps C, but A
     /// doesn't directly overlap C). No evidence of a 3-way transitive case
     /// exists yet; a future game needing it would require a full connected-
     /// components pass over all layers instead of this direct-neighbour check.
     /// </summary>
     public static (PngDecoder.PngImage Image, int Col, int Row) ComposeOverlapping(
-        IReadOnlyList<WindowLayer> layers, int triggerWindow, int cellPixelWidth, int cellPixelHeight)
+        IReadOnlyList<WindowLayer> layers, int triggerWindow, int triggerCol, int triggerRow, int cellPixelWidth, int cellPixelHeight)
     {
-        var trigger = layers.First(l => l.WindowNumber == triggerWindow);
+        var trigger = layers.First(l => l.WindowNumber == triggerWindow && l.Col == triggerCol && l.Row == triggerRow);
         var triggerBounds = CellBounds(trigger, cellPixelWidth, cellPixelHeight);
 
         var involved = new List<WindowLayer> { trigger };
         foreach (var l in layers)
         {
-            if (l.WindowNumber == triggerWindow) continue;
+            if (l.WindowNumber == triggerWindow && l.Col == triggerCol && l.Row == triggerRow) continue;
             if (Overlaps(triggerBounds, CellBounds(l, cellPixelWidth, cellPixelHeight)))
                 involved.Add(l);
         }

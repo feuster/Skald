@@ -193,7 +193,7 @@ public class ImageCompositorTests
         var trigger = new ImageCompositor.WindowLayer(0, 5, 5, Solid(2, 2, 1, 2, 3, 255), Seq: 1);
         var layers = new[] { trigger };
 
-        var (image, col, row) = ImageCompositor.ComposeOverlapping(layers, triggerWindow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
+        var (image, col, row) = ImageCompositor.ComposeOverlapping(layers, triggerWindow: 0, triggerCol: 5, triggerRow: 5, cellPixelWidth: 2, cellPixelHeight: 2);
 
         Assert.Same(trigger.Image, image);
         Assert.Equal(5, col);
@@ -209,7 +209,7 @@ public class ImageCompositorTests
         var win7 = new ImageCompositor.WindowLayer(7, 10, 10, Solid(2, 2, 9, 9, 9, 255), Seq: 2);
 
         var (image, col, row) = ImageCompositor.ComposeOverlapping(
-            new[] { win1, win7 }, triggerWindow: 1, cellPixelWidth: 2, cellPixelHeight: 2);
+            new[] { win1, win7 }, triggerWindow: 1, triggerCol: 0, triggerRow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
 
         Assert.Same(win1.Image, image);
         Assert.Equal(0, col);
@@ -228,7 +228,7 @@ public class ImageCompositorTests
         var winB = new ImageCompositor.WindowLayer(0, 0, 0, src, Seq: 2);
 
         var (image, col, row) = ImageCompositor.ComposeOverlapping(
-            new[] { winA, winB }, triggerWindow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
+            new[] { winA, winB }, triggerWindow: 0, triggerCol: 0, triggerRow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
 
         var expected = ImageCompositor.Over(src, dst); // later Seq (winB) drawn on top
         Assert.Equal(0, col);
@@ -250,7 +250,7 @@ public class ImageCompositorTests
         var winB = new ImageCompositor.WindowLayer(1, 1, 1, imgB, Seq: 2);
 
         var (image, col, row) = ImageCompositor.ComposeOverlapping(
-            new[] { winA, winB }, triggerWindow: 1, cellPixelWidth: 2, cellPixelHeight: 2);
+            new[] { winA, winB }, triggerWindow: 1, triggerCol: 1, triggerRow: 1, cellPixelWidth: 2, cellPixelHeight: 2);
 
         Assert.Equal(0, col);
         Assert.Equal(0, row);
@@ -272,8 +272,68 @@ public class ImageCompositorTests
         // Trigger = the OLDER window's own update -- Z-order must still be
         // decided by Seq, not by which window happens to be the trigger.
         var (image, _, _) = ImageCompositor.ComposeOverlapping(
-            new[] { older, newer }, triggerWindow: 1, cellPixelWidth: 2, cellPixelHeight: 2);
+            new[] { older, newer }, triggerWindow: 1, triggerCol: 0, triggerRow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
 
         AssertPixel((0, 100, 0, 255), image.GetPixel(0, 0)); // newer (higher Seq) wins
+    }
+
+    // ── Bug #78: a single window number can now hold SEVERAL concurrent regions ──
+
+    [Fact]
+    public void ComposeOverlapping_SameWindowTwoRegions_TriggerIdentifiedByPositionNotWindowAlone()
+    {
+        // Regression for Bug #78: before the fix, ComposeOverlapping picked
+        // its trigger via layers.First(l => l.WindowNumber == triggerWindow)
+        // -- correct only as long as each window contributes at most ONE
+        // layer. Here window 7 contributes TWO non-overlapping regions (e.g.
+        // Zork Zero's banner at cell (0,0) and a pillar at cell (20,0)), and
+        // triggerWindow=7 alone is now ambiguous -- (triggerCol,triggerRow)
+        // must disambiguate which of the two is actually being redrawn.
+        var win7Banner = new ImageCompositor.WindowLayer(7, 0, 0, Solid(2, 2, 10, 10, 10, 255), Seq: 1);
+        var win7Pillar  = new ImageCompositor.WindowLayer(7, 20, 0, Solid(2, 2, 20, 20, 20, 255), Seq: 2);
+        var layers = new[] { win7Banner, win7Pillar };
+
+        var (bannerResult, bannerCol, _) = ImageCompositor.ComposeOverlapping(
+            layers, triggerWindow: 7, triggerCol: 0, triggerRow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
+        var (pillarResult, pillarCol, _) = ImageCompositor.ComposeOverlapping(
+            layers, triggerWindow: 7, triggerCol: 20, triggerRow: 0, cellPixelWidth: 2, cellPixelHeight: 2);
+
+        Assert.Same(win7Banner.Image, bannerResult);
+        Assert.Equal(0, bannerCol);
+        Assert.Same(win7Pillar.Image, pillarResult);
+        Assert.Equal(20, pillarCol);
+    }
+
+    [Fact]
+    public void ComposeOverlapping_BanquetHallCompassScenario_MergesOverlappingBannerButNotDistantPillar()
+    {
+        // End-to-end regression for the actual Bug #78 finding (CLAUDE.md
+        // 0.3, R2-2): window 7 holds a wide banner PLUS a pillar far to its
+        // right (both non-overlapping, coexisting regions of the SAME
+        // window -- exactly Zork Zero's banner+pillars). Window 1's compass
+        // sits within the banner's span but nowhere near the pillar. The
+        // compass render must pick up the banner (so its baked-in artwork
+        // shows through the compass's mostly-transparent overlay, per the
+        // CLAUDE.md 0.4 ground-truth composite) but must NOT be affected by
+        // the unrelated, non-overlapping pillar.
+        var banner = new ImageCompositor.WindowLayer(7, 0, 0, Solid(20, 2, 150, 100, 50, 255), Seq: 1);
+        var pillar = new ImageCompositor.WindowLayer(7, 40, 0, Solid(2, 10, 200, 0, 0, 255), Seq: 2);
+        var compassLayer = Solid(2, 2, 0, 200, 200, 255); // e.g. a cyan accent pixel
+        var compass = new ImageCompositor.WindowLayer(1, 5, 0, compassLayer, Seq: 3);
+
+        var (image, col, row) = ImageCompositor.ComposeOverlapping(
+            new[] { banner, pillar, compass }, triggerWindow: 1, triggerCol: 5, triggerRow: 0,
+            cellPixelWidth: 2, cellPixelHeight: 2);
+
+        // Merged with the banner (not returned unchanged) -- union starts at
+        // the banner's own origin (0,0), not the compass's (5,0), and the
+        // pillar (cell 40, far outside both) contributed nothing.
+        Assert.Equal(0, col);
+        Assert.Equal(0, row);
+        Assert.NotSame(compassLayer, image);
+        // Inside the compass footprint (cell 5 -> px 10..11): compass colour on top.
+        AssertPixel((0, 200, 200, 255), image.GetPixel(10, 0));
+        // Elsewhere within the banner's span but outside the compass: banner colour survives.
+        AssertPixel((150, 100, 50, 255), image.GetPixel(0, 0));
     }
 }

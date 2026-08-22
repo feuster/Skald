@@ -281,17 +281,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         targetRow <= maxUsedRow ? maxUsedRow + 1 : targetRow;
 
     /// <summary>
-    /// One v6 window's own accumulated picture content, keyed by window
-    /// number (Bug #52 — see CLAUDE.md 0.3 for the full background). Replaces
-    /// the earlier single, GLOBALLY-shared _compositeKey/_compositeBuffer
-    /// (Bug #45/#47), which kept only ONE buffer total regardless of which
-    /// window a picture belonged to: a picture from window 0 arriving right
-    /// after window 1's compass layers has a different size, so it correctly
-    /// started a FRESH buffer internally — but that also meant window 0's
-    /// picture and window 1's compass were never combined into one image,
-    /// and each was sent to the terminal as its own independent Sixel/half-
-    /// block output at the SAME screen position, so whichever was drawn
-    /// LAST simply overwrote the other on screen.
+    /// One v6 window's own accumulated picture content at ONE screen
+    /// position, keyed by window number (Bug #52 — see CLAUDE.md 0.3 for the
+    /// full background). Replaces the earlier single, GLOBALLY-shared
+    /// _compositeKey/_compositeBuffer (Bug #45/#47), which kept only ONE
+    /// buffer total regardless of which window a picture belonged to: a
+    /// picture from window 0 arriving right after window 1's compass layers
+    /// has a different size, so it correctly started a FRESH buffer
+    /// internally — but that also meant window 0's picture and window 1's
+    /// compass were never combined into one image, and each was sent to the
+    /// terminal as its own independent Sixel/half-block output at the SAME
+    /// screen position, so whichever was drawn LAST simply overwrote the
+    /// other on screen.
     ///
     /// Per-window buffers fix the DATA side of that: window 0 and window 1
     /// each keep their own accumulated picture, never interfering with each
@@ -299,6 +300,22 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// windows' buffers into one actually-sent image — is handled separately
     /// by Skald.Sound.ImageCompositor.ComposeOverlapping, called from
     /// DrawPicture after updating the relevant window's buffer here.
+    ///
+    /// Bug #78 (WinFrotz-Vergleich Runde 3, Kompassfarben R2-2): a window can
+    /// now hold SEVERAL of these concurrently (see _windowBuffers below) —
+    /// one window number is not always one screen position. Zork Zero's
+    /// window 7 draws three permanently-coexisting, non-overlapping pictures
+    /// (the banner plus both pillars); the pre-#78 "one buffer per window"
+    /// model could only ever remember the LAST of those three, so by the
+    /// time window 1's compass drew and asked ComposeAndRender whether
+    /// anything in window 7 overlapped it, the banner — whose own baked-in
+    /// compass artwork the compass's 8 accent overlays are meant to sit on
+    /// top of, confirmed via the CLAUDE.md 0.4 ground-truth composite — had
+    /// already been silently evicted by the later-drawn pillars. See
+    /// UpdateWindowBuffer's own doc comment for how window 0 deliberately
+    /// keeps the OLD single-buffer-per-window behaviour instead (unbounded
+    /// growth risk — same reasoning as _window7History below not covering
+    /// window 0 either).
     ///
     /// Each buffer also retains its NativeLayers (the decoded PNGs BEFORE
     /// PicPixelScale) and the raw (x,y) / window it was drawn with, so a
@@ -316,7 +333,14 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         public long Seq;
     }
 
-    private readonly Dictionary<int, WindowPictureBuffer> _windowBuffers = new();
+    /// <summary>
+    /// Bug #78: one window number can now map to SEVERAL concurrently-held
+    /// <see cref="WindowPictureBuffer"/> regions (previously a single value,
+    /// not a list — see the type's own doc comment). Window 0 is special-
+    /// cased in <see cref="UpdateWindowBuffer"/> to always collapse back down
+    /// to exactly one entry, matching its original behaviour exactly.
+    /// </summary>
+    private readonly Dictionary<int, List<WindowPictureBuffer>> _windowBuffers = new();
     private readonly List<(int PicNum, byte[] PngData, int X, int Y)> _window7History = new();
     private bool _isReplayingWindow7;
     private long _drawSeq;
@@ -870,13 +894,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
                 // Bug #52: update THIS window's own persistent buffer, then
-                // ask ComposeAndRender whether any OTHER window's buffer
-                // currently overlaps it on screen -- if so, the two (or more)
-                // get merged into one image before anything is actually sent
-                // to the terminal, instead of each window's Sixel/half-block
+                // ask ComposeAndRender whether any OTHER region currently
+                // overlaps it on screen -- if so, the two (or more) get
+                // merged into one image before anything is actually sent to
+                // the terminal, instead of each window's Sixel/half-block
                 // output independently overwriting the other's screen cells.
-                UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
-                var (composed, col, row) = ComposeAndRender(_activeWindow);
+                // Bug #78: UpdateWindowBuffer's return value identifies the
+                // SPECIFIC region just touched (a window can hold several),
+                // which ComposeAndRender needs to pick the right trigger.
+                var wb = UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
+                var (composed, col, row) = ComposeAndRender(_activeWindow, wb);
                 if (ShouldUseSixel()) RenderSixel(composed, col, row);
                 else RenderHalfBlock(composed, col, row);
                 // Bug #60 (+ follow-up): for window 0 (the scrolling body-text
@@ -1085,29 +1112,54 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <summary>
-    /// Alpha-composites <paramref name="scaledLayer"/> into the persistent,
-    /// PER-WINDOW buffer for <paramref name="window"/> (see the
-    /// _windowBuffers field doc comment / Bug #52), using the same "src over
-    /// dst" blending PIL's alpha_composite uses. A different (col,row) than
-    /// this window's last draw, the very first draw for this window, or a
-    /// size mismatch starts a FRESH, fully-transparent buffer for THIS
-    /// window — identical reset heuristic to the pre-Bug-#52 single shared
+    /// Alpha-composites <paramref name="scaledLayer"/> into the persistent
+    /// buffer for <paramref name="window"/> AT (<paramref name="col"/>,
+    /// <paramref name="row"/>) (see the _windowBuffers field doc comment /
+    /// Bug #52), using the same "src over dst" blending PIL's alpha_composite
+    /// uses. A size mismatch at that exact (col,row), or the very first draw
+    /// at that (col,row), starts a FRESH, fully-transparent buffer for THAT
+    /// region — identical reset heuristic to the pre-Bug-#52 single shared
     /// buffer (Bug #45/#47), and still what makes Zork Zero's 9-layer
-    /// compass icon accumulate correctly within window 1, and what makes a
-    /// NEW room's icon replace (not blend with) the PREVIOUS room's icon in
-    /// the SAME window. What's different from before Bug #52: a picture from
-    /// a DIFFERENT window never resets or gets silently discarded by this
-    /// method, because each window now has its own entry. Cross-window
-    /// compositing happens separately, at render time, in ComposeAndRender.
+    /// compass icon accumulate correctly within window 1.
+    ///
+    /// Bug #78: for every window EXCEPT window 0, a (col,row) that DIFFERS
+    /// from an existing region no longer discards it — it is simply kept
+    /// alongside as an ADDITIONAL, concurrent region for that window (see
+    /// _windowBuffers' doc comment for why: Zork Zero's window 7 needs its
+    /// banner and both pillars to all stay available at once for
+    /// ComposeAndRender's cross-window overlap check). Window 0 (the
+    /// scrolling body-text window) keeps the ORIGINAL pre-#78 behaviour
+    /// UNCHANGED — a new (col,row) still REPLACES whatever was there, same
+    /// as before — for two reasons: (1) a later room's icon must still
+    /// replace, not blend with, an earlier room's icon at a reused screen
+    /// position, and (2) window 0 can draw at a genuinely new (col,row) many
+    /// times over a long session as text scrolls, so retaining every one of
+    /// them here (as the other windows now do) would grow unbounded — the
+    /// exact same reasoning _window7History's own doc comment gives for not
+    /// covering window 0 either.
     /// </summary>
     private WindowPictureBuffer UpdateWindowBuffer(
         int window, int col, int row,
         Skald.Sound.PngDecoder.PngImage nativeLayer, Skald.Sound.PngDecoder.PngImage scaledLayer)
     {
-        if (!_windowBuffers.TryGetValue(window, out var wb) ||
-            wb.Col != col || wb.Row != row ||
-            wb.Merged.Width != scaledLayer.Width || wb.Merged.Height != scaledLayer.Height)
+        if (!_windowBuffers.TryGetValue(window, out var regions))
         {
+            regions = new List<WindowPictureBuffer>();
+            _windowBuffers[window] = regions;
+        }
+
+        var wb = window == 0
+            ? (regions.Count > 0 ? regions[0] : null)
+            : regions.Find(b => b.Col == col && b.Row == row);
+
+        var needsFresh = wb is null ||
+            wb.Merged.Width != scaledLayer.Width || wb.Merged.Height != scaledLayer.Height ||
+            (window == 0 && (wb.Col != col || wb.Row != row));
+
+        if (needsFresh)
+        {
+            if (window == 0) regions.Clear();
+            else if (wb is not null) regions.Remove(wb);   // same (col,row), different size -- replace in place, don't leak
             wb = new WindowPictureBuffer
             {
                 Col = col,
@@ -1115,11 +1167,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 Merged = new Skald.Sound.PngDecoder.PngImage(
                     scaledLayer.Width, scaledLayer.Height, new byte[scaledLayer.Width * scaledLayer.Height * 4]),
             };
-            _windowBuffers[window] = wb;
+            regions.Add(wb);
             if (IoTrace.Enabled) IoTrace.Log($"WindowBuffer win={window} NEW key=({col},{row}) {scaledLayer.Width}x{scaledLayer.Height}px");
         }
 
-        wb.Merged = Skald.Sound.ImageCompositor.Over(scaledLayer, wb.Merged);
+        wb!.Merged = Skald.Sound.ImageCompositor.Over(scaledLayer, wb.Merged);
         wb.NativeLayers.Add(nativeLayer);
         wb.Seq = ++_drawSeq;
         if (IoTrace.Enabled) IoTrace.Log($"WindowBuffer win={window} merged key=({col},{row}) {wb.Merged.Width}x{wb.Merged.Height}px seq={wb.Seq}");
@@ -1128,22 +1180,32 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     /// <summary>
     /// Builds the Skald.Sound.ImageCompositor.WindowLayer list from the
-    /// current _windowBuffers and delegates to ComposeOverlapping (Bug #52)
-    /// to find and merge any OTHER window whose picture currently overlaps
-    /// <paramref name="triggerWindow"/> on screen. Returns the merged image
-    /// plus its top-left screen-cell position, ready to render as-is — when
-    /// nothing overlaps (the common case), this is just the trigger window's
-    /// own buffer, identical to what CompositeLayer returned before Bug #52.
+    /// current _windowBuffers (Bug #78: now potentially SEVERAL regions per
+    /// window, flattened into one flat layer list) and delegates to
+    /// ComposeOverlapping (Bug #52) to find and merge any OTHER region whose
+    /// picture currently overlaps <paramref name="trigger"/> on screen.
+    /// Returns the merged image plus its top-left screen-cell position,
+    /// ready to render as-is — when nothing overlaps (the common case), this
+    /// is just the trigger's own buffer, identical to what CompositeLayer
+    /// returned before Bug #52.
+    ///
+    /// Bug #78: takes the specific <see cref="WindowPictureBuffer"/> just
+    /// returned by <see cref="UpdateWindowBuffer"/> (rather than only a
+    /// window number) so ComposeOverlapping can identify the correct trigger
+    /// REGION even when <paramref name="triggerWindow"/> now has several
+    /// concurrently-held ones (see ComposeOverlapping's own Bug #78 doc
+    /// comment for the full background).
     /// </summary>
-    private (Skald.Sound.PngDecoder.PngImage Image, int Col, int Row) ComposeAndRender(int triggerWindow)
+    private (Skald.Sound.PngDecoder.PngImage Image, int Col, int Row) ComposeAndRender(int triggerWindow, WindowPictureBuffer trigger)
     {
-        var layers = new List<Skald.Sound.ImageCompositor.WindowLayer>(_windowBuffers.Count);
-        foreach (var (w, wb) in _windowBuffers)
-            layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
+        var layers = new List<Skald.Sound.ImageCompositor.WindowLayer>();
+        foreach (var (w, regions) in _windowBuffers)
+            foreach (var wb in regions)
+                layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
 
-        var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, FontPixelWidth, FontPixelHeight);
+        var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, trigger.Col, trigger.Row, FontPixelWidth, FontPixelHeight);
         if (IoTrace.Enabled && layers.Count > 1)
-            IoTrace.Log($"ComposeAndRender trigger=win{triggerWindow} layers={layers.Count} -> union=({result.Col},{result.Row}) {result.Image.Width}x{result.Image.Height}px");
+            IoTrace.Log($"ComposeAndRender trigger=win{triggerWindow} key=({trigger.Col},{trigger.Row}) layers={layers.Count} -> union=({result.Col},{result.Row}) {result.Image.Width}x{result.Image.Height}px");
         return result;
     }
 
