@@ -815,6 +815,9 @@ alle vier gemeinsam in EINEM Screenshot bestehen, siehe Arbeitsmethode am Ende d
    richtigen Bug-#78-Farben. Die vermutete Wechselwirkung zwischen der neuen
    Mehrfach-Regionen-Logik (Bug #78) und `_window7History`s Replay-Mechanismus (Bug #73) ist
    damit ausgeschlossen — beide funktionieren korrekt zusammen. Keine Codeaenderung noetig.
+   Erweiterter Rauchtest (`south`, `west`, `east` zusaetzlich, Rueckkehr zur Banquet Hall + neuer
+   Raum "Kitchen") zeigt Banner/Saeulen/Kompass ueber mehrere weitere Raumwechsel hinweg
+   weiterhin stabil und korrekt — keine Anzeichen einer Regression durch Bug #78.
 
 **Bewertung Punkt 3 (Saeulen-Y-Position):** ohne den WinFrotz-Referenz-Screenshot (liegt nicht auf
 der Platte, siehe Hinweis oben) ist ein pixelgenauer Abgleich in einer neuen Sitzung nicht
