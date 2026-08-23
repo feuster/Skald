@@ -707,15 +707,16 @@ unten als "fertig" gelten.
 
 ---
 
-### 0.3 AKTUELLER STAND (nach Bug #77) — HIER ZUERST LESEN
+### 0.3 AKTUELLER STAND (nach Bug #78) — HIER ZUERST LESEN
 
 **Dieser Abschnitt ersetzt/ueberschreibt alle aelteren Status-Angaben im Dokument** (die Abschnitte
 "0.3-Archiv-2" und "0.3-vorherige-Sitzung" weiter unten sowie "0.2b"/"0.2c" — deren FUNDE und
 TECHNIKEN bleiben gueltig und lesenswert, aber ihre STATUS-Angaben "noch offen"/"nicht gefixt"
 sind veraltet. Dieser Abschnitt hier ist der einzige verlaessliche aktuelle Stand.**
 
-**Zuletzt gepusht:** Commit `817dd27` (Bug #77), davor `4a8cfc2` (Bug #75+#76), beide auf
-`origin/main` (verifiziert via `git fetch` + `git log origin/main`). **326/326 Tests gruen.**
+**Zuletzt gepusht:** Commit `5a73ab5` (Bug #78, WinFrotz-Vergleich Runde 3 fortgesetzt), davor
+`817dd27` (Bug #77), `4a8cfc2` (Bug #75+#76), alle auf `origin/main` (verifiziert via `git fetch` +
+`git log origin/main`). **328/328 Tests gruen** (326 + 2 neue Regressionstests fuer Bug #78).
 
 **config.json `"theme"` steht auf `"default"` — DAUERHAFT, nicht `"green"`.** Explizite Anweisung
 von Alexander in der Sitzung, in der Bugs #75-#77 gefixt wurden ("lass das theme auf default").
@@ -755,43 +756,49 @@ Sitzungen ihn direkt lesen koennen.
 
 ---
 
-**OFFENE PUNKTE aus der WinFrotz-Vergleichsrunde — mit naechstem Schritt:**
+**OFFENE PUNKTE aus der WinFrotz-Vergleichsrunde — Update dieser Sitzung: 2 von 4 gefixt und live
+verifiziert (Bug #78, siehe Abschnitt 16). Methodik weiterhin bindend — Gesamt-Freigabe erst wenn
+alle vier gemeinsam in EINEM Screenshot bestehen, siehe Arbeitsmethode am Ende dieses Blocks.**
 
-1. **R2-2, Kompass-Farben (vermutlich wichtigster verbleibender Punkt):** Fenster-1-Kompass zeigt
-   sattes Cyan/Magenta/Weiss statt gedeckter Braun-/Grautoene mit lesbarem N/S/E/W.
-   **Bereits geklaert** (nicht nochmal von vorne anfangen):
-   - Kein Compositing-Problem: `SKALD_IO_TRACE`-Suche nach `ComposeAndRender` zeigte `layers=2`
-     beim Kompass-Rendering — Fenster 1 (die 8 Overlay-Sterne + `pic=481`) UND Fenster 7
-     (`pic=5`, das Bannerbild mit dem eingebauten korrekten Braun-Kompass) werden zusammengefuehrt.
-   - Kein PNG-Decoder-Problem: Alpha-Werte der 8 Overlay-Bilder direkt per PowerShell/
-     `Skald.Sound.dll` (`Add-Type` + `PngDecoder.Decode`) gegen eine unabhaengige Python/PIL-
-     Dekodierung geprueft — identisch (77-98 opake von 1800 Pixeln je Ebene, Rest transparent).
-   - Die Positions-/Skalierungslogik ist im Prinzip korrekt: ein Ground-Truth-Komposit (Technik
-     aus Abschnitt 0.4), von Hand in Python/PIL nachgebaut — `pic=5` (320x34 nativ) als Basis,
-     die 8 Overlay-Bilder (je 45x40 nativ) bei nativem Offset **(138, 0)** darueber gelegt — sieht
-     EXAKT wie die WinFrotz-Referenz aus. Dieser Offset wurde abgeleitet aus den tatsaechlichen
-     `SKALD_IO_TRACE`-Koordinaten: Overlays bei device `(415,2)` in Fenster 1, `pic=5` bei device
-     `(1,1)` in Fenster 7, beide Fenster bei Y=1/X=1 verankert, Skalierungsfaktor 3x (960/320)
-     -> relativer device-Offset (414,1) / 3 ≈ native (138, 0).
-   - **Naechster Schritt:** Frischen `SKALD_IO_TRACE` fuer genau den Kompass-Zeitraum ziehen und
-     nach `ComposeAndRender`/`WindowBuffer`-Log-Zeilen suchen, die die TATSAECHLICH zur Laufzeit
-     berechnete Position/Groesse des zusammengefuehrten Bildes zeigen — dann mit dem oben
-     dokumentierten erwarteten Wert (native Offset (138,0) auf 320x34-Canvas, bzw. dessen 3x-
-     skaliertes device-Aequivalent) abgleichen. Die Abweichung (falscher Offset? falsche
-     Skalierung? falsche Layer-Reihenfolge beim Merge?) sollte sich daraus direkt ablesen lassen.
-     NICHT spekulativ patchen, bevor diese Zahlen vorliegen.
+1. ~~R2-2, Kompass-Farben~~ **GEFIXT UND VERIFIZIERT (Bug #78).** Ursache war NICHT Decoder,
+   Skalierung oder Positionslogik (alle drei bereits vorher als korrekt bestaetigt, siehe unten),
+   sondern `TerminalGraphicIO._windowBuffers`: ein `Dictionary<int, WindowPictureBuffer>` erlaubte
+   nur EINEN Bildbereich pro Fensternummer. Fenster 7 zeichnet aber DREI dauerhaft koexistierende,
+   nicht ueberlappende Bilder (Banner + zwei Saeulen) nacheinander an DREI verschiedenen
+   Positionen — jede neue Position ersetzte die vorige komplett. Frischer `SKALD_IO_TRACE` zeigte:
+   fuer ALLE 8 Kompass-Sternebenen konstant `ComposeAndRender ... layers=2 -> union=(51,0)
+   135x48px` — exakt Fenster 1s EIGENE Groesse, d.h. TROTZ `layers=2` fand NIE ein echter
+   Fenster-uebergreifender Merge statt (der fruehere Fund "layers=2 = Fenster 1+7 vorhanden" hatte
+   NICHTS darueber ausgesagt, ob sie sich tatsaechlich UEBERLAPPEN). Grund: bis der Kompass
+   zeichnete, hatte Fenster 7s Puffer laengst nur noch die rechte Saeule gespeichert (durch die
+   Zeichenreihenfolge Banner->Saeule-links->Saeule-rechts), und deren Zellen-Bounds ueberlappen
+   den Kompass NICHT — das Banner mit seinem eingebauten korrekten Kompass war zu diesem
+   Zeitpunkt bereits laengst aus `_windowBuffers[7]` verdraengt. Per direkter PowerShell-
+   Verifikation (echter `PngDecoder` + echter `ImageCompositor.Over()`, siehe Abschnitt 0.7-Technik)
+   zusaetzlich bestaetigt: die 8 Ebenen allein ergeben bereits satte EGA-Farben (Cyan `(0,170,170)`
+   x231, Grau `(170,170,170)` x226, Oliv `(170,170,0)` x132, Magenta `(170,0,170)` x77, bei 1134
+   von 1800px weiterhin transparent) — ohne das Banner als Basis darunter blieb genau das sichtbar,
+   plus sichtbare Darstellungsfehler durch die fehlende Kreisflaeche (doppeltes "S", freischwebendes
+   "W", siehe Vorher-Screenshot). **Fix:** `_windowBuffers` ist jetzt
+   `Dictionary<int, List<WindowPictureBuffer>>` — jedes Fenster AUSSER Fenster 0 kann beliebig
+   viele gleichzeitige, nicht ueberlappende Bildbereiche halten (Fenster 0 behaelt bewusst das
+   ALTE Ersetzungsverhalten, um unbegrenztes Wachstum durch fortlaufend scrollenden Text zu
+   vermeiden — exakt dieselbe Begruendung wie bei `_window7History`). `ComposeOverlapping`
+   identifiziert den Trigger jetzt ueber (Fenster, Col, Row) statt nur ueber die Fensternummer,
+   da eine Fensternummer nicht mehr eindeutig einen einzigen Bildbereich meint. **Live verifiziert:**
+   frischer Screenshot nach dem Fix zeigt einen korrekt komponierten Kompass in gedeckten
+   Kastanie-/Orange-/Cremetoenen mit klar lesbarem N/W/E/S — siehe Bug #78 in Abschnitt 16 fuer
+   den Vorher/Nachher-Bildvergleich. 328/328 Tests gruen (2 neue Regressionstests in
+   `ImageCompositorTests.cs`, die exakt dieses Banner+Saeule+Kompass-Szenario nachbilden).
+   Commit `5a73ab5`, gepusht.
 
-2. **Roter Fleck (`pic=481`) neben dem Kompass:** in der WinFrotz-Referenz nicht sichtbar, in
-   Skald als auffaelliges rotes Rechteck sichtbar. Alter Befund aus einer frueheren Sitzung:
-   "10x7px opakes dunkelrotes Rechteck bei einer vom Kompass-Overlay ABWEICHENDEN Position —
-   vermutlich ein bewusst separates Element (Marker/Indikator?), Zweck nicht geklaert." In dieser
-   Sitzung nicht erneut untersucht. **Naechster Schritt:** Zuerst klaeren, ob es ueberhaupt
-   sichtbar sein SOLLTE an dieser Spielstelle (evtl. zeigt WinFrotz es nur in einem anderen
-   Spielzustand, oder es ist absichtlich unauffaellig gefaerbt/positioniert) — dazu den Referenz-
-   Screenshot nochmal sehr genau um die Kompass-Region herum absuchen (leicht zu uebersehen bei
-   aehnlicher Farbe zum Banner). Falls es dort wirklich fehlt: `pic=481`s Farbpalette/Alpha per
-   PngDecoder direkt pruefen (analog zur Kompass-Diagnose oben), dann Zielposition im Vergleich
-   zur Referenz messen.
+2. ~~Roter Fleck (`pic=481`) neben dem Kompass~~ **GEFIXT ALS NEBENEFFEKT VON BUG #78** (nicht
+   separat untersucht — `pic=481` liegt in Fenster 1 bei Zell-Bounds (71,2)-(75,3), die EBENSO
+   das Banner-Fenster-7 bei (0,0)-(120,6) ueberlappen wie der Kompass, litt also unter demselben
+   Root Cause). Vorher/Nachher-Bildvergleich (Abschnitt 16, Bug #78) zeigt: das zuvor auffaellige
+   dunkelrote 10x7px-Rechteck ist nach dem Fix nicht mehr sichtbar — an der Stelle erscheint jetzt
+   die normale Banner-Bannerfarbe, passend zur WinFrotz-Referenz ("dort nicht sichtbar"). Keine
+   eigene Codeaenderung noetig; wird von derselben `_windowBuffers`-Korrektur mit abgedeckt.
 
 3. **Saeulen-Y-Position gegenueber dem Banner:** ein frueherer Befund vermutete, die Saeulen
    (Fenster 7, `pic=497`/`pic=498`) beginnen leicht INNERHALB des Banners statt exakt an dessen
@@ -807,12 +814,17 @@ Sitzungen ihn direkt lesen koennen.
    Vorsichtsmassnahme, kein konkreter neuer Verdacht. **Naechster Schritt:** Ueber den
    Automation-Socket (Port 5199) einen Befehl senden (z.B. `northeast`, passend zum
    dokumentierten Prolog-Walkthrough), danach screenshotten und pruefen, ob Banner/Saeulen/
-   Kompass weiterhin sichtbar bleiben.
+   Kompass weiterhin sichtbar bleiben. **Zusaetzlich sinnvoll (neu seit Bug #78):** nach diesem
+   Input-Test pruefen, ob der Kompass (jetzt Fenster-uebergreifend mit dem Banner gemergt)
+   korrekt bestehen bleibt bzw. korrekt neu aufgebaut wird — die Interaktion zwischen der neuen
+   Mehrfach-Puffer-Logik und der `_window7History`-Replay-Logik aus Bug #73 wurde noch nicht
+   gezielt getestet.
 
 **Verbindliche Arbeitsmethode (unveraendert, siehe auch 0.2c):** Jeden Punkt einzeln angehen, nach
-JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Punkte bleiben einzeln
-als offen markiert, bis ALLE vier gemeinsam in EINEM finalen, gemeinsamen Screenshot bestehen —
-einzelne Fixes koennen sich gegenseitig wieder brechen, daher keine vorzeitige Gesamt-Freigabe.
+JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Die verbleibenden zwei
+Punkte (3, 4) bleiben einzeln als offen markiert, bis sie GEMEINSAM mit den bereits gefixten
+Punkten 1+2 in EINEM finalen, gemeinsamen Screenshot bestehen — einzelne Fixes koennen sich
+gegenseitig wieder brechen, daher keine vorzeitige Gesamt-Freigabe.
 
 ---
 
@@ -2434,6 +2446,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 75 | `AfterLineBreak()`'s no-side-flow fallback repositioned wrapped lines to `GetWindowLeftMarginCells(0)` alone (the set_margins indent relative to the window's own left edge) instead of the window's absolute screen column -- missing the window's own raw origin offset (16 cells, from window_size/move_window's X). Confirmed via temporary trace instrumentation: for the "Dimwit is seated..." paragraph (origin col=16, margin=9), the real cursor landed at column 9 instead of the correct 25 (=16+9). Wherever the wrong column still fell inside the left pillar's opaque region, the first 2-3 characters of the wrapped line silently vanished -- confirmed directly against a fresh WinFrotz reference screenshot (round 3 of the comparison): "carries across" -> next line missing "th" from "the crowded hall", "A" -> missing "de" from "dedication", "the scullery," -> missing "ser" from "servant". Elsewhere (e.g. the pic=2 paragraph, margin=17/origin=33) the identical 16-cell deficit just silently under-indented text with no visible clipping, since the pillar's opaque region didn't reach that far -- same root cause, different visual impact depending on how close the wrong column landed to the pillar's edge | `AfterLineBreak`'s fallback and `GetEffectiveWidth`'s matching fallback both switched from `GetWindowLeftMarginCells(0)` to `GetWindowOrigin(0).col` (which already folds the margin into the window's own absolute origin column, exactly like the pre-existing side-flow branch using `_sideFlowColStart` already did) -- keeping the repositioned column and the width calculation consistent with each other, otherwise text would run 16 columns past the true right pillar again. No dedicated unit test (pure console/cursor interaction, same as other `TerminalGraphicIO` positioning bugs -- verified live instead). Build: 0 errors, **326/326 tests green** (unchanged). **Live verified against the WinFrotz reference screenshot: all three previously-clipped lines now render in full, correctly left-aligned with the paragraph's other wrapped lines** |
 | 76 | Cells a scroll newly exposes at the bottom of window 0's DECSTBM scroll region (Bug #73) came back from Windows Terminal painted with its own default background, not Skald's active True-Colour SGR background -- only cells an actual character later got written to picked up the correct colour. Confirmed by pixel-sampling a screenshot: text cells measured (182,182,182) = the configured #B6B6B6 v6 default bg, untouched cells measured (204,204,204) regardless of how early or late in the session they were written -- visible as patchy grey rectangles trailing exactly the shape of printed text against an otherwise uniform light background, matching Alexander's WinFrotz-comparison finding | New `PaintRestOfRow(startCol)` helper, called from `AfterLineBreak` AFTER the cursor is repositioned past the left pillar/picture, paints from there to window 0's own declared right edge (`GetWindowDeclaredRightEdgeCol`, never the screen's right edge) with plain spaces under the correct background SGR, then snaps the cursor back via CHA (`\x1b[{n}G`, no Win32 call, stays on the current row -- can't race per Bug #46). First attempt (a bare `\x1b[K` unconditionally at the very top of `AfterLineBreak`, before repositioning) was wrong on two counts, both caught by screenshot before committing: it erased from column 0 -- still under the still-undrawn inline picture at that point in the call -- visibly wiping part of pic=2/pic=216's artwork; and `\x1b[K` erases to the *screen's* right edge, which would have painted over the right pillar too. Build: 0 errors, **326/326 tests green**. **Live verified: background now uniformly (182,182,182) across the entire window 0 content area -- both paragraphs and previously-blank rows alike -- both inline pictures fully intact** |
 | 77 | Bug #76's fix was necessary but NOT sufficient -- Alexander directly flagged "background colour and text background are still two different greys" after it shipped. A full-screenshot grey-value map (not point samples -- an earlier point-sample check gave a false all-clear because it happened to land in an already-correct patch) showed the fix only ever painted rows AfterLineBreak actually ran for (word-wrap newlines and blank-line PrintLines). Three more places jump the window-0 cursor to a new row WITHOUT going through AfterLineBreak, each left unpainted: (1) `SetCursor` (explicit @set_cursor, e.g. the "Banquet Hall" room-name heading printed after a gap of several blank rows following the first paragraph); (2) `SetWindow` re-entering window 0 (e.g. after the player's input prompt); (3) `PositionCursor` (draw_picture's own positioning, e.g. the pic=216 room icon jumping several rows past where pic=2's paragraph left off). Separately, even the already-fixed AfterLineBreak path had its OWN gap: it painted from the current MARGIN-adjusted column (GetWindowOrigin, which folds in set_margins -- 17 cells beside pic=2, 9 beside pic=216, confirmed Bug #75), never from the window's bare pillar-edge column -- leaving a permanently-unpainted strip between the pillar and wherever that paragraph's margin happened to start, most visible as the block below/beside an inline picture where no text ever lands | Two changes: (a) new `GetWindowRawOriginCol` (GetWindowOrigin without folding in the margin) used as PaintWindow0Rows's start column everywhere except the side-flow branch (where painting starts right of the picture, which is correct as-is); (b) the same "read the row before jumping, paint every row skipped on a forward jump" pattern already used for SetCursor extended to SetWindow (re-entering window 0) and PositionCursor (only when y!=0, i.e. an actual absolute jump, not the "use current cursor row" convention). PositionCursor's paint happens BEFORE the picture itself renders (later in the same DrawPicture call) -- safe, since the picture's own pixels simply draw over the flat background colour painted first. Build: 0 errors, **326/326 tests green** (unchanged -- same reasoning as #75/#76 for why no new unit test: pure console/cursor interaction). **Live verified via a full-screenshot grey-value diff map (green=correct #B6B6B6, red=wrong): the entire window-0 content area between the pillars is now uniformly green, including the strip beside/below both inline pictures that stayed red through the #76-only fix** |
+| 78 | **WinFrotz-Vergleich Runde 3, R2-2 (Kompass-Farben) endlich geloest -- `TerminalGraphicIO._windowBuffers` (`Dictionary<int, WindowPictureBuffer>`) erlaubte nur EINEN Bildbereich pro Fensternummer.** Fenster 7 zeichnet drei dauerhaft koexistierende, nicht ueberlappende Bilder nacheinander (Banner `pic=5` bei Zelle (0,0), linke Saeule `pic=497` bei (0,5), rechte Saeule `pic=498` bei (106,5)) -- jede neue Position ersetzte den vorherigen Fensterinhalt komplett, sodass `_windowBuffers[7]` zum Zeitpunkt von Fenster 1s Kompass-Zeichnung (8 Sternebenen `pic=17/10/11/20/13/22/15/24` + `pic=481`) nur noch die rechte Saeule enthielt. Frischer `SKALD_IO_TRACE` zeigte fuer ALLE 8 Sternebenen konstant `ComposeAndRender trigger=win1 layers=2 -> union=(51,0) 135x48px` -- exakt Fenster 1s eigene Groesse: `layers=2` bestaetigte nur, dass BEIDE Fenster einen Puffer-Eintrag hatten, sagte aber nichts darueber aus, ob sie sich ueberlappen. Handrechnung der Zell-Bounds (Kompass (51,0)-(68,6) vs. rechte Saeule (106,5)-(120,30)) bestaetigte: keine Ueberlappung, `ComposeOverlapping`s Fast-Path gab den Kompass unveraendert zurueck, ohne je das Banner (mit dem eingebauten korrekten Braun-Kompass, per Ground-Truth-Komposit aus 0.4 bereits als "sieht exakt wie WinFrotz aus" bestaetigt) einzubeziehen. Zusaetzlich per PowerShell (`Add-Type` auf `Skald.Sound.dll`, echter `PngDecoder` + echter `ImageCompositor.Over()` in korrekter Zeichenreihenfolge) direkt verifiziert: die 8 Ebenen allein ergeben satte EGA-Palettenfarben (Cyan `(0,170,170)`x231, Grau `(170,170,170)`x226, Oliv `(170,170,0)`x132, Magenta `(170,0,170)`x77 von 666 opaken der 1800 Pixel) -- ohne Banner-Basis blieb genau das sichtbar, zusammen mit Darstellungsfehlern durch die fehlende Kreisflaeche (doppeltes "S", freischwebendes "W"). `pic=481` (der "rote Fleck" aus Punkt 2 derselben Vergleichsrunde) liegt bei Zell-Bounds (71,2)-(75,3) und ueberlappt das Banner ebenso wie der Kompass -- litt also am selben Root Cause, ohne separat untersucht worden zu sein | `_windowBuffers` ist jetzt `Dictionary<int, List<WindowPictureBuffer>>`: `UpdateWindowBuffer` sucht per (Col,Row) einen passenden Bereich INNERHALB der Liste des Fensters; findet es keinen (oder Groessenmismatch), wird ein neuer Eintrag HINZUGEFUEGT statt die Liste zu ersetzen -- fuer jedes Fenster AUSSER Fenster 0. Fenster 0 (der scrollende Fliesstext) behaelt das ALTE Ersetzungsverhalten bewusst bei (dieselbe Begruendung wie bei `_window7History`: unbegrenztes Wachstum durch fortlaufend neue Bildpositionen beim Scrollen waere sonst die Folge, und ein neues Raum-Icon soll ein altes an derselben Stelle weiterhin ERSETZEN, nicht ueberlagern). `ComposeAndRender`/`ComposeOverlapping` identifizieren den Trigger jetzt ueber (Fenster, Col, Row) statt nur ueber die Fensternummer, da eine Fensternummer keinen einzelnen Bildbereich mehr eindeutig meint -- `UpdateWindowBuffer`s Rueckgabewert (der konkret beruehrte Bereich) wird dafuer bis zum `ComposeAndRender`-Aufruf durchgereicht. Build: 0 Fehler, **328/328 Tests gruen** (326 + 2 neue Regressionstests in `ImageCompositorTests.cs`: `ComposeOverlapping_SameWindowTwoRegions_TriggerIdentifiedByPositionNotWindowAlone` und `ComposeOverlapping_BanquetHallCompassScenario_MergesOverlappingBannerButNotDistantPillar`, letzterer bildet exakt das Banner+Saeule+Kompass-Szenario nach). **Live verifiziert per Vorher/Nachher-Screenshot:** Kompass zeigt jetzt einen korrekt zusammengesetzten, gedeckten Kastanie-/Orange-/Cremeton-Kompass mit klar lesbarem N/W/E/S (vorher: sattes Cyan/Magenta/Weiss, dazu ein wegen fehlender Kreisflaeche freischwebendes zweites "W" und dupliziertes "S"); der zuvor auffaellige dunkelrote `pic=481`-Fleck neben dem Kompass ist ebenfalls verschwunden (jetzt normale Bannerfarbe, passend zur WinFrotz-Referenz) -- Punkt 2 der Vergleichsrunde damit ohne eigene Codeaenderung mit geloest. Commit `5a73ab5`, gepusht (verifiziert via `git fetch` + `git log origin/main`) |
 
 ---
 
@@ -2570,7 +2583,9 @@ src/Skald.Sound/
                                         DCS-Einleitung mit P2=1 (Bug #43) (siehe Abschnitt 6)
   ImageCompositor.cs                  ✅ Alpha-Compositing ("src over dst") + `OverAt` (beliebiger
                                         Offset) + `ComposeOverlapping` (fensteruebergreifende
-                                        Z-Order-Vereinigung), console-frei & testbar (Bug #45/#52)
+                                        Ueberlappung mit Z-Order-Vereinigung), console-frei &
+                                        testbar (Bug #45/#52); Trigger jetzt per Fenster+Col+Row
+                                        statt nur Fensternummer identifiziert (Bug #78)
 
 src/Skald.Persistence/
   Skald.Persistence.csproj
@@ -2582,7 +2597,7 @@ src/Skald.Terminal/
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix; `--story <Datei>`-Flag (Direktstart, umgeht Hauptmenü)
   TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung; `GetEffectiveThemeColors()` virtual-Hook fuer Theme-Aufloesung (Bug #67); `BeforeBlockingRead()` virtual-Hook vor ReadLineAsync/ReadCharAsync (Bug #73)
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52); SetCursor negative-Spalte ohne ueberzaehliges `+1` (Bug #65); GetWindowLeftMarginCells/GetWindowRightMarginCells ueber `/FontPixelWidth` statt `PicCellScale()` (Bug #66); `GetEffectiveThemeColors()`-Override fuer hellen v6-Default (Bug #67); RenderSixel ohne `-2`-Sicherheitsspanne (Bug #69); rowsOccupied ueber FontPixelHeight statt hartcodierter 16 (Bug #70); `GetRealFontPixelSize()` (GetCurrentConsoleFontEx P/Invoke + Fallback) + renderImg-Streckung getrennt von rowsOccupied (Bug #71/#72); DECSTBM-Scroll-Region + `_window7History`/`BeforeBlockingRead()`-Override fuer persistente Fenster-7-Grafiken (Bug #73); `GetWindowDeclaredRightEdgeCol()` in GetEffectiveWidth (Bug #74)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52); SetCursor negative-Spalte ohne ueberzaehliges `+1` (Bug #65); GetWindowLeftMarginCells/GetWindowRightMarginCells ueber `/FontPixelWidth` statt `PicCellScale()` (Bug #66); `GetEffectiveThemeColors()`-Override fuer hellen v6-Default (Bug #67); RenderSixel ohne `-2`-Sicherheitsspanne (Bug #69); rowsOccupied ueber FontPixelHeight statt hartcodierter 16 (Bug #70); `GetRealFontPixelSize()` (GetCurrentConsoleFontEx P/Invoke + Fallback) + renderImg-Streckung getrennt von rowsOccupied (Bug #71/#72); DECSTBM-Scroll-Region + `_window7History`/`BeforeBlockingRead()`-Override fuer persistente Fenster-7-Grafiken (Bug #73); `GetWindowDeclaredRightEdgeCol()` in GetEffectiveWidth (Bug #74); `_windowBuffers` haelt jetzt pro Fenster (ausser Fenster 0) mehrere gleichzeitige Bildbereiche statt nur einen (Bug #78)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   AutomationSocket.cs                ✅ Opt-in `SKALD_AUTOMATION_PORT`-TCP-Automatisierung (s. Abschnitt 0.3, Bug #58)
@@ -2631,12 +2646,14 @@ src/Skald.Tests/
   GraphicMachineRestartTests.cs         ✅ 1 Test (Bug #55: `@restart` in v6 wird jetzt via
                                         `ZMachineRestartException` korrekt gefangen, `Restart()`
                                         aufgerufen, Speicher zurueckgesetzt, PC neu ausgerichtet)
-  ImageCompositorTests.cs              ✅ 14 Tests: `Over` (opak, voll transparent, beide
+  ImageCompositorTests.cs              ✅ 16 Tests: `Over` (opak, voll transparent, beide
                                         transparent, 9-Ebenen-Regression, Size-Mismatch-Throw,
                                         Bug #45); `OverAt`/`ComposeOverlapping` (4+5 Tests,
                                         Offset-Compositing, Clipping, Ueberlappungs-Erkennung,
-                                        Z-Order nach Seq, Fast-Path ohne Ueberlappung, Bug #52)
-  ... (weitere Testdateien, 311 Tests gesamt)
+                                        Z-Order nach Seq, Fast-Path ohne Ueberlappung, Bug #52);
+                                        Mehrfach-Regionen-pro-Fenster + Banner+Saeule+Kompass-
+                                        Szenario (2 Tests, Bug #78)
+  ... (weitere Testdateien, 328 Tests gesamt)
   testfiles/README.md
 
 installer/
@@ -2681,21 +2698,27 @@ ClaudeTools/launch-banner-debug-halfblock.ps1  Dasselbe mit `--graphics halfBloc
 
 ---
 
-*Letzte Aktualisierung: Bugs #75, #76 und #77 gefunden, gefixt, mit Tests verifiziert und live
-per Screenshot bestaetigt und gepusht (Commits `4a8cfc2`, `817dd27`). WinFrotz-Vergleichsrunde 3
-(neuer Referenz-Screenshot der Banquet-Hall-Szene): Zeilenumbruch-Zeichenverlust (#75) und
-fleckiger Hintergrund (#76, dann #77 fuer die verbliebenen Luecken) vollstaendig geloest und per
-Grauwert-Diff-Karte verifiziert. **326/326 Tests gruen.** `config.json`s `"theme"` steht jetzt
-DAUERHAFT auf `"default"` (Alexanders explizite Anweisung, nicht zurueckstellen).
+*Letzte Aktualisierung: Bug #78 gefunden, gefixt, mit Tests verifiziert und live per Screenshot
+bestaetigt und gepusht (Commit `5a73ab5`) -- Fortsetzung der WinFrotz-Vergleichsrunde 3. Root
+Cause fuer R2-2 (Kompass-Farben, seit Bug #43 im Sommer immer wieder aufgetaucht) endlich
+gefunden: `TerminalGraphicIO._windowBuffers` konnte nur einen Bildbereich pro Fenster halten,
+wodurch Fenster 7s Banner (mit dem eingebauten korrekten Kompass) laengst durch die Saeulen
+verdraengt war, bevor Fenster 1s Kompass-Ebenen zeichneten und einen Fenster-uebergreifenden
+Merge ausloesten -- jetzt `Dictionary<int, List<WindowPictureBuffer>>`, ein Fenster kann beliebig
+viele gleichzeitige Bildbereiche halten (ausser Fenster 0, das bewusst beim alten
+Ersetzungsverhalten bleibt). Als Nebeneffekt ohne eigene Codeaenderung mitgeloest: der rote Fleck
+`pic=481` neben dem Kompass (Punkt 2 derselben Vergleichsrunde) ist nach dem Fix ebenfalls nicht
+mehr sichtbar. **328/328 Tests gruen** (326 + 2 neue Regressionstests). `config.json`s `"theme"`
+steht weiterhin DAUERHAFT auf `"default"` (Alexanders explizite Anweisung, nicht zurueckstellen).
 
 **Voller aktueller Stand, offene Punkte und je ein naechster Schritt: Abschnitt 0.3 (ganz oben,
 direkt nach diesem Kopfbereich) -- das ist ab jetzt die einzige Quelle, die man fuer den
-Sitzungseinstieg braucht.** Kurzfassung: Kompass-Farben (R2-2) sind der wichtigste offene Punkt,
-mit bereits ausgeschlossenem PNG-Decoder- und Compositing-Problem sowie einer bestaetigten
-Ground-Truth-Zielposition -- als naechstes fehlt nur noch der Abgleich mit den tatsaechlichen
-Laufzeit-Werten aus einem frischen SKALD_IO_TRACE. Daneben: roter Fleck (`pic=481`),
-Saeulen-Y-Position, und ein Bug-#73-Re-Check nach echter Spielereingabe -- keiner davon in dieser
-Sitzung bearbeitet.
+Sitzungseinstieg braucht.** Kurzfassung: von den vier WinFrotz-Vergleichspunkten sind jetzt ZWEI
+gefixt und live verifiziert (Kompass-Farben R2-2, roter Fleck `pic=481`). Offen bleiben: die
+Saeulen-Y-Position gegenueber dem Banner (noch nicht pixelgenau nachgemessen) und ein
+Bug-#73-Re-Check nach echter Spielereingabe ueber den Automation-Socket (reine
+Vorsichtsmassnahme). Gesamt-Freigabe der Vergleichsrunde erst, wenn alle vier Punkte gemeinsam
+in einem einzigen Screenshot bestehen.
 
 **Weiterhin gueltiger Story-Kontext:** ZorkZero-Prolog-Walkthrough: `northeast, south, west,
 east, west`, dann unter den Tisch tauchen wenn Megaboz erscheint, nach dem Feuerball aufstehen
