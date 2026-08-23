@@ -819,25 +819,33 @@ alle vier gemeinsam in EINEM Screenshot bestehen, siehe Arbeitsmethode am Ende d
    Raum "Kitchen") zeigt Banner/Saeulen/Kompass ueber mehrere weitere Raumwechsel hinweg
    weiterhin stabil und korrekt — keine Anzeichen einer Regression durch Bug #78.
 
-**Bewertung Punkt 3 (Saeulen-Y-Position):** ohne den WinFrotz-Referenz-Screenshot (liegt nicht auf
-der Platte, siehe Hinweis oben) ist ein pixelgenauer Abgleich in einer neuen Sitzung nicht
-moeglich. Native Blorb-Koordinaten direkt aus frischem `SKALD_IO_TRACE` geprueft: Banner (`pic=5`)
-bei nativ y=1, Hoehe 34 -> Unterkante nativ y=35; beide Saeulen (`pic=497`/`pic=498`) bei nativ
-y=42 -> 7 native Einheiten Luecke, keine Ueberlappung in den Rohkoordinaten. Direkte visuelle
-Pruefung der gerenderten Saeulen-Oberkante (Screenshot, stark gezoomt) zeigt dort ein wirkendes,
-sauberes dekoratives Element (diagonale Klammer-/Fackel-Grafik mit rosa Querstrich) ohne
-offensichtlichen Darstellungsfehler oder Versatz — der frueher vermutete "leicht innerhalb des
-Banners"-Effekt ist, falls ueberhaupt vorhanden, im aktuellen Rendering nicht als Glitch
-erkennbar. **Fuer eine abschliessende Bewertung wird der WinFrotz-Referenz-Screenshot benoetigt**
-(Alexander muesste ihn erneut hochladen oder dauerhaft unter `ClaudeTools\` ablegen, siehe Hinweis
-oben) — ohne ihn bleibt dieser Punkt auf Verdacht offen, aber ohne konkreten neuen Befund.
+**Bewertung Punkt 3 (Saeulen-Y-Position): ERLEDIGT, KEIN BEFUND.** Alexander hat den WinFrotz-
+Referenz-Screenshot dauerhaft unter `ClaudeTools\winfrotz-reference-banquethall.png` abgelegt.
+Direkter gezoomter Seite-an-Seite-Vergleich (Banner -> dunkler Trennsteg -> Saeulen-Kapitell mit
+gerippter Kranzstruktur -> Schaft) zeigt in BEIDEN Bildern dieselbe Bildgrammatik und denselben
+sauberen Uebergang, keine Ueberlappung oder Luecke, die auf einen Positionsfehler hindeutet. Die
+frueher vermuteten nativen 7 Einheiten Abstand (Banner-Unterkante y=35, Saeulen-Oberkante y=42)
+entsprechen sichtbar genau dem dunklen Trennsteg im Design, nicht einem Rendering-Bug. Einzige
+sichtbare Abweichung ist genereller Farbton (Skald insgesamt saettiger/waermer, z.B. Saeulen-Ring
+pink statt WinFrotz' gedecktes Lachs-Tan) — vermutlich Sixel-6x6x6-Quantisierung vs. WinFrotz'
+eigene Palette, keine Positionsfrage. **Damit alle vier Punkte der Vergleichsrunde erledigt.**
 
-**Verbindliche Arbeitsmethode (unveraendert, siehe auch 0.2c):** Jeden Punkt einzeln angehen, nach
-JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Nur noch Punkt 3 bleibt
-offen (blockiert auf den fehlenden Referenz-Screenshot) -- Punkte 1, 2 und 4 sind gefixt bzw.
-bestaetigt. Gesamt-Freigabe der Vergleichsrunde erst, wenn auch Punkt 3 gegen die echte
-WinFrotz-Referenz bestanden hat -- einzelne Fixes koennen sich gegenseitig wieder brechen, daher
-keine vorzeitige Gesamt-Freigabe allein aufgrund von 3 aus 4.
+**NEUER, kleiner Befund beim Reference-Abgleich des Kompasses (noch nicht untersucht):** Der
+Referenz-Screenshot zeigt einen kleinen dunkelroten Punkt direkt unterhalb des "S" — bei Skald
+erscheint an vergleichbarer Stelle ein kleiner CYAN-Punkt statt dunkelrot. Position passt zu
+keiner der bereits bekannten Fensterr-1-Bilder (`pic=481` liegt bei Zelle (71,2), spuerbar
+rechts davon) — vermutlich der "S"-Punkt einer der 8 Sternebenen selbst, dessen Farbe von der
+Erwartung abweicht. Rein kosmetisch, ein einzelnes Pixel-Cluster, KEIN Blocker fuer die
+Vergleichsrunde. **Falls in einer kuenftigen Sitzung Zeit ist:** per direkter PowerShell-
+Farbabfrage (Technik aus Bug #78, Add-Type + `PngDecoder`) genau lokalisieren, welche der 8
+Ebenen (`pic=17/10/11/20/13/22/15/24`) diesen untersten Bildpunkt (native y nahe 35-40) beitraegt,
+und pruefen, ob das eine eigenstaendige Palette-/tRNS-Abweichung dieser einen Ebene ist oder ein
+Sample-Zufall.
+
+**Verbindliche Arbeitsmethode:** Alle vier Punkte der WinFrotz-Vergleichsrunde 3 sind jetzt
+abgeschlossen (1+2 gefixt per Bug #78, 3 gegen echte Referenz gegengeprueft ohne Befund, 4
+bestaetigt ohne Regression). Die Vergleichsrunde selbst gilt als erledigt; der neue kosmetische
+Kompass-Punkt-Befund ist eigenstaendig und unabhaengig davon fuer eine kuenftige Sitzung notiert.
 
 ---
 
