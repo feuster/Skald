@@ -808,23 +808,33 @@ alle vier gemeinsam in EINEM Screenshot bestehen, siehe Arbeitsmethode am Ende d
    (analog zur Pixel-Sampling-Methode, die fuer Bug #76/#77 genutzt wurde), gegen den WinFrotz-
    Referenz-Screenshot vergleichen.
 
-4. **Bug #73 (Grafiken verschwinden bei Spielereingabe) — Re-Check aussteht:** Der Fix ist von
-   einer frueheren Sitzung und war damals verifiziert, aber in DIESER Sitzung nie erneut ueber
-   eine ECHTE Spieler-Eingabe (Automation-Socket) am jetzigen Codestand geprueft — reine
-   Vorsichtsmassnahme, kein konkreter neuer Verdacht. **Naechster Schritt:** Ueber den
-   Automation-Socket (Port 5199) einen Befehl senden (z.B. `northeast`, passend zum
-   dokumentierten Prolog-Walkthrough), danach screenshotten und pruefen, ob Banner/Saeulen/
-   Kompass weiterhin sichtbar bleiben. **Zusaetzlich sinnvoll (neu seit Bug #78):** nach diesem
-   Input-Test pruefen, ob der Kompass (jetzt Fenster-uebergreifend mit dem Banner gemergt)
-   korrekt bestehen bleibt bzw. korrekt neu aufgebaut wird — die Interaktion zwischen der neuen
-   Mehrfach-Puffer-Logik und der `_window7History`-Replay-Logik aus Bug #73 wurde noch nicht
-   gezielt getestet.
+4. ~~Bug #73 (Grafiken verschwinden bei Spielereingabe) — Re-Check~~ **ERLEDIGT, KEINE REGRESSION.**
+   Ueber den Automation-Socket (Port 5199) `northeast` gesendet (Uebergang Banquet Hall ->
+   Scullery) und danach screenshotten: Banner, beide Saeulen UND der (jetzt Fenster-uebergreifend
+   mit dem Banner gemergte) Kompass bleiben alle korrekt sichtbar, Kompass weiterhin in den
+   richtigen Bug-#78-Farben. Die vermutete Wechselwirkung zwischen der neuen
+   Mehrfach-Regionen-Logik (Bug #78) und `_window7History`s Replay-Mechanismus (Bug #73) ist
+   damit ausgeschlossen — beide funktionieren korrekt zusammen. Keine Codeaenderung noetig.
+
+**Bewertung Punkt 3 (Saeulen-Y-Position):** ohne den WinFrotz-Referenz-Screenshot (liegt nicht auf
+der Platte, siehe Hinweis oben) ist ein pixelgenauer Abgleich in einer neuen Sitzung nicht
+moeglich. Native Blorb-Koordinaten direkt aus frischem `SKALD_IO_TRACE` geprueft: Banner (`pic=5`)
+bei nativ y=1, Hoehe 34 -> Unterkante nativ y=35; beide Saeulen (`pic=497`/`pic=498`) bei nativ
+y=42 -> 7 native Einheiten Luecke, keine Ueberlappung in den Rohkoordinaten. Direkte visuelle
+Pruefung der gerenderten Saeulen-Oberkante (Screenshot, stark gezoomt) zeigt dort ein wirkendes,
+sauberes dekoratives Element (diagonale Klammer-/Fackel-Grafik mit rosa Querstrich) ohne
+offensichtlichen Darstellungsfehler oder Versatz — der frueher vermutete "leicht innerhalb des
+Banners"-Effekt ist, falls ueberhaupt vorhanden, im aktuellen Rendering nicht als Glitch
+erkennbar. **Fuer eine abschliessende Bewertung wird der WinFrotz-Referenz-Screenshot benoetigt**
+(Alexander muesste ihn erneut hochladen oder dauerhaft unter `ClaudeTools\` ablegen, siehe Hinweis
+oben) — ohne ihn bleibt dieser Punkt auf Verdacht offen, aber ohne konkreten neuen Befund.
 
 **Verbindliche Arbeitsmethode (unveraendert, siehe auch 0.2c):** Jeden Punkt einzeln angehen, nach
-JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Die verbleibenden zwei
-Punkte (3, 4) bleiben einzeln als offen markiert, bis sie GEMEINSAM mit den bereits gefixten
-Punkten 1+2 in EINEM finalen, gemeinsamen Screenshot bestehen — einzelne Fixes koennen sich
-gegenseitig wieder brechen, daher keine vorzeitige Gesamt-Freigabe.
+JEDEM Fix per echtem Screenshot gegen die WinFrotz-Referenz verifizieren. Nur noch Punkt 3 bleibt
+offen (blockiert auf den fehlenden Referenz-Screenshot) -- Punkte 1, 2 und 4 sind gefixt bzw.
+bestaetigt. Gesamt-Freigabe der Vergleichsrunde erst, wenn auch Punkt 3 gegen die echte
+WinFrotz-Referenz bestanden hat -- einzelne Fixes koennen sich gegenseitig wieder brechen, daher
+keine vorzeitige Gesamt-Freigabe allein aufgrund von 3 aus 4.
 
 ---
 
