@@ -522,12 +522,50 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// looks at the prompt and starts typing, i.e. after all of this turn's
     /// scrolling has already happened. Guarded to skip entirely if window 7
     /// was never drawn (e.g. non-v6 Blorb-less sessions).
+    ///
+    /// Bug #79 (reported by Alexander with an annotated screenshot: stray
+    /// text fragments outside window 0's margin, and visible seams in the
+    /// pillar graphics, both appearing only after several turns of real
+    /// player input): this saved and restored the TRACKED _activeWindow and
+    /// _column fields, but never the ACTUAL physical console cursor position
+    /// -- confirmed via a fresh SKALD_IO_TRACE showing exactly that split
+    /// after a replay: "PrintLine win=0 col=26 real=(0,29)" -- the tracked
+    /// column correctly says 26 (where the "&gt; " prompt left it), but the
+    /// REAL cursor sits at column 0, wherever the pillar replay's own
+    /// RenderSixel calls last left it. Whatever gets written next -- the
+    /// room title, or, worse, the terminal's OWN raw keystroke echo of the
+    /// player's typed command, which goes straight to the real cursor and
+    /// never passes through Skald's Print()/IZMachineIO tracking at all --
+    /// lands at that wrong physical position instead of column 26, which
+    /// both explains stray text appearing far outside window 0's margin AND
+    /// (if that stray write's row happens to fall inside the pillar's own
+    /// screen rows) visibly overwrites/gaps the pillar's sixel pixels
+    /// sitting there. Bug #78 made this far more likely to actually land
+    /// inside the pillars specifically: ComposeAndRender now correctly
+    /// merges each pillar redraw with the banner (they genuinely overlap by
+    /// one row, see CLAUDE.md 0.3), so the union sent to RenderSixel grew
+    /// from just that one pillar's own ~108x199px to the full 960x240px
+    /// banner+pillar span (confirmed via trace) -- a much bigger sixel
+    /// transmission occupying many more screen rows on EVERY turn, and thus
+    /// a much bigger target for the next write to accidentally land inside.
+    /// The unrestored-cursor bug itself already existed before Bug #78 (this
+    /// method's cursor handling is untouched by that fix) and would have
+    /// left the real cursor in some equally wrong spot regardless -- Bug #78
+    /// just made a wrong landing spot far more likely to be visually
+    /// noticeable. Verified NOT a repeated-compositing/accumulation problem
+    /// first (a real concern given Bug #78's now-persistent per-window
+    /// regions): pic=497/498 decode with purely binary alpha (0 or 255, no
+    /// partial values), and simulating 5 repeated Over() passes onto the
+    /// same accumulated buffer (matching 5 BeforeBlockingRead replays)
+    /// produced BYTE-IDENTICAL output to a single pass, 0 of 5976 pixels
+    /// differing -- ruled out before touching any compositing code.
     /// </summary>
     protected override void BeforeBlockingRead()
     {
         if (_window7History.Count == 0) return;
         var savedActiveWindow = _activeWindow;
         var savedColumn = _column;
+        var (savedRealCol, savedRealRow) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
         _isReplayingWindow7 = true;
         try
         {
@@ -554,6 +592,12 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             _isReplayingWindow7 = false;
             _activeWindow = savedActiveWindow;
             _column = savedColumn;
+            // Bug #79: undo whatever the replay's own PositionCursor/RenderSixel
+            // calls did to the REAL cursor -- the tracked fields above say
+            // nothing about where physical writes (room-title text, or the
+            // terminal's own raw keystroke echo of the player's next command)
+            // will actually land; only this does.
+            try { Console.SetCursorPosition(savedRealCol, savedRealRow); } catch { }
         }
     }
 
