@@ -711,14 +711,42 @@ public class TerminalIO : IZMachineIO
         }
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyled MARKUPPATH len={text.Length} style={_currentStyle} fgIdx={_currentFg.Index} fgHex={_currentFg.Hex} bgIdx={_currentBg.Index} bgHex={_currentBg.Hex}");
 
+        // Bug #80 (reported by Alexander with two annotated screenshots: three
+        // distinct background shades visible at once -- a white/light "text"
+        // background, the intended dark-grey window-0 background, and yet
+        // another mid-grey terminal background). Root cause: a fresh
+        // SKALD_IO_TRACE showed EVERY single WriteStyled call during normal
+        // story text takes this markup path -- 292 MARKUPPATH hits, 0
+        // FASTPATH hits -- because Zork Zero keeps TextStyle.Fixed set
+        // throughout, which alone is enough to fail the fast-path's
+        // "_currentStyle == TextStyle.Roman" check. The background markup
+        // tag below used to be omitted entirely whenever _currentBg was
+        // Default (index 1) on the theory that leaving it unspecified would
+        // just let whatever ANSI background was already active show through
+        // unchanged. It doesn't: Spectre.Console renders any colour this
+        // markup call doesn't mention using ITS OWN notion of "no colour",
+        // not by inheriting the raw ANSI state from a previous write -- so
+        // text and (especially) trailing whitespace written this way render
+        // with Spectre's/the terminal's raw native background instead of the
+        // window's actual #B6B6B6, visible anywhere nothing else happens to
+        // immediately repaint over it (most obviously at line-wrap points,
+        // where the last word before a wrap is exactly the last thing
+        // written to that row). Always specifying BOTH colours explicitly --
+        // falling back to GetEffectiveThemeColors() precisely when the game
+        // hasn't overridden one -- removes the ambiguity Spectre was filling
+        // in with its own default, for every single markup call, not just
+        // the ones the game explicitly recoloured.
+        var (defaultFg, defaultBg) = GetEffectiveThemeColors();
+        var fgHex = _currentFg.Index > 1 || _currentFg.Hex != null
+            ? _currentFg.ToCss().TrimStart('#') : defaultFg.TrimStart('#');
+        var bgHex = (_currentBg.Index > 1 || _currentBg.Hex != null) && _currentBg.Index != 1
+            ? _currentBg.ToCss().TrimStart('#') : defaultBg.TrimStart('#');
+
         var parts = new System.Text.StringBuilder("[");
         if ((_currentStyle & TextStyle.Bold)    != 0) parts.Append("bold ");
         if ((_currentStyle & TextStyle.Italic)  != 0) parts.Append("italic ");
         if ((_currentStyle & TextStyle.Reverse) != 0) parts.Append("invert ");
-        if (_currentFg.Index > 1 || _currentFg.Hex != null)
-            parts.Append($"#{_currentFg.ToCss().TrimStart('#')} ");
-        if ((_currentBg.Index > 1 || _currentBg.Hex != null) && _currentBg.Index != 1)
-            parts.Append($"on #{_currentBg.ToCss().TrimStart('#')} ");
+        parts.Append($"#{fgHex} on #{bgHex} ");
 
         var markup = parts.ToString().TrimEnd() + "]";
         try
