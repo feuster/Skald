@@ -842,6 +842,35 @@ Ebenen (`pic=17/10/11/20/13/22/15/24`) diesen untersten Bildpunkt (native y nahe
 und pruefen, ob das eine eigenstaendige Palette-/tRNS-Abweichung dieser einen Ebene ist oder ein
 Sample-Zufall.
 
+**Weiterer neuer, noch NICHT root-caused Befund (von Alexander per annotiertem Screenshot
+gemeldet): kleine, regelmaessig wiederkehrende "Bump"-Artefakte an den Seiten beider Saeulenschaefte
+(`pic=497`/`pic=498`)** — sehen aus wie ein kleines, zusaetzliches Kragen-/Ring-Element, das im
+Schaft mehrfach auftaucht (3x sichtbar ueber die volle Saeulenhoehe). **Bereits ausgeschlossen,
+nicht nochmal pruefen:**
+  - NICHT im Original-Artwork: `pic=497` direkt aus dem rohen Blorb dekodiert und mit PIL
+    betrachtet (Ground-Truth-Technik, Abschnitt 0.4) — der native 36x166px-Schaft ist komplett
+    glatt, keine Kraeen/Ringe im Quellbild.
+  - KEIN Akkumulations-/Wiederholungs-Effekt durch mehrfaches `BeforeBlockingRead`-Replay: 3
+    aufeinanderfolgende Screenshots waehrend eines Navigations-Lock-Loops (siehe Alexanders
+    Hinweis: bei sowas mit `restart` neu anfangen) zeigen die Artefakte an EXAKT denselben 3
+    Positionen, unveraendert — nicht wachsend/wandernd. Bereits im allerersten Render nach Bug
+    #79s Fix vorhanden (bei genauerem Hinsehen im damaligen Screenshot auch schon sichtbar,
+    nur nicht bemerkt).
+  - NICHT die Nearest-Neighbour-Skalierung (`TerminalGraphicIO.Resize`): dieselbe Skalierungs-
+    Formel (sx=3,00/sy=1,20, exakt wie im Live-Trace) unabhaengig in Python auf das rohe PNG
+    angewendet (ohne jeden Skald-Code) — Ergebnis komplett glatt, keine Bumps. Skalierung damit
+    als Ursache ausgeschlossen.
+  - `SixelEncoder.cs`s Band-Schleife (`for bandTop += 6`) nochmal komplett durchgelesen mit
+    genau dieser Hypothese im Kopf — keine offensichtliche Wiederholungs-/Off-by-one-Logik
+    gefunden, sieht strukturell korrekt aus.
+  - **Noch NICHT geprueft:** `ImageCompositor.Over`/`ComposeOverlapping` (der Banner+Saeule-
+    Merge) als Quelle, und ob es sich um eine Windows-Terminal-seitige Eigenheit beim Rendern
+    SEHR hoher Sixel-Bilder handelt (die Saeule allein ist ~473 reale Pixel / ~79 Sixel-Baender
+    hoch) — dafuer bräuchte es einen isolierten Test analog zu `ClaudeTools/SixelLayerTest`
+    (Abschnitt 0.7), diesmal mit einem kuenstlich sehr hohen Testbild statt mehreren Layern.
+    Kosmetisch, kein Blocker, aber von Alexander bestaetigt real (nicht eingebildet) — fuer eine
+    kuenftige, fokussierte Sitzung vorgemerkt statt hier spekulativ gepatcht.
+
 **Verbindliche Arbeitsmethode:** Alle vier Punkte der WinFrotz-Vergleichsrunde 3 sind jetzt
 abgeschlossen (1+2 gefixt per Bug #78, 3 gegen echte Referenz gegengeprueft ohne Befund, 4
 bestaetigt ohne Regression). Die Vergleichsrunde selbst gilt als erledigt; der neue kosmetische
