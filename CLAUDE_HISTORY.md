@@ -1,0 +1,1247 @@
+# CLAUDE_HISTORY.md — Skald Archiv (ausgelagerte Details)
+
+> Dieses Dokument enthaelt vollstaendige historische Arbeitsnotizen, Session-Zwischenstaende und
+> Bug-Details, die aus CLAUDE.md ausgelagert wurden, um dieses schlank und fuer den schnellen
+> Sitzungseinstieg brauchbar zu halten (Komprimierung durchgefuehrt am 24./25.08.2026 auf
+> Alexanders Wunsch). **Nichts wurde geloescht** -- alles hier war vorher wortgleich in CLAUDE.md.
+>
+> **Wann hier nachschlagen:** wenn CLAUDE.md auf diese Datei verweist (z.B. "volle Details in
+> CLAUDE_HISTORY.md"), oder wenn eine tiefere forensische Recherche zu einem laengst gefixten,
+> hier nur noch als Kurzeintrag in CLAUDE.md Abschnitt 16 gelisteten Bug (#30-58) noetig ist.
+> Fuer den normalen Sitzungseinstieg reicht CLAUDE.md allein.
+
+---
+## Git-Repo-Bereinigung (vollstaendige Fassung von Abschnitt 0.2)
+
+### 0.2 Git ist jetzt verfügbar — bessere Diagnose möglich
+
+**Seit Kurzem ist `git` über die Kommandozeile verfügbar** (Version 2.54.0, verifiziert via
+`Windows-MCP:PowerShell`). Das eröffnet einen deutlich zuverlässigeren Diagnoseweg als reine
+Dateizeitstempel-Vergleiche:
+
+```powershell
+cd C:\AI\Skald
+git status              # zeigt unkommittierte Änderungen seit letztem Commit
+git log --oneline -10   # zeigt Commit-Historie
+git diff HEAD -- src/   # zeigt exakt, was sich im Quellcode seit letztem Commit geändert hat
+git show --stat HEAD    # zeigt, was im letzten Commit enthalten war
+```
+
+**Repo-Fakten (zuletzt geprüft):**
+- Remote: `https://github.com/feuster/Skald.git` (origin)
+- Branch: `main`, up to date with `origin/main`
+- Sechs Commits: `"First commit"` → `6507075` (`.gitignore` hinzugefügt) → `2040399`
+  (CLAUDE.md aktualisiert) → `a7b7815` → `e4f3bf1` (CLAUDE.md-Korrekturen) → `97ce655`
+  (Alt-Artefakte/`sdk/` aus Tracking entfernt)
+
+**`.gitignore` existiert jetzt (Commit `6507075`, gepusht):** Deckt Standard-.NET/VS/Rider-
+Müll, `SAVE/`, `DATA/`, `*.qzl`-Spielstände, `testfiles/`, MSI-/WiX-Artefakte und
+`dist/win-x64/`+`publish/` ab. **`GAME/` ist bewusst NICHT ausgeschlossen** — auf expliziten
+Wunsch des Benutzers werden die Story-/Blorb-Dateien dort versioniert, da sie auch als
+Testdaten dienen. Ein Folge-Commit (`2040399`) hat CLAUDE.md entsprechend aktualisiert.
+Beide Commits sind nach `origin/main` gepusht (verifiziert: `git status` → "up to date").
+
+**Cleanup completed (Commit `97ce655`, pushed):** `git rm -r --cached .` + re-`git add .` wurde
+ausgeführt, um den Tracking-Stand retroaktiv an die `.gitignore` anzupassen. Dabei wurden
+**8341 Dateien aus dem Tracking entfernt** (1.84 Mio. Zeilen Diff), u.a.:
+- `bin/`/`obj/` aller Projekte, `publish/`, `dist/win-x64/`
+- `SAVE/`, `DATA/config.json`, `src/Skald.Tests/testfiles/*` (Test-Storyfiles, wie in Abschnitt 13
+  dokumentiert nicht im Repo vorgesehen)
+- **`sdk/`** — ein bisher unbemerkter, lokal vendorter kompletter .NET-SDK-Ordner (ursprünglich
+  5738 Dateien!). Die generischen `*.dll`/`*.exe`/`*.pdb`-Patterns fingen davon nur 3912 ab; die
+  restlichen 1826 (`.json`, `.props`, `.targets`, `.xml`, `.globalconfig`, `.nupkg` etc.) wurden
+  erst nach explizitem `sdk/`-Eintrag in der `.gitignore` + gezieltem `git rm -r --cached sdk`
+  entfernt. Dieser Fund war vorher nicht dokumentiert.
+
+Verifiziert vor dem Commit: `GAME/` (Root-Ebene, 10 Story-Dateien), alle `*.cs`/`*.csproj`,
+`CLAUDE.md`, `README.md`, `.gitignore`, `Skald.sln`, `global.json` etc. blieben unangetastet
+getrackt (102 Dateien final). Working Tree unverändert (nur Index-Operation, keine Dateien
+von der Platte gelöscht).
+
+**Hinweis:** Die Historie selbst (frühere Commits) enthält die Alt-Artefakte weiterhin — nur
+der aktuelle Tracking-Stand (HEAD) ist bereinigt. Eine vollständige History-Bereinigung
+(`git filter-repo`/BFG) wäre ein deutlich invasiverer Eingriff und wurde nicht angefragt.
+
+
+---
+
+## Fruehere WinFrotz-Vergleichsrunde 1: Offene TODO-Liste (vollstaendige Fassung von Abschnitt 0.2b, laengst ueberholt/abgearbeitet)
+
+### 0.2b OFFENE TODO-LISTE (Alexander, per Screenshot-Vergleich mit WinFrotz)
+
+Alexander hat zwei Screenshots mit insgesamt vier konkreten Abweichungen von der WinFrotz-
+Referenz markiert. **Stand nach der Kompass-Untersuchungs-Sitzung (Bugs #65/#66/#67, committed
+`7e2943f`, gepusht; Bug #68, committed `db88607`, gepusht):** Alle vier Punkte sind jetzt
+adressiert und geklaert. Punkte 2 und 4 sind vollstaendig geloest. Punkt 3 hat einen neuen,
+eigenstaendigen Fund (Bug #66, Marge-Skalierung) UND eine harte Bestaetigung, dass der
+verbleibende Rest-Fall KEIN verpasster Aufruf ist. **Punkt 1 (Kompass) -- die Kernursache wurde
+per ZIL-Disassemblierung gefunden und behoben (Bug #68): der Kompass zeichnet jetzt zentriert
+statt bei Spalte 0.** Eine anfangs vermutete separate Komposit-Frage (verstreut wirkender roter
+Fleck) wurde noch in derselben Sitzung geklaert: kein Bug, sondern ein bewusst separat
+positioniertes 9. Element (Bild 481) -- siehe Punkt 1s letzter Absatz.
+
+1. **[VOLLSTAENDIG GELOEST -- Bug #68]** Header oben
+   zu schmal, Kompass nicht zentriert.
+   **Bug #61 gefixt:** `TerminalGraphicIO.FontPixelHeight` war `16`, sollte aber `8` sein --
+   ZorkZeros Statuszeile positioniert ihre zwei Kopfzeilen (Raum-/Koenigreichsname vs.
+   Moves:/Score:) nachweislich exakt 8 Roh-Einheiten auseinander (`rawRow=1` dann `rawRow=9`,
+   per temporaerem `[RAWCURSOR]`-Trace bestaetigt) -- passend zum klassischen MCGA-320x200-
+   Raster (200/25 Zeilen = 8px), fuer das dieses Spiel gebaut wurde. Mit `8` trennen sich beide
+   Zeilen korrekt. **Live verifiziert** (SCREENDUMP): "Moves:"/"Score:" liegen jetzt auf einer
+   eigenen zweiten Zeile statt von Raum-/Koenigreichsname ueberschrieben zu werden.
+
+   **Bug #63 gefunden und gefixt (grosser Fortschritt):** `GraphicMachine.GetPictureDims`
+   (Quelle fuer den `picture_data`-Opcode) lieferte dem Spiel die ROHEN, unskalierten Blorb/
+   Reso-Bildmasse (z.B. 45x40 fuer den Kompass) statt der tatsaechlich gerenderten Device-
+   Pixel-Groesse -- ein Spec-Verstoss unabhaengig von der Kompass-Frage (`picture_data` muss
+   per Standard in denselben "Units" wie Fenstergeometrie/`set_cursor` antworten). **Beweis:**
+   Nach dem Fix sprang die RECHTE SAEULE (`pic=498`) von `x=284` auf `x=850`. Beides erklaert
+   sich exakt durch dieselbe Spielformel "Banner-Breite(via `picture_data`) minus Saeulen-
+   Breite(via `picture_data`)": vorher `320-36=284` (native, unskalierte Werte), nachher
+   `960-111=850` (jetzt korrekt geraetepixel-skalierte Werte). Das beweist zweifelsfrei: DAS
+   SPIEL BERECHNET SEINE GRAFIK-LAYOUTS DYNAMISCH AUS `picture_data`. Fix: neue
+   `IGraphicIO.ScalePictureSize(nativeW, nativeH)`-Methode (Default-Implementierung: no-op,
+   fuer Hosts ohne echtes Pixelkonzept), in `TerminalGraphicIO` ueber dieselbe `PicPixelScale()`
+   umgesetzt, die auch die tatsaechliche Bildgroesse beim Rendern skaliert (Bug #42); von
+   `GraphicMachine.GetPictureDims` jetzt auf die aus dem Blorb gelesenen nativen Masse
+   angewendet, bevor sie an den Opcode zurueckgehen.
+
+   **Bug #64 (Folge-Fix, architektonisch, gruendlich mit vollem Testlauf verifiziert):** Weil
+   `picture_data` jetzt Device-Pixel-Werte liefert, sendet das Spiel fuer DYNAMISCH berechnete
+   Positionen (wie die rechte Saeule) jetzt auch Device-Pixel-Koordinaten. Die bisherige
+   Positions-Umrechnung in `PositionCursor`/`ErasePictureArea` (`PicCellScale()`, ein separates
+   Reso-Bildschirmbreiten-Verhaeltnis, seit Bug #42) haette `x=850` auf Spalte ~319 geschickt --
+   weit ausserhalb des 120-Spalten-Terminals. Erkenntnis: Position (x/y bei `draw_picture`/
+   `erase_picture`) teilt sich laut Standard 8.4.2 dieselbe "Units"-Raumeinheit wie `set_cursor`
+   und Fenstergeometrie (beide NIE Reso-skaliert, nur ueber `FontPixelWidth`/`FontPixelHeight`
+   umgerechnet) -- NUR die tatsaechliche BILDGROESSE (die PNG-Bytes selbst) ist Reso-bezogen.
+   `PositionCursor`/`ErasePictureArea` rechnen Position jetzt genau wie `SetCursor` um (durch
+   `FontPixelWidth`/`FontPixelHeight` teilen), nicht mehr ueber das separate Reso-Verhaeltnis.
+   **323/323 Tests weiterhin gruen. Live verifiziert:** Der farbige Header-Bereich (Saeulen)
+   erstreckt sich jetzt bis ca. 98% der Fensterbreite (vorher nur bis ~88%) -- die rechte Saeule
+   sitzt jetzt deutlich naeher am tatsaechlichen rechten Rand, wie in der WinFrotz-Referenz.
+
+   **Kompass selbst BLEIBT offen:** Trotz #63+#64 bewegte sich der Kompass nur von `(1,1)` auf
+   `(2,2)` (ein winziger, wahrscheinlich zufaelliger Rundungs-Nebeneffekt, KEINE Zentrierung).
+   Er zeichnet weiterhin bei Fenster-1-Spalte ~0, exakt wo "Banquet Hall"/"Moves:" stehen, und
+   uebermalt diesen Text (bestaetigt per Sixel-vs-HalfBlock-A/B-Vergleich). Ausfuehrlich
+   recherchiert (Z-Machine-Standard 8.7.3, Marnix Kloosters ausfuehrlichere Standard-Neufassung
+   `zmach06e.pdf`, Frotz-Quellen, Windows-Frotz-Release-Notes, GitLab-Issue #216) sowie mehrere
+   konkrete Experimente durchgefuehrt (Interpreter-Nummer 3 vs. 6 variiert -- Position
+   unveraendert, aber Spielverhalten nachweislich zeitlich anders/laenger; deklarierte
+   Bildschirmbreite auf 320 statt 960 gesetzt -- veraendert TEXT-Spalten dramatisch, aber NICHT
+   die Kompass-Position). Ergebnis: Die Kompass-Position `x=1,y=1` scheint ein weitgehend
+   HARDCODIERTER ZIL-Konstantwert zu sein, unabhaengig von Header-Feldern oder `picture_data`.
+   **Bewusst NICHT weiter spekulativ gepatcht** (Projektprinzip: kein Fix ohne Trace-/
+   Quellenbeleg). **Naechste Schritte fuer eine kuenftige Sitzung:**
+   - ~~Pruefen, ob `Op_GetWindProp`/`get_wind_prop` ... falsche/unskalierte Werte liefert~~ --
+     **ERLEDIGT, ausgeschlossen:** Per temporaerem `[WINDPROP]`-Trace bestaetigt, dass
+     `get_wind_prop` fuer Fenster 1 oder 7 (Kompass/Saeulen) IN DIESER SZENE NIE aufgerufen
+     wird -- nur Fenster 0 fragt (mehrfach) Properties ab. Scheidet als Ursache fuer die
+     Kompass-Position damit aus.
+   - **Nebenfund dabei:** Fenster 0 wird seit Bug #63/#64 jetzt ZUSAETZLICH dynamisch verschoben
+     und verkleinert (`move_window win=0 y=2 x=2`, gefolgt von zwei `window_size`-Aufrufen auf
+     `h=239 w=958` dann `h=232 w=958`) -- vermutlich eine Rahmen-/Randdicke-Berechnung, die durch
+     die jetzt korrekten `picture_data`-Werte anders ausfaellt als vorher. **Das erklaert den
+     Kompass-Sprung von `(1,1)` auf `(2,2)` plausibel als NEBENEFFEKT derselben (Fenster-0-
+     bezogenen) Berechnung, NICHT als eigene Zentrierungsformel** -- das Wappen (`pic=2`, Fenster
+     0) erbt dieselbe Verschiebung und zeichnet jetzt explizit bei `x=2,y=2` statt `x=1,y=1`,
+     landet nach Umrechnung aber weiterhin rechnerisch bei Spalte 0 (Differenz 1->2 ist bei
+     `FontPixelWidth=8` zu klein fuer einen Zellensprung) -- **d.h. TODO-Punkt 3 unten (Wappen-
+     Einzug) bleibt trotzdem vermutlich ungeloest**, obwohl derselbe Mechanismus jetzt genauer
+     verstanden ist. Nicht weiter verfolgt in dieser Sitzung.
+   - Empfehlung fuer den naechsten Versuch (dieser Sitzung erfolgreich befolgt, s.u.): eher
+     ZorkZeros ZIL-Bytecode um die `draw_picture pic=17`-Aufrufstelle herum disassemblieren, als
+     weitere Header-Felder/Opcodes blind durchzuprobieren -- Interpreter-Nummer, deklarierte
+     Bildschirmbreite UND `get_wind_prop` waren bereits konkret ausgeschlossen.
+
+   **GELOEST (Bug #68, diese Sitzung) -- volle Befundkette:**
+   1. `txd` aus `github.com/ecliptik/ztools` im Linux-Sandbox-Container geklont und gebaut
+      (`gcc -O2 -o txd txd.c txio.c showverb.c infinfo.c symbols.c showobj.c getopt.c`),
+      `ZorkZero.z6` mit `-n` (Adressen statt Labels) disassembliert.
+   2. Reine Text-Suche nach den Kompass-Bildnummern (`17,10,11,20,13,22,15,24,481`) im
+      Disassemblat blieb erfolglos -- keine dieser Zahlen taucht als Opcode-Literal auf.
+   3. `ExecutionLoop.Op_DrawPicture` TEMPORAER instrumentiert (hinter `SKALD_DEBUG_TOKENISE`),
+      um den PC beim `pic=17`-Aufruf zu loggen (ueber den bestehenden Instruktions-Trace-
+      Ringpuffer, `_trace[(_traceIdx-1+TraceSize)%TraceSize].pc`). Live-Lauf ergab: alle 9
+      Ebenen laufen ueber NUR DREI Adressen (`0x1be38`, `0x1be83`, `0x1be98` -- je 3-4 Ebenen
+      pro Adresse, also Schleifen, keine 9 Einzel-Aufrufe).
+   4. Mit `txd -n` an diesen Adressen nachgesehen: `1be83: DRAW_PICTURE L01,L06,L05` und
+      `1be98: DRAW_PICTURE L02,L06,L05` -- L06 (y) und L05 (x) stammen aus
+      `LOADW #6e3b,#00 -> L06` / `LOADW #6e3b,#01 -> L05` (bzw. `#70a5` Wort 4/5 im anderen
+      Zweig) -- einer TABELLE in dynamischem Speicher, NICHT einem Opcode-Literal (deshalb war
+      Schritt 2 erfolglos).
+   5. Wo wird Tabelle `0x6e3b` beschrieben? Routine `1b890` (Fenster-1-Setup: `SET_WINDOW #01`,
+      `SET_COLOUR`, dann genau das): `CALL_2N ec24 (#0183)` -- ruft eine kleine Hilfsroutine mit
+      Bildnummer **#0183 = 387 (dezimal)** auf. Routine `ec24` macht `PICTURE_DATA L00,#6e3b`
+      (schreibt Hoehe/Breite von Bild 387 in die Tabelle), dann `+1` auf beide Werte, zurueck-
+      gespeichert in dieselbe Tabelle. **Bild 387 wird selbst NIE gezeichnet** -- es dient nur
+      als Groessen-Lieferant fuer `picture_data`.
+   6. Bild 387 direkt aus `ZorkZero.blb` gelesen (Python, IFF-Index von Hand geparst wie in
+      Abschnitt 0.4): Chunk-ID ist **`Rect`**, NICHT `PNG `, mit 8-Byte-Body = deklarierte
+      Breite 43, Hoehe 39. `Rect` ist ein regulaerer Blorb-Ressourcentyp: ein Platzhalter OHNE
+      Bilddaten, nur eine deklarierte Groesse -- fuer genau diesen Anwendungsfall gedacht
+      (ein Spiel will per `picture_data` eine Layout-Groesse abfragen, ohne dass der Blorb-
+      Autor echte Pixel liefern muss).
+   7. **Der eigentliche Bug:** `BlorbResourceMap.TryGetPictureDimensions` kannte nur `PNG `-
+      Chunks -- sie versuchte IMMER `ReadPngDimensions` auf die Nutzlast anzuwenden. Deren
+      eigene Laengenpruefung (braucht >=24 Bytes fuer einen echten IHDR-Chunk) verwarf den
+      8-Byte-`Rect`-Body korrekterweise und lieferte `(0,0)` zurueck -- `ScalePictureSize`s
+      `Math.Max(1, ...)`-Sicherheits-Clamp machte daraus danach ein entartetes `(1,1)`. Per
+      TEMPORAERER Instrumentierung von `Op_PictureData` live bestaetigt:
+      `[DBG picture_data] pic=387 dims=h=1 w=1`. Damit ist die komplette Kette lueckenlos vom
+      Symptom (Kompass bei Spalte 0) bis zur Ursache (falsches `(1,1)` statt `(43,39)`) belegt.
+   8. **Fix:** `TryGetPictureDimensions` erkennt jetzt `Rect`-Chunks (erste 4 Bytes == "Rect")
+      und liest Breite/Hoehe direkt aus dem Chunk-Body, statt `ReadPngDimensions` aufzurufen.
+      Damit fliesst die korrekte native Groesse (43,39) durch dieselbe `ScalePictureSize`-
+      Pipeline wie jedes echte Bild. 3 neue Tests (`BlorbResourceMapTests`): `Rect`-Bild liefert
+      deklarierte Groesse, kollabiert nie zu `(0,0)`/`(1,1)`, echte PNGs dekodieren weiterhin
+      normal (Guard gegen falsch-positive `Rect`-Erkennung). **326/326 Tests gruen.**
+   9. **Live verifiziert:** Der Kompass zeichnet nach dem Fix bei `target=(51,0)` fuer ALLE 8
+      rotierenden Ebenen (vorher `(0,0)` bzw. `(1,1)`-abgeleitet) -- Screenshot zeigt ihn jetzt
+      im Zentrum des Headers statt "Banquet Hall" zu ueberlagern. Deutliche, klar sichtbare
+      Verbesserung.
+   10. TEMPORAERE Instrumentierung (`Op_DrawPicture`-PC-Log, `Op_PictureData`-Werte-Log) nach
+       Abschluss der Diagnose wieder ENTFERNT (war nur fuer diese eine Frage gedacht, nicht
+       Teil des Fixes).
+
+   **Nachtrag zur Komposit-Frage (dieselbe Sitzung, direkt im Anschluss geklaert -- deutlich
+   entspannter als zunaechst vermutet):** Der im Screenshot sichtbare "verstreute rote Fleck"
+   neben der Rosette ist KEIN Kompositions-Bug. Per Ground-Truth-Komposit (Technik aus Abschnitt
+   0.4) auf die 9 extrahierten PNGs isoliert nachgestellt: Bild `481` (10x7px, opakes dunkelrotes
+   Rechteck) fuegt sich NICHT in die Rosette ein, wenn man es an Position (0,0) mitkomponiert --
+   es gehoert gar nicht dorthin. Frischer Trace bestaetigt: `481` zeichnet bei `x=574,y=17`,
+   waehrend die anderen 8 Ebenen bei `x=415,y=2` liegen (voellig andere Aufrufstelle im ZIL-Code,
+   `1be38: DRAW_PICTURE L00,L01,(SP)+` statt `L01/L02,L06,L05` -- eigene Berechnung, kein Bezug
+   zur Rosetten-Tabelle). `481` ist also ein bewusst SEPARATES, kleines Element, das die
+   Zeichenkette an einer anderen Stelle des Headers platziert (vermutlich eine Art Marker/
+   Anzeige, Zweck nicht weiter untersucht) -- keine 9. Rosetten-Ebene im eigentlichen Sinn. Die
+   Rosette selbst (die anderen 8 Ebenen, alle korrekt bei identischem `target=(51,0)`) zeigt im
+   Screenshot das erwartete Cyan/Magenta/Grau-Farbmuster -- bei dieser kleinen Sixel-Aufloesung
+   und 6-Stufen-Farbquantisierung naturgemaess nicht scharf/lesbar (die "W"/"E"/"S"-Buchstaben
+   sind nicht erkennbar), aber strukturell korrekt zusammengesetzt. **Einschaetzung: kein weiterer
+   Bug hier, sondern erwartbare Qualitaetsgrenze der Sixel-Kompression bei einem derart kleinen
+   Zielbereich** -- nicht weiter verfolgt. Falls Alexander beim naechsten Live-Test findet, dass
+   die Rosette störender unscharf ist als hier eingeschaetzt, waere `sixelColorLevels` (aktuell 6,
+   `config.json`) oder eine hoehere Zielaufloesung fuer kleine Icons ein moeglicher Ansatzpunkt --
+   aber nur mit frischem Bild-Vergleich, nicht spekulativ.
+2. **[VOLLSTAENDIG GELOEST]** Header fehlt links Ort/Moves, rechts Flatheadia/Score. War
+   teilweise Folge von Punkt 1 (#61-Fix behoben) UND eines separaten, unabhaengigen Bugs:
+   **Bug #62** -- `TerminalGraphicIO.SetCursor` pruefte `column < 0` ERST NACH der Division
+   durch `FontPixelWidth`. Trunkierende Ganzzahldivision rundet kleine negative Rohwerte
+   (Betrag < `FontPixelWidth`, z.B. `-7` bei `FontPixelWidth=8`) auf exakt `0` -- das Vorzeichen,
+   das die Bug-#39-Rechtsbuendig-Konvention ausloest, ging dabei verloren. Die einstellige
+   Score-Ziffer landete dadurch bei Spalte 0 (ueberschrieb "Moves:"), statt rechtsbuendig neben
+   "Score:" zu erscheinen. **Fix:** Vorzeichen wird jetzt am Rohwert VOR der Division prueft
+   (`columnWasNegative`-Flag), nicht am bereits konvertierten Wert. **Live verifiziert:**
+   "Score:  0" erscheint jetzt korrekt rechtsbuendig.
+
+   **Bug #65 gefunden und gefixt (schliesst diesen Punkt vollstaendig ab):** Der verbleibende
+   Rest-Defekt war NICHT der Kompass-Ueberdruck (wie hier zuvor vermutet), sondern ein
+   eigenstaendiger Off-by-One in genau derselben Rechtsbuendig-Formel: `column = Math.Max(1,
+   width + column + 1)` -- das ueberzaehlige `+ 1` schickte JEDE rechtsbuendige Zielspalte eine
+   Spalte zu weit rechts. Bei einem einzelnen Zeichen (Score-Ziffer) rettete `ClampToBuffer` das
+   Ergebnis zufaellig (klemmt auf die letzte gueltige Spalte zurueck) -- bei "Flatheadia" (10
+   Zeichen, Fenster-1-Breite 120 Spalten) reichte das nicht mehr: per `SKALD_IO_TRACE`
+   nachgewiesen loeste die Formel Spalte 111 (0-basiert) auf, `111+10=121` > `119` (letzte
+   gueltige Spalte) -- die "WriteStyledTracked WRAP"-Logik schickte die kompletten 10 Zeichen
+   auf Fenster 1s ZWEITE Zeile (Spalte 0-9), wo sie kurz darauf durch die "Moves:"-Ziffer-
+   Auffrisch-Logik (Leerzeichen-Padding + neue Ziffer) teilweise ueberschrieben wurden --
+   Ergebnis: das beobachtete "Flathead0" statt "Moves:  0". Fix: das `+ 1` entfernt (passt jetzt
+   exakt zur eigenen Kommentar-Beschreibung "N Einheiten vom rechten Rand" = Spalte
+   `width - N`, nicht `width - N + 1`). **Live verifiziert per frischem SCREENDUMP:** beide
+   Header-Zeilen jetzt vollstaendig korrekt ("Banquet Hall" .. "Flatheadia" auf Zeile 1,
+   "Moves:  0" .. "Score:   0" auf Zeile 2, keine Ueberlappung/kein Wrap mehr). Committed/
+   gepusht als Teil von `7e2943f`. Der Kompass selbst (Punkt 1) bleibt unabhaengig davon offen
+   -- er ueberzeichnet den jetzt korrekten Header weiterhin visuell per Sixel (siehe Punkt 1).
+3. **[MARGE-SKALIERUNG JETZT KORREKT (Bug #66); Wappen-Rest-Fall bestaetigt architektonisch,
+   NICHT durch einen verpassten Aufruf]** Grafiken (Wappen, Mini-Icon) nicht neben der linken
+   Saeule; Text nicht zwischen beiden Saeulen eingefasst. **Ursache gefunden und gefixt (Commits
+   `d3db6f6`):** `WindowManager.SetMargins`/`LeftMargin`/`RightMargin` wurden im Core getrackt,
+   aber NIRGENDS in `TerminalGraphicIO.cs` gelesen/angewendet. Per Debug-Log bestaetigt: das
+   Spiel ruft `set_margins` (EXT 0x08) fuer Fenster 0 auf (`left=64`, spaeter `left=48`, jeweils
+   in Reso-relativen Pixeln wie bei `draw_picture`s x/y, NICHT bereits in echten Terminal-Pixeln
+   -- zweiter Fix-Durchgang noetig, erster Versuch hatte die Reso-Skalierung vergessen). Jetzt
+   werden `GetWindowOrigin`/`GetEffectiveWidth`/`AfterLineBreak` fuer Fenster 0 margin-bewusst.
+   Live verifiziert: Raumicon (`pic=216`) UND der gesamte nachfolgende Text landen jetzt korrekt
+   bei Spalte ~24 (vorher 0).
+
+   **Bug #66 gefunden und gefixt (diese Sitzung -- die "Reso-relative Pixel"-Annahme direkt
+   oben war selbst der naechste Bug):** Nach Bug #64 steht fest, dass Fenstergeometrie-Werte
+   (Fenster-Ursprung/-Groesse, `set_cursor`) NIE Reso-skaliert sind, nur ueber
+   `FontPixelWidth`/`FontPixelHeight` umgerechnet werden -- NUR die tatsaechliche Bildgroesse
+   ist Reso-bezogen (siehe Punkt 1s Bug-#64-Eintrag). `GetWindowLeftMarginCells`/
+   `GetWindowRightMarginCells` (oben beschrieben, aus der Zeit VOR dieser Erkenntnis) nutzten
+   aber weiterhin `PicCellScale()` (Reso-Verhaeltnis, Faktor 0.375 in dieser Sitzung) statt
+   `/FontPixelWidth` (Faktor 0.125) -- jede Marge kam dadurch exakt 3x zu gross heraus. Per
+   frischem `SKALD_IO_TRACE` nachgewiesen: `left=136` (Geraetepixel-Einheiten) loeste ueber
+   `PicCellScale` faelschlich 51 Zellen auf (`136*0.375=51`), korrekt waeren `136/8=17`
+   gewesen; `left=72` ergab 27 statt korrekt 9. Das erklaert auch die vorherige Beobachtung
+   "Spalte ~24" nur ungefaehr -- der tatsaechliche (damals falsche) Wert war naeher an 51 als
+   an 24, die alte Doku-Zahl war selbst nur eine grobe Schaetzung. **Fix:** beide Methoden auf
+   `/(double)FontPixelWidth` umgestellt, exakt wie `GetWindowOrigin`/`GetWindowWidth`. **Live
+   verifiziert per Trace:** `origin=(0,17)` fuer `pic=216` (vorher `(0,51)`), exakt passend zu
+   `136/8`. Per Screenshot-Vergleich sitzt das Raumicon jetzt sichtbar naeher am Rand, deutlich
+   naeher an der WinFrotz-Referenz als vorher.
+
+   **Bekannter Rest-Fall (Wappen-Einzug) -- Ursache jetzt eingegrenzt, Fix bewusst
+   zurückgestellt:** Das ALLERERSTE Bild (Wappen `pic=2`) zeichnet weiterhin BEVOR das Spiel
+   den ersten `set_margins`-Aufruf macht (`PositionCursor` zeigt `origin=(0,0)` fuer das Wappen,
+   `origin=(0,17)` -- nach Bug-#66-Fix -- fuer `pic=216` kurz danach). **Per
+   `SKALD_DEBUG_TOKENISE=1` diese Sitzung zweifelsfrei geklaert:** es gibt in diesem ganzen Lauf
+   GENAU ZWEI `set_margins`-Aufrufe fuer Fenster 0 (`left=136` dann `left=72`), und BEIDE liegen
+   NACH `draw_picture(pic=2)` im Opcode-Strom -- es gibt KEINEN fruheren, von Skald verpassten
+   Aufruf (Hypothese (a) aus fruheheren Sitzungen damit definitiv ausgeschlossen). Das Spiel
+   selbst zeichnet das Wappen also VOR dem Festlegen der Marge -- eine echte Opcode-Reihenfolge,
+   kein Skald-Bug im Sinne einer verpassten Verarbeitung. Ein Fix braeuchte entweder einen
+   GERATENEN Default-Wert fuer die Marge vor dem ersten `set_margins` (widerspraeche dem
+   Projektprinzip "kein Fix ohne Beleg", da kein Trace-Wert diesen Default vorgibt) oder eine
+   architektonische Aenderung zu einem gepufferten/verzoegerten Rendering-Modell fuer Fenster 0
+   (aktuell zeichnet Skald jeden Opcode sofort inkrementell, waehrend WinFrotz das Wappen
+   vermutlich erst zeichnet, nachdem die Marge fuer das ganze "Update" bereits feststeht) --
+   letzteres ist ein deutlich groesserer Eingriff mit Regressionsrisiko fuer die inzwischen gut
+   funktionierende inkrementelle Darstellung. **Bewusst nicht gefixt in dieser Sitzung**, aber
+   die Groesse der Abweichung ist jetzt durch Bug #66 stark reduziert (Wappen bei Spalte 0,
+   Rest bei Spalte 17 statt vorher 51 -- ein viel kleinerer, wenn auch weiterhin sichtbarer
+   Sprung).
+4. **[GELOEST -- Bug #67]** Hintergrund dunkel statt hell wie Referenz.
+   Per Pixel-Analyse der WinFrotz-Referenz bestaetigt: dortiger Hintergrund ist helles Grau
+   (per Sub-Pixel-Sampling dieser Sitzung praezisiert: ~182,182,182), Skalds Hintergrund kam
+   aus dem Theme `"default"` (`config.default.json`, `#1A1A1A`, fast schwarz). **Geklaert:**
+   Dies ist eine REINE Skald-Theme-Wahl, NICHT vom Spiel vorgegeben -- Header-Bytes 0x2C/0x2D
+   (Default-Hinter-/Vordergrundfarbe) werden laut Z-Machine-Standard 11.1.3.2 VOM INTERPRETER
+   GESCHRIEBEN (um dem Spiel seine Standardfarben mitzuteilen), nicht vom Spiel gelesen/
+   vorgegeben -- es gibt also keine "ZorkZero-eigene Farbvorgabe", die Skald ignorieren
+   koennte.
+
+   **Fix (Bug #67, diese Sitzung):** Neue `protected virtual (string fg, string bg)
+   GetEffectiveThemeColors()`-Hook-Methode in `TerminalIO` (v3-5-Verhalten unveraendert --
+   liefert weiterhin nur `TerminalApp.GetThemeColors(_config.Theme)`), aufgerufen aus dem
+   `TerminalIO`-Konstruktor statt des direkten `TerminalApp.GetThemeColors`-Aufrufs (sicher
+   trotz virtuellem Aufruf aus dem Konstruktor: liest nur `_config`, das eine Zeile davor
+   bereits zugewiesen wird, kein Subklassen-Feld). `TerminalGraphicIO` ueberschreibt sie:
+   liefert `("#1A1A1A", "#B6B6B6")` NUR wenn `config.Theme=="default"` (unveraendert), sonst
+   `base.GetEffectiveThemeColors()` -- eine explizite Theme-Wahl des Nutzers (z.B. "amber",
+   "green", "solarized") bleibt also unangetastet, auch fuer v6-Sitzungen. `#1A1A1A` als neuer
+   Vordergrund ist bewusst das alte Standard-Hintergrund-Hex wiederverwendet -- dunkel und gut
+   lesbar auf dem neuen hellen Hintergrund. **Live verifiziert:** Mit `config.Theme` temporaer
+   auf `"default"` gesetzt (danach exakt zurueckgesetzt auf den vorgefundenen Wert `"green"`)
+   zeigt ein frischer Screenshot jetzt den hellgrauen Hintergrund passend zur WinFrotz-Referenz;
+   Saeulen und Text klar lesbar, deutlich naeher an der Referenz als vorher. Committed/gepusht
+   als Teil von `7e2943f`.
+
+**Diagnose-Technik dieser Sitzung (neu etabliert):** Live-Vergleich von Sixel- vs. HalfBlock-
+Rendering (`--graphics halfBlock`) fuer dasselbe Bild/dieselbe Szene deckt Positionierungs-
+Ueberlappungen viel klarer auf als Sixel allein, weil HalfBlock-Zellen (`▄`) im
+`SCREENDUMP`-Text-Dump SICHTBAR sind (Sixel-Bytes dagegen nicht, da sie am Zeichenpuffer
+vorbei direkt Pixel zeichnen) -- so liess sich zweifelsfrei zeigen, dass der Kompass exakt
+denselben Zellbereich wie "Banquet Hall"/"Moves:" beansprucht.
+
+---
+
+
+---
+
+## Fruehere WinFrotz-Vergleichsrunde 2 (vollstaendige Fassung von Abschnitt 0.2c, laengst ueberholt/abgearbeitet)
+
+### 0.2c ZWEITE WinFrotz-Vergleichsrunde (7 Punkte) -- VERBINDLICHE ARBEITSMETHODE
+
+**0.2d NACHTRAG -- DRITTE Rueckmeldung von Alexander (eigener interaktiver Test, NACH Bug
+#69/#70/#71), aendert die Untersuchungsrichtung grundlegend:**
+
+1. Bereits bekannte Punkte erneut bestaetigt (Top-Banner-Breite, Kompass) -- **KRITISCHE
+   ERKENNTNIS, warum:** Alexander testet interaktiv (tippt Befehle ein). Meine gesamte
+   bisherige Verifikation lief ausschliesslich auf dem STATISCHEN Anfangsbildschirm (Moves: 0,
+   VOR jeder Eingabe) -- ich habe NIE geprueft, was nach einer Eingabe passiert. Punkt 5 unten
+   erklaert vermutlich genau das: Banner/Saeulen scrollen bei Eingabe weg und werden nicht neu
+   gezeichnet, sodass "bekannte, bereits gefixte" Symptome nach der ersten Eingabe wieder
+   auftreten (oder nie weg waren, weil die Redraw-Logik einen ANDEREN, ungefixten Codepfad
+   nimmt als der initiale Draw).
+2. **NEU:** Saeulen setzen nicht direkt unterhalb des Top-Banners an, sondern im UNTEREN
+   Bereich INNERHALB des Banners (Y-Positionierung falsch, nicht nur Hoehe).
+3. **NEU:** Banquet-Hall-Icon jetzt gestreckt in die ANDERE Richtung (hoeher als breit) --
+   vermutlich eine UEBERKORREKTUR durch Bug #71s hartcodierten Faktor `19.0/8`. Diese Zahl war
+   eine Messung aus MEINEM EIGENEN automatisierten Testfenster (`wt.exe new-tab`), NICHT eine
+   Eigenschaft des Terminals generell -- Alexanders echtes Terminal ("pwsh in Skald" oder
+   wie auch immer aktuell benannt) kann eine ANDERE Schriftgroesse konfiguriert haben. Ein
+   hartcodierter Schaetzwert ist damit grundsaetzlich fragil und umgebungsabhaengig -- **muss
+   durch eine ECHTE Abfrage der Font-Pixelgroesse ersetzt werden** (Windows Console API
+   `GetCurrentConsoleFontEx` liefert `dwFontSize.X`/`.Y` direkt), statt eine Konstante zu raten.
+4. **NEU:** Textfarbe (dunkel/schwarz) und Hintergrundfarbe der Textausgabe (weiss/hell) passen
+   nicht zum allgemeinen Konsolen-Hintergrund (schwarz) -- klingt nach demselben "fleckigen"
+   Erscheinungsbild, das schon im allerersten Alexander-Screenshot dieser Baustelle auffiel
+   (helle Bloecke nur hinter tatsaechlich geschriebenem Text, Rest der Konsole schwarz). Noch
+   nicht untersucht, ob das mit Bug #67s Theme-Logik zusammenhaengt oder ein eigenstaendiges,
+   davon unabhaengiges Problem in `WriteStyled`/`ApplyThemeAnsi` ist.
+5. **NEU, potenziell am wichtigsten:** Bei Texteingabe wandert die Grafikdarstellung von
+   Top-Banner UND Saeulen nach oben aus der sichtbaren Konsole heraus und wird NICHT an
+   derselben Position neu gezeichnet. Das ist ein INTERAKTIVES Verhalten (Scroll-Verhalten bei
+   neuem Text/Spielerinput), das durch KEINEN meiner bisherigen statischen Screenshots (immer
+   Moves: 0, vor jeder Eingabe) je haette auffallen koennen. Zusammenhang mit Bug #37s
+   `_screenTopRow`-Pinning-Mechanismus fuer Fenster 1 wahrscheinlich, aber Fenster 7
+   (Banner/Saeulen) ist davon eventuell nicht abgedeckt.
+
+**Konsequenz fuer die Arbeitsmethode:** Ab sofort IMMER auch NACH mindestens einer Test-Eingabe
+(z.B. "look" oder eine Richtung ueber den Automation-Socket) pruefen, nicht nur den
+Anfangsbildschirm -- der initiale Zustand ist nur die HALBE Verifikation.
+
+**Bug #72 (R2-5-Ueberkorrektur) -- gefixt:** Bug #71s hartcodierte `19.0` fuer die reale
+Zeilenhoehe war eine Messung aus MEINEM EIGENEN `wt.exe`-Testfenster, keine allgemeine
+Terminal-Eigenschaft. Versucht, dies durch eine ECHTE Abfrage zu ersetzen:
+`GetRealFontPixelSize()` ruft `GetCurrentConsoleFontEx` (Win32) per P/Invoke auf. **Ergebnis:**
+Die API liefert unter Windows Terminal/ConPTY KEINEN brauchbaren Wert (bekannte Einschraenkung --
+ConPTY hat keinen "echten" Konsolen-Font im klassischen Sinne, das Rendering macht das Terminal
+selbst). Fallback (fest 9x19px) greift dadurch praktisch immer. **Trotzdem eine Verbesserung:**
+Jetzt wird auch die BREITE mit gestreckt (vorher nur Hoehe) -- das gleicht die vorherige
+Ueberkorrektur (Icons zu hoch statt zu breit) aus, da beide Dimensionen jetzt proportional
+behandelt werden statt nur einer. **326/326 Tests gruen. Live verifiziert:** Wappen-/Raumicon-
+Seitenverhaeltnis sichtbar ausgeglichener. **Bekannte Einschraenkung, die bestehen bleibt:** Der
+Fallback-Wert (9x19) ist IMMER NOCH ein Schaetzwert, keine Messung von Alexanders tatsaechlichem
+Terminal -- falls das Seitenverhaeltnis fuer Alexander noch spuerbar daneben liegt, braucht es
+einen konfigurierbaren Override (z.B. `SKALD_REAL_FONT_WIDTH_PX`/`_HEIGHT_PX` Env-Vars oder ein
+neues `config.json`-Feld), NOCH NICHT implementiert -- erst mit konkretem Beleg vom tatsaechlich
+benutzten Terminal, nicht spekulativ.
+
+**NEU UND WICHTIG -- Bug #73 (Punkt 5, Grafiken verschwinden bei Eingabe) -- GEFIXT nach
+mehreren Iterationen, live ueber drei aufeinanderfolgende Eingaben verifiziert:**
+
+Zweiteilige Loesung, beide Teile noetig:
+
+1. **DECSTBM-Scroll-Region** (`ApplyWindowLayout`): `\x1b[{top};{bottom}r` beschraenkt, welche
+   Zeilen ueberhaupt auf "Scroll bei Ueberlauf" reagieren -- Textueberlauf in Fenster 0 scrollt
+   dadurch NUR innerhalb Fenster 0s eigener Zeilen, alles darueber ist strukturell dagegen
+   immun. Funktioniert PERFEKT fuer den Banner + Kompass (volle Zeilenbreite, komplett oberhalb
+   von Fenster 0). **Reicht ABER NICHT fuer die Saeulen** -- die sind zwar links/rechts
+   "neben" dem Text, liegen aber in DENSELBEN Zeilen wie der scrollende Fliesstext (nur andere
+   Spalten). VT100-Scroll-Regionen sind IMMER zeilenweise (volle Breite), es gibt keine
+   spaltenweise Ausnahme -- die Saeulen scrollten dadurch trotzdem weg, obwohl sie "nur am Rand"
+   stehen.
+2. **`BeforeBlockingRead()`-Hook** (neue `protected virtual` Methode in `TerminalIO`, aufgerufen
+   aus `ReadLineAsync`/`ReadCharAsync` direkt vor dem Blockieren auf Spielereingabe -- also genau
+   dann, wenn der Mensch den Prompt anschaut und gleich tippt): `TerminalGraphicIO` ueberschreibt
+   sie und zeichnet Fenster 7s Inhalte neu. **Wichtige Erkenntnis unterwegs:** `_windowBuffers`
+   (das bestehende Compositing-System) ist fuer UEBERLAPPENDE Ebenen an DERSELBEN Position
+   gedacht (z.B. die 9 Kompass-Layer) und merkt sich pro Fenster nur das ZULETZT gezeichnete
+   Bild -- fuer Fenster 7 (Banner + zwei RAEUMLICH GETRENNTE Saeulen) reicht das nicht, es haette
+   beim Neuzeichnen nur die zuletzt gezeichnete Saeule zurueckgeliefert (genau das erste
+   Testergebnis dieser Iteration: nur die rechte Saeule kam zurueck). Fix: neue, EIGENSTAENDIGE
+   `_window7History`-Liste, die JEDEN `DrawPicture`-Aufruf fuer Fenster 7 sammelt (nicht nur den
+   letzten), per `_isReplayingWindow7`-Flag gegen rekursives Selbst-Anhaengen waehrend der
+   Wiedergabe abgesichert. **Zweite Erkenntnis unterwegs:** Nicht die GESAMTE Historie sollte
+   wiedergegeben werden -- der Banner (`pic=5`) beginnt bei Zeile 0 und ist bereits vollstaendig
+   von DECSTBM geschuetzt; ihn TROTZDEM neu zu zeichnen uebermalt Fenster 1s Statustext
+   ("Banquet Hall"/"Moves:"/etc.), der NACH dem Banner gezeichnet wird und optisch darauf liegt
+   -- das Neuzeichnen des Banners allein bringt den Text nicht zurueck. Fix: nur Eintraege
+   wiedergeben, deren START-Zeile bei oder unterhalb der Scroll-Grenze liegt (`startRow < top`
+   -> ueberspringen) -- die Saeulen (Start Zeile 5) werden erfasst, der Banner (Start Zeile 0)
+   nicht.
+
+**326/326 Tests gruen. Live verifiziert ueber DREI aufeinanderfolgende Eingaben** ("look",
+"wait", "inventory" per Automation-Socket): Banner, "Banquet Hall"/"Moves: 3"/"Flatheadia"/
+"Score: 0" UND beide Saeulen bleiben durchgehend sichtbar, keine der drei Eingaben liess
+irgendetwas verschwinden.
+
+**Bekannter Rest-Befund nach diesem Fix (verbindet sich mit dem bereits dokumentierten R2-4):**
+Jetzt, da beide Saeulen durchgehend ueber viele Zeilen bestehen bleiben, ist deutlicher sichtbar,
+dass Fliesstext teilweise BIS AN bzw. LEICHT IN die Saeulen hineinreicht (abgeschnittene
+Zeilenenden an beiden Raendern erkennbar). Das ist dasselbe, bereits unter R2-4 dokumentierte
+Fehlen eines rechten (und jetzt sichtbar auch linken) Randabstands -- durch diesen Fix nicht neu
+entstanden, aber jetzt durchgaengiger sichtbar, weil die Saeulen vorher gar nicht bis in diese
+Zeilen bestanden. Naechster Schritt: R2-4 wie bereits dokumentiert angehen (Fenster-0-Breite vs.
+volle Konsolenbreite pruefen, oder symmetrischer Rand -- mit Beleg, nicht spekulativ).
+
+**Noch nicht untersucht (Punkt 2 und 4 aus 0.2d):** Saeulen-Y-Position (setzen innerhalb des
+Banners an statt direkt darunter -- per Crop bestaetigt: Fenster-7-Bild `pic=497`/`498` startet
+bei Row 5, waehrend Banner (`pic=5`, `rowsOccupied=6`) bis Row 5 reicht -- ein Zeilen-Ueberlapp,
+vermutlich zu klein, um den beobachteten SUBSTANZIELLEN visuellen Ueberlapp allein zu erklaeren,
+braucht weitere Untersuchung); Textfarben-Diskrepanz (dunkler Text/heller Hintergrund der
+Textausgabe vs. schwarzer allgemeiner Konsolenhintergrund -- noch nicht untersucht, ob mit Bug
+#67 zusammenhaengend oder eigenstaendig).
+
+---
+
+**Alexander hat nach Abschluss von 0.2b einen frischen Skald-Screenshot (eigene interaktive
+Sitzung, Fenstertitel "pwsh in Skald" -- NICHT einer meiner automatisierten `wt.exe`-Testlaeufe)
+gegen dieselbe WinFrotz-Referenz gehalten und sieben konkrete, harte Abweichungen benannt. Der
+Skald-Screenshot dieser Runde sieht DEUTLICH schlechter aus als die eigenen Verifikations-
+Screenshots der 0.2b-Sitzung (dunkler/schwarzer statt hellgrauer Hintergrund, fleckige graue
+Bloecke nur hinter tatsaechlich geschriebenem Text, Saeulen zu kurz, Banner luecknehaft) --
+**erste Arbeitshypothese, NICHT bestaetigt:** `config.json`s `theme` stand zum Zeitpunkt dieses
+Screenshots vermutlich wieder auf `"green"` (nicht `"default"`) und/oder es lief ein anderer
+Build/Startweg als in meinen eigenen Tests -- muss zuerst per frischem, kontrolliertem
+Screenshot-Vergleich bestaetigt oder verworfen werden, NICHT einfach angenommen.
+
+**VERBINDLICHE ARBEITSMETHODE fuer diese Liste (von Alexander explizit vorgegeben -- gilt fuer
+alle 7 Punkte unten UND fuer jede kuenftige Runde dieser Art, damit wir nicht in endlosen
+Einzel-Korrekturrunden landen, die nie zusammen funktionieren):**
+1. Die Punkte werden EINZELN, der Reihe nach abgearbeitet.
+2. Nach JEDEM einzelnen Fix: ECHTER Screenshot (kein Text-/Trace-Ersatz) gegen die WinFrotz-
+   Referenz visuell vergleichen.
+3. Wenn ein EINZELNER Punkt visuell bestaetigt ist: **NICHT als geloest/erledigt markieren.**
+   Weiterhin als offen fuehren (Checkbox/Status bleibt "offen"), aber mit dem naechsten Punkt
+   fortfahren.
+4. Diesen Zyklus (fixen -> visuell pruefen -> offen lassen -> naechster Punkt) fuer alle 7
+   Punkte wiederholen.
+5. **Erst wenn ALLE 7 Punkte GEMEINSAM in ein und demselben finalen Screenshot gegen die
+   Referenz bestaetigt werden koennen, gilt die gesamte Liste als abgeschlossen** -- dann erst
+   duerfen einzelne Punkte als geloest markiert/geschlossen werden.
+6. Grund: einzelne Fixes koennen sich gegenseitig ins Gehege kommen (z.B. Marge-Fix vs.
+   Hintergrund-Fix vs. Fenstergroessen-Fix) -- nur eine GEMEINSAME Abschlussverifikation
+   verhindert, dass Punkt 5 durch den Fix von Punkt 2 wieder kaputtgeht, ohne dass es auffaellt.
+
+**Die 7 Punkte (Alexander, Screenshot-Vergleich Runde 2, Status: alle offen):**
+
+| # | Punkt | Status |
+|---|---|---|
+| R2-1 | Top-Banner wird falsch dargestellt, nicht ueber die volle Breite | **visuell bestaetigt gefixt** (Bug #69), bleibt offen bis Gesamtabnahme |
+| R2-2 | Kompass in falschen Farben | diagnostiziert (Ausrichtungsproblem, nicht reine Farbfrage), NICHT gefixt |
+| R2-3 | Saeulen links/rechts erstrecken sich nicht ueber die volle Hoehe | **visuell bestaetigt gefixt** (Bug #71), bleibt offen bis Gesamtabnahme |
+| R2-4 | Textausgabe/Eingabe wird nicht zwischen die Saeulen eingepasst, sondern ueberschreibt sie | **rechte Seite gefixt (Bug #74), bestaetigt.** Linke Seite zeigt einen NEUEN, separaten Befund (s.u.) -- Punkt bleibt insgesamt offen |
+| R2-5 | Die zwei Inline-Grafiken (grosses "A", Banquet-Hall-Icon) sind gestreckt, falsches Seitenverhaeltnis | **visuell bestaetigt gefixt** (Bug #71, selbe Ursache/selber Fix wie R2-3), bleibt offen bis Gesamtabnahme |
+| R2-6 | Linke Kopfzeilen-Angaben (Raum/Moves) fehlen | sichtbar korrekt, NICHT durch Bug #71 zerstoert -- vermutlich reiner Folgeeffekt von R2-1, noch NICHT eigenstaendig als geloest zu werten |
+| R2-7 | Rechte Kopfzeilen-Angaben (Flatheadia/Score) fehlen | dito R2-6 |
+
+**Bug #71 (R2-3/R2-5) -- gefixt, KEINE Regression bei R2-6/R2-7 (anders als der erste,
+verworfene Versuch):** Root cause wie zuvor vermutet -- Bilder werden nur gegen die LOGISCHE
+`FontPixelHeight=8`-Konvention skaliert, nicht gegen die REALE Zeilenhoehe des Terminals
+(gemessen ~19px/Zeile). Der ENTSCHEIDENDE Unterschied zum verworfenen ersten Versuch: diesmal
+wird `rowsOccupied` (Cursor-Vorschub) weiterhin aus der UNGESTRECKTEN, logischen Bildhoehe
+berechnet (`src.Height`) -- NUR eine separate Kopie (`renderImg`), die ausschliesslich fuer die
+tatsaechlichen Sixel-Bytes verwendet wird, wird auf `rowsOccupied * 19px` hochskaliert. Cursor-
+Vorschub und sichtbare Bildgroesse teilen sich damit `rowsOccupied` als gemeinsame Zellen-Zahl,
+statt dass die Bild-Streckung versehentlich in die Vorschub-Berechnung mit einfliesst (das war
+der Fehler im ersten Versuch: dort wurde `rowsOccupied` aus der BEREITS gestreckten Hoehe
+berechnet, was den Vorschub um denselben Faktor ~2,4x zu weit trieb und den Header aus dem
+sichtbaren Bereich schob). Breite bleibt unveraendert (naeher an korrekt, ~9,3px/Spalte
+gemessen vs. angenommene 8, und Spalten-Vorschub haengt ohnehin nicht von dieser Methode ab).
+**326/326 Tests gruen. Live verifiziert per Trace + Screenshot:** Saeulen jetzt `rowsOccupied=25`
+(vorher 13), reale Bildhoehe 475px (25*19), beginnend bei Zeile 5 -> endet exakt bei Zeile 30 --
+erreicht den unteren Bildschirmrand. Wappen-Icon jetzt sichtbar quadratisch (~1,07:1 statt
+vorher ~1,78:1 gemessen). "Banquet Hall"/"Flatheadia" weiterhin oben sichtbar, keine
+Verschiebung.
+
+**R2-2 -- weiterhin nur diagnostiziert, nicht gefixt:** siehe vorherige Notiz -- `pic=5`s
+eingebautes Medaillon und das 9-Ebenen-Overlay sitzen sichtbar nebeneinander statt uebereinander.
+Durch den Bug-#71-Fix jetzt BEIDE groesser/deutlicher sichtbar, aber der Versatz selbst
+unveraendert. Braucht weitere ZIL-Analyse.
+
+**Bug #74 (R2-4) -- rechte Seite gefixt, bestaetigt; NEUER Befund auf der linken Seite:**
+Nach Bug #73 (Saeulen bestehen jetzt dauerhaft) klar sichtbar per Pixel-Crop: Fliesstext stiess
+in mehreren Zeilen direkt an die rechte Saeule, ohne sichtbaren Randabstand. Per
+`SKALD_DEBUG_TOKENISE` bereits frueher bestaetigt: das Spiel ruft `set_margins` immer mit
+`right=0` auf -- `GetWindowRightMarginCells` gibt also korrekterweise 0 zurueck, kein Bug dort.
+**Ursache gefunden:** `GetEffectiveWidth()` berechnete die verfuegbare Breite als
+`ScreenWidth`(120 Spalten, volle Konsole) minus Rand -- IGNORIERTE dabei komplett, dass das
+Spiel Fenster 0 selbst ueber `window_size`/`move_window` auf eine SCHMALERE, die Saeulen
+beruecksichtigende Breite deklariert (Trace: `X=130 W=702` Geraetepixel = Spalten ~16 bis ~103,
+passt fast exakt zwischen beide Saeulen). Da der rechte Rand IMMER 0 ist, durfte Text bis Spalte
+120 laufen -- mitten in die rechte Saeule hinein. **Fix:** neue `GetWindowDeclaredRightEdgeCol(0)`
+liest Fenster 0s eigene deklarierte rechte Kante direkt aus `_layout` (`(X-1)/FontPixelWidth +
+Width/FontPixelWidth`); `GetEffectiveWidth` nimmt jetzt das ENGERE der beiden Werte (Rand-basiert
+vs. Fenster-eigene Deklaration). **326/326 Tests gruen. Live verifiziert ueber drei Eingaben:**
+rechter Randabstand jetzt durchgehend sauber, Text endet klar vor der rechten Saeule.
+
+**NEUER Befund (noch NICHT untersucht):** Nach diesem Fix faellt auf der LINKEN Seite ein
+separates Problem auf -- mehrere umgebrochene Zeilen fehlen ihre ersten 2-3 Buchstaben (z.B.
+"e kingdom..." statt "the kingdom...", "rap of parchment" statt "scrap of parchment", "u are
+carrying" statt "You are carrying"), als wuerden sie teilweise hinter der linken Saeule
+verschwinden. Nicht eindeutig, ob dies durch den Bug-#74-Fix neu sichtbar wurde oder schon
+vorher bestand (nicht gezielt genug geprueft) -- wirkt nach einem `AfterLineBreak`/
+Wortumbruch-Problem, bei dem manche (aber nicht alle) umgebrochenen Zeilen den linken Rand
+nicht korrekt bekommen. Braucht eigene Trace-Untersuchung (SetCursor/Print-Zeilen fuer die
+betroffenen umgebrochenen Zeilen vergleichen mit denen, die korrekt eingerueckt sind) -- NICHT
+spekulativ gefixt.
+
+**Bug #69 (R2-1) -- gefixt (bleibt bestehen, nicht zurueckgerollt):** `RenderSixel`/
+`RenderHalfBlock` reservierten `Console.WindowWidth - 2` bzw. `-2` Zeilen als Sicherheitsspanne,
+BEVOR das Downscale-Budget berechnet wird. ZorkZeros Fenster-7-Banner (`pic=5`, nativ 320x34
+Reso-Einheiten) ist ABSICHTLICH exakt bildschirmbreit -- nach Reso-Skalierung genau
+`Console.WindowWidth * FontPixelWidth` Geraetepixel breit. Mit der "-2"-Reserve war
+`maxPxWidth` 16px KLEINER als das (Trace bei WindowWidth=120: `maxPxWidth=944` vs.
+Banner-Breite `960`) -- knapp genug, um den "zu breit, 2x runterskalieren"-Zweig auszuloesen
+(bestaetigt: `RenderSixel 480x21px` statt der erwarteten `960x41px`). **Fix:** die "-2"-Reserve
+in `RenderSixel` entfernt (`RenderHalfBlock` ist strukturell anders (spaltenbasiert) und noch
+nicht angepasst -- nicht der aktive Pfad in dieser Sixel-Testsitzung, fuer eine kuenftige
+Sitzung vorgemerkt). **326/326 Tests gruen. Live verifiziert:** Banner jetzt durchgehend ueber
+die volle Breite; "Banquet Hall"/"Moves:" links und "Flatheadia"/"Score:" rechts jetzt sichtbar
+AUF dem Banner-Hintergrund.
+
+**R2-2 -- Befund (nicht gefixt):** `pic=5` enthaelt selbst bereits ein vollstaendiges,
+gedecktes Kompass-Medaillon (braun/beige, N/S/E/W sichtbar) im Stil der WinFrotz-Referenz. Das
+separate 9-Ebenen-Overlay (Fenster 1, seit Bug #68 bei Spalte ~51 zentriert) sitzt NICHT
+darauf, sondern sichtbar DANEBEN (Pixel-Vermessung: Medaillon-Zentrum ca. Screenshot-x=460,
+Overlay-Zentrum ca. x=535, ~75px Versatz). Bug #68s Positionsformel (`picture_data(387)+1`)
+behebt die grobe Fehlplatzierung (Spalte 0), trifft aber nicht exakt `pic=5`s Medaillon-
+Position. Braucht weitere ZIL-Analyse (z.B. pruefen, ob der L03-Bedingungszweig/`#70a5`-Tabelle
+fuer DIESEN Fall die richtige waere, oder ob ein fester Offset fehlt) -- nicht spekulativ
+gepatcht.
+
+**R2-3/R2-5 -- gemeinsame Ursache gefunden, Fix versucht UND WIEDER VERWORFEN:** Bilder, die
+diese Methode erreichen, sind in "Geraetepixel-aequivalenten" Einheiten skaliert, die gegen die
+LOGISCHE `FontPixelWidth/Height`(8/8)-Konvention fuer Zell-Positionierung kalibriert sind --
+nicht gegen die REALE gerenderte Font-Groesse des Terminals. Direkt gemessen (bekannte
+Trace-Zeilennummer gegen ihre Bildschirm-Pixel-Position abgeglichen, sowie Zeilenabstand im
+Fliesstext): dieses Terminal rendert real ca. 19px pro logischer Zeile, nicht 8 -- reale
+Zeichenzellen sind naeher an einem typischen 9x19px-Font als an einem quadratischen 8x8. Ein
+Bild, das nur gegen die 8px-Konvention skaliert wird, kommt dadurch sichtbar zu KURZ heraus
+(Saeulen erreichen nur ~40% der Bildschirmhoehe statt fast 100%) und, bei kleineren Bildern,
+sichtbar geflacht/gestreckt gegenueber dem echten Seitenverhaeltnis. **Versuch:** Bildhoehe vor
+dem Sixel-Encoding um den gemessenen Faktor (~19/8) hochskaliert. **Ergebnis:** Saeulen wurden
+sichtbar hoeher, Wappen-/Raumicon-Seitenverhaeltnis sichtbar naeher an quadratisch -- ABER:
+Regression bei R2-6/R2-7, da Fenster-1-Text ("Banquet Hall"/"Flatheadia") weiterhin ueber
+`SetCursor` nach der ALTEN 8px-Konvention positioniert wird, unabhaengig von dieser
+Bild-Streckung -- das jetzt hoehere Banner schob/ueberlappte diesen Text aus dem sichtbaren
+Bereich. **Fix deshalb VERWORFEN**, Code zurueckgerollt auf den Bug-#69-Stand. **Fuer die naechste
+Sitzung:** eine echte Loesung braucht eine KONSISTENTE Korrektur -- entweder die
+Text-Cursor-Positionierung UND die Bild-Skalierung gemeinsam auf ein reales-Pixel-bewusstes
+Modell umstellen, oder einen Weg finden, Bilder OHNE Verschiebung nachfolgender Text-Zeilen
+sichtbar groesser darzustellen (z.B. pruefen, ob ein Sixel-natives Skalierungsattribut das ohne
+Auswirkung auf die Cursor-Nachverfolgung koennte). Nicht mit einer weiteren Vermutung
+weitermachen, ohne diese Kopplung explizit zu loesen.
+
+**R2-4 -- erster Befund (noch nicht abschliessend geprueft):** Bei frischem Build/Screenshot
+(nach Bug #69) keine offensichtliche Text-ueber-Saeule-Ueberschreibung mehr gefunden. Muss noch
+gezielt mit Pixel-Vermessung bestaetigt werden, bevor dieser Punkt als erledigt gelten darf.
+
+**R2-6/R2-7 -- erster Befund:** Nach Bug #69 sind "Banquet Hall"/"Moves:" (links) und
+"Flatheadia"/"Score:" (rechts) klar sichtbar auf dem jetzt durchgehenden Banner. Vermutlich
+vollstaendig durch R2-1 mit-geloest. **Noch nicht als eigenstaendig geloest zu werten**, da
+noch nicht klar ist, ob ein kuenftiger Fix fuer R2-2/R2-3/R2-5 dies wieder beeintraechtigen
+koennte (siehe die R2-3/R2-5-Regression oben als Warnung).
+
+**Referenzmaterial:** derselbe WinFrotz-Screenshot wie in 0.2b (Banquet Hall, Moves: 0,
+Flatheadia, Score: 0). Der begleitende Skald-Screenshot dieser Runde zeigt insbesondere: das
+Top-Banner als zwei kurze, nicht verbundene Segmente statt einem durchgehenden Band; den
+Kompass in sehr gesaettigten Cyan/Magenta/Weiss-Toenen statt der gedeckten Braun-/Grautoene der
+Referenz; beide Saeulen enden deutlich vor dem unteren Bildschirmrand; Textzeilen, die bis an
+den linken/rechten Fensterrand reichen (ueber die Saeulen-Position hinaus); fleckige graue
+Hintergrund-Bloecke NUR hinter tatsaechlich geschriebenem Text (nicht durchgehend hellgrau).
+
+**Wichtig -- Widerspruch zur 0.2b-Schlussfolgerung ernst nehmen, nicht wegerklaeren:** 0.2b
+wurde als "alle vier Punkte geloest, gemeinsam verifiziert" abgeschlossen, basierend auf
+automatisierten Screenshots (eigene `wt.exe new-tab`-Testlaeufe). Dass Alexanders eigene
+interaktive Sitzung so viel schlechter aussieht, ist ENTWEDER ein Environment-/Config-
+Unterschied (siehe Arbeitshypothese oben) ODER es bedeutet, dass meine eigene
+Verifikationsmethode selbst einen blinden Fleck hat (z.B. andere Fenstergroesse, andere
+WT_SESSION-Bedingungen, oder mein automatisierter Testpfad nimmt einen anderen Code-Pfad als
+Alexanders echte interaktive Nutzung). Beides muss aufgeklaert werden, bevor einzelne Punkte
+unten als "fertig" gelten.
+
+---
+
+
+---
+
+## Session-Archiv: Stand nach Bug #60 (vollstaendige Fassung der frueheren Abschnitt-0.3-Archiv-2)
+
+### 0.3-Archiv-2 Bug #60 gefixt: Text fliesst jetzt neben Inline-Bildern (wie WinFrotz) statt nur darunter gestapelt
+
+**Zuletzt gepuscht: Commit `b5a22b3` (Bug #60 + Regressionstests).**
+
+**Bug #60 — Auf expliziten Wunsch von Alexander (Vergleich mit einem WinFrotz-Screenshot der
+Banquet-Hall-Szene): Skald STAPELTE Text immer unter einem inline gezeichneten Bild in Fenster 0
+(z.B. das Flathead-Wappen-Icon, das Raumicon `pic=216`), obwohl WinFrotz und jeder andere echte
+v6-Interpreter Text NEBEN das Bild fliessen lassen, solange die aktuelle Zeile noch im
+Bild-Zeilenbereich liegt.**
+
+Per frischem `SKALD_IO_TRACE` bestaetigt: nach `RenderSixel ... rowsOccupied=6` positionierte
+Skald den Cursor unconditional auf `(col=0, row=startRow+rowsOccupied)` — sichtbar als Text, der
+IMMER erst unterhalb des Bildes beginnt, nie daneben.
+
+**Fix (nur fuer Fenster 0, die scrollende Haupt-Textflaeche — Fenster 1/7-Statusleisten-
+Kompositing bleibt unangetastet):**
+- `TerminalIO.WriteStyledTracked` (`TerminalApp.cs`) nutzt jetzt zwei neue `protected virtual`
+  Hook-Methoden statt fest codierter `ScreenWidth`/Spalte-0-Logik: `GetEffectiveWidth()`
+  (Wrap-Breite fuer die aktuelle Zeile) und `AfterLineBreak()` (Cursor-Nachkorrektur direkt nach
+  jedem Zeilenumbruch).
+- `TerminalGraphicIO` ueberschreibt beide: solange die aktuelle Cursor-Zeile innerhalb der
+  Zeilenspanne eines aktiven Fenster-0-Bildes liegt, wird die Breite auf den Platz RECHTS vom
+  Bild reduziert und jede neue Zeile auf diese Spalte gesetzt statt auf Spalte 0.
+- `DrawPicture` setzt nach dem Rendern (nur `_activeWindow == 0`) die Cursor-Position auf
+  `(Bildbreite in Zellen, Bild-Startzeile)` statt darunter — mit Sicherheitsschwelle (mind. 20
+  Spalten Restbreite muessen uebrig bleiben), damit ein fast bildschirmfuellendes Banner/Titelbild
+  (z.B. das "ZORK ZERO"-Titelbild) weiterhin wie bisher gestapelt wird statt in einen
+  1-Spalten-Textstreifen gequetscht zu werden.
+- `EraseWindow`-Vollbild-Clear setzt den neuen Side-Flow-Zustand mit zurueck (analog zu
+  `_screenTopRow` bei Bug #37).
+- Kernlogik (`ComputeEffectiveWidth`/`ShouldReindentForSideFlow`/`ShouldClearSideFlow`) als reine,
+  konsolenfreie `internal static` Methoden ausgelagert und direkt unit-getestet (6 neue Tests) —
+  neues `AssemblyInfo.cs` mit `[assembly: InternalsVisibleTo("Skald.Tests")]` dafuer ergaenzt, da
+  Skald.Terminal vorher keine internals fuer Tests freigab.
+
+**Live verifiziert:** Frisches `SKALD_IO_TRACE` zeigt Text jetzt bei `real=(16,0)` (Flathead-
+Wappen, 128x96px -> 16 Zellen breit) bzw. `real=(8,0)` (Raumicon `pic=216`, 64x64px -> 8 Zellen
+breit) statt vorher `real=(0,6)`/`real=(0,4)` — Text beginnt jetzt exakt neben statt unter dem
+Bild, mit korrektem Zeilenumbruch auf die reduzierte Breite. **320/320 Tests gruen** (314+6 neue).
+
+**Nachtrag (selbe Sitzung, Alexander bat um weitere Pruefung gegen den WinFrotz-Screenshot):**
+`PrintLine()` (fuer das `@new_line`-Opcode, u.a. genutzt fuer den ueblichen "   "-Absatzeinzug
+zwischen NPC-Dialogzeilen) schrieb `Console.Write('\n'); _column = 0;` OHNE `AfterLineBreak()`
+aufzurufen -- dadurch sprang der Cursor bei einem Absatzwechsel INNERHALB der Zeilenspanne eines
+aktiven Bildes auf Spalte 0 zurueck statt auf die Bild-Einrueckspalte, sichtbar als der
+"   "-Einzug vor "Dimwit is seated..." bei `real=(0,2)` statt korrekt `real=(8,2)`. Fix:
+`AfterLineBreak()`-Aufruf in `PrintLine()` ergaenzt. Live erneut verifiziert: komplette Sequenz
+(Wappen-Absatz Zeilen 0/3/4/5 bei Spalte 16, Zeilen 6/7 zurueck auf Spalte 0; Raumicon-Absatz
+Zeilen 0-3 bei Spalte 8 inkl. Absatzumbruch vor "Dimwit is seated...", Zeile 5+ zurueck auf Spalte
+0) verhaelt sich jetzt exakt wie im WinFrotz-Referenzscreenshot. **320/320 Tests weiterhin gruen**,
+Commit `97e7c14`.
+
+**Zweiter, wichtigerer Nachtrag (Alexander meldete: Statusleiste fehlt, Text zwischen den Saeulen
+zerrissen, Cursorpositionierung falsch):** Per zeilengenauer OCR-Analyse (kein Resize, direkte
+Row-Crops) zweifelsfrei nachgewiesen: der Wappen-Absatz UND der Raumbeschreibungs-Absatz landeten
+auf DERSELBEN physischen Bildschirmzeile, Saetze ineinander verschachtelt (z.B. "...lead east and
+northeast. for the occasion, and the kitchen is" -- zwei voellig unterschiedliche Saetze auf einer
+Zeile). **Ursache:** `PositionCursor`s bestehende (nicht von Bug #60 stammende) Logik fuer Fenster
+0 bei y!=0 zielt IMMER auf `EffectiveScreenTopRow()` ("aktuelle Bildschirm-Oberkante"), die erst
+fortschreitet, wenn das Terminal tatsaechlich scrollt. Side-Flow verbraucht ABSICHTLICH WENIGER
+vertikalen Platz pro Bild+Absatz (das ist ja der Sinn des Fixes) -- dadurch scrollt das Terminal
+seltener/spaeter, und ein ZWEITES Bild im selben Fenster (Raumicon `pic=216`) trifft mit seinem
+eigenen `y=1`-Ziel auf DIESELBE, noch nicht weggescrollte Zeile wie das ERSTE Bild (Wappen), und
+ueberschreibt dessen noch sichtbaren Side-Flow-Text. Mit der ALTEN Stapel-Logik blieb das
+unbemerkt, weil dort nur Bild-PIXEL (nicht Text) in der oberen Zeile lagen, wenn ein Folgebild sie
+erneut traf. Per `SKALD_IO_TRACE` zweifelsfrei bestaetigt: beide Bilder zeigten `target=(0,0)`.
+
+**Fix:** Neues `_maxWin0Row`-Feld (High-Water-Mark: hoechste je in Fenster 0 beschriebene Zeile
+seit dem letzten Vollbild-Clear), gepflegt in `AfterLineBreak()` (jede Zeile) und `DrawPicture`
+(nach jedem Bild). `PositionCursor` zwingt jetzt ueber die neue reine Methode
+`ClampTargetRowPastHighWaterMark(targetRow, maxUsedRow)` jedes Fenster-0-Bild dazu, NIE eine
+bereits beschriebene Zeile erneut zu treffen -- es rueckt stattdessen auf `maxUsedRow + 1` vor.
+Zusaetzlich wurde die anfaengliche `DrawPicture`-Cursor-Nachkorrektur von einer unabhaengig
+berechneten ABSOLUTEN Position auf eine RELATIVE Bewegung ab der von `RenderSixel`/
+`RenderHalfBlock` bereits korrekt gesetzten Position umgestellt (vermeidet Drift durch
+abweichende Downscale-Annahmen). 3 neue Tests fuer die reine `ClampTargetRowPastHighWaterMark`-
+Logik. **323/323 Tests gruen.** Live per zeilengenauer OCR erneut verifiziert: keine Ueberlappung
+mehr, Statusleiste sichtbar, "Banquet Hall"-Ueberschrift und Raumbeschreibung auf sauber getrennten
+Zeilen. Commits `0186598` (Fix) und `ed43a42` (Testbarkeit).
+
+---
+
+
+---
+
+## Session-Archiv: Stand nach Bug #59, vorherige Sitzung (vollstaendige Fassung)
+
+### 0.3-vorherige-Sitzung: Bug #59 (v6 push_stack/pop_stack-Semantik) — Prolog-Uebergang erstmals erreicht, Bug #53 mitbehoben
+
+**Zuletzt gepuscht (vor Bug #60): Commit `5703fc6`.**
+
+**Bug #59 — v6 `push_stack` (EXT 0x18) und `pop_stack` (EXT 0x15) hatten JEWEILS eine
+falsche Semantik, gefunden durch direkten Zeilen-fuer-Zeilen-Vergleich mit dem echten
+Frotz-Quellcode (`src/common/variable.c`, `git clone https://github.com/DavidGriffith/frotz.git`):**
+
+1. **`Op_PushStack` verzweigte IMMER `true`, sobald ein Schreibvorgang stattfand.** Frotz's
+   `z_push_stack` verzweigt aber auf den Wert von `spare` NACH dem Dekrement:
+   ```c
+   if (size != 0) { storew(addr+2*size, value); size--; storew(addr, size); }
+   branch(size);   // <-- NACH dem Dekrement!
+   ```
+   Beim Belegen des LETZTEN freien Slots wird der Wert zwar korrekt geschrieben, aber
+   `branch(false)` gemeldet (Standard-Signal "Stack jetzt voll") — nicht `branch(true)`
+   wie zuvor in Skald.
+2. **`Op_PopStack` (Verwerfen von N Elementen) SUBTRAHIERTE von `spare` statt zu ADDIEREN.**
+   Frotz: `size += zargs[0]` (mehr freie Plätze beim Verwerfen). Skald machte
+   `cur - count` — exakt das Gegenteil! Jeder "Kandidat verworfen"-Aufruf des Parsers
+   VERBRAUCHTE dadurch Kapazität statt sie freizugeben.
+
+**Effekt:** ZorkZeros "Generalized Parser" nutzt v6-User-Stacks (kleine, vom Compiler exakt
+dimensionierte Tabellen mit fester Kapazität, z.B. 20 Slots) während des Satzverstehens, um
+Kandidaten-Wortmuster durchzuprobieren. Mit dem Pop-Vorzeichenfehler wuchs der Verbrauch
+pro verworfenem Kandidaten NETTO doppelt so schnell wie vom Original-Compiler vorgesehen;
+kombiniert mit der falschen Push-Branch-Semantik lief der Stack beim Verarbeiten EINES
+einzigen Wortes wie "look" vorzeitig voll (spare=0), was `push_stack` fehlschlagen ließ —
+genau der Fehlerpfad, der ZorkZeros eigene Fehlermeldung "[Sorry, but that sentence is too
+complicated.]" für JEDES gewöhnliche Verb (nicht nur Richtungswörter) auslöste.
+
+**Diagnoseweg (zur Nachvollziehbarkeit für künftige ähnliche Fälle):**
+1. Isolierter `Add-Type`-Test bewies: `DictionaryParser.Tokenise`/`LookupWord` sind korrekt.
+2. **Externer Referenzvergleich via `apt-get install frotz`** (im Linux-Sandbox-Container,
+   `archive.ubuntu.com` ist in der Netzwerk-Allowlist) + `dfrotz -m -h 200 -w 120 -Z 0
+   ZorkZero.z6` bewies zweifelsfrei: "look" funktioniert in einem echten Interpreter
+   einwandfrei — das ist ein GENUINER Skald-Bug, keine Eigenheit des Originalspiels.
+3. **Eigener Mini-Disassembler (Python)** lieferte erste Hinweise, hatte aber Dekodierfehler
+   bei komplexeren VAR/EXT-Opcodes (z.B. fehlendes Store-Byte bei `pop_stack`/v6-`pull`).
+4. **Echter Disassembler (`txd` aus `github.com/ecliptik/ztools`, selbst mit `gcc` kompiliert)**
+   lieferte eine zuverlässige Vollständig-Disassemblierung (`txd -n -w 0 ZorkZero.z6`),
+   die die genauen Zieladressen/Parameter der beteiligten ZIL-Routinen offenlegte.
+5. **Gezielte Laufzeit-Sonden** (`SKALD_DEBUG_TOKENISE=1`, temporär in `EnterRoutine`/`DoReturn`/
+   `Op_Loadw`/`Op_Storew` eingebaut, nach Diagnose wieder entfernt) bestimmten exakt, dass ein
+   User-Stack (Adresse 26988) mit `spareBefore=0` fehlschlug, nachdem er während des Zugs
+   360 Pushes gegen nur 222 Pulls verzeichnet hatte (Netto +138 auf Kapazität 20).
+6. **Direkter Quellcode-Vergleich mit Frotz** (`git clone .../DavidGriffith/frotz.git`,
+   `src/common/variable.c`) deckte die beiden exakten Vorzeichen-/Branch-Bugs auf.
+
+**Fix:** `Op_PushStack` verzweigt jetzt auf `spare != 0` NACH dem Dekrement (schreibt den
+Wert aber immer, wenn vorher noch >0 Plätze frei waren). `Op_PopStack` addiert jetzt
+`count` zu `spare` statt zu subtrahieren. 3 neue Tests (`Op_PushStack_V6_WithRoomRemaining_*`,
+`Op_PushStack_V6_UsingLastFreeSlot_*`, `Op_PopStack_V6_DiscardingItems_*`). **314/314 Tests
+grün.**
+
+**LIVE VERIFIZIERT — größter Fortschritt seit Projektbeginn für ZorkZero:**
+- `look`, `wait`, `hide under table`, `stand up`, `take parchment` funktionieren jetzt alle
+  einwandfrei (vorher: "too complicated" für praktisch jedes Nicht-Richtungswort).
+- Die komplette Megaboz-Feuerball-Sequenz der Prolog-Szene läuft fehlerfrei durch.
+- **Der Prolog-Übergang wurde ERSTMALS ERREICHT** ("Hit any key to continue" → ZORK ZERO
+  Titelbild → echte Spielwelt: "Great Hall", "Entrance Hall"). Vorherige Sitzungen kamen
+  wegen des Parser-Bugs nie über die Banquet-Hall-Szene hinaus.
+- **Bug #53 (Kompass-9.-Ebene-Reset) gilt jetzt als BEHOBEN (Nebeneffekt von #59) —
+  bestätigt durch ausgedehnte Erkundungssitzung.** Nach dieser Sitzung wurden über 6
+  Raumwechsel hinweg getestet (Great Hall → Balcony → Gallery → Balcony → Great Hall →
+  Courtyard → Banquet Hall → Entrance Hall), dazu ein gelöstes Rätsel (Jester-Riddle,
+  Antwort "time", Score +20) und diverse Objekt-Interaktionen (Kalender lesen, Kessel/
+  Pergament/Proklamation untersuchen, Türklingel). Kompass-Bereich zeigte durchgehend
+  113–285 einzigartige Farbtöne (nie die flache Gelb/Schwarz-Silhouette). **Der komplette
+  `SKALD_IO_TRACE` dieser Sitzung enthielt null `EXCEPTION`/`ERROR`/`Unknown opcode`/
+  `Division by zero`-Treffer** — keine einzige Instabilität über die gesamte Erkundung.
+  Bug #53 in Abschnitt 16 als gefixt markieren, wenn die Bug-Tabelle das nächste Mal
+  gepflegt wird.
+
+**NEU — `AutomationSocket` (`src/Skald.Terminal/AutomationSocket.cs`): löst das
+GUI-Automatisierungsproblem aus Abschnitt 0.5 GRUNDSÄTZLICH und war entscheidend, um
+überhaupt zuverlässig bis hierher zu kommen.**
+Opt-in über die Env-Var `SKALD_AUTOMATION_PORT=<port>` (z.B. `5199`) — startet einen lokalen
+TCP-Listener im Terminal-Prozess selbst. Zeilenbasiertes Protokoll:
+- Client sendet eine Zeile Text → wird per Win32 `WriteConsoleInput` DIREKT in den
+  eigenen Konsolen-Eingabepuffer des Prozesses injiziert (Tastendruck + Enter), Server
+  antwortet `OK`. Das umgeht `SendKeys`/`Click`-basierte GUI-Automatisierung komplett, da
+  der Eingabepuffer ein vom Desktop-Fokus UNABHÄNGIGES Kernel-Objekt ist — funktioniert
+  auch wenn das Konsolenfenster keinen echten Fokus hat (das eigentliche Problem aus
+  Abschnitt 0.5, das in dieser Sitzung selbst mit dem Escape-Rettungsanker NICHT lösbar war).
+- Client sendet `SCREENDUMP` → Server liest den sichtbaren Bildschirmpuffer per
+  `ReadConsoleOutputCharacterW` aus und sendet ihn zeilenweise zurück, abgeschlossen mit
+  einem `\u0004`-Byte (EOT) + Zeilenumbruch.
+- Nutzung aus `Windows-MCP:PowerShell` heraus (funktioniert zuverlässig, da localhost-TCP,
+  keine GUI-Interaktion nötig):
+  ```powershell
+  $client = New-Object System.Net.Sockets.TcpClient("127.0.0.1", 5199)
+  $stream = $client.GetStream()
+  $writer = New-Object System.IO.StreamWriter($stream); $writer.AutoFlush = $true
+  $reader = New-Object System.IO.StreamReader($stream)
+  $writer.WriteLine("northeast")
+  $reader.ReadLine()   # "OK ..."
+  $client.Close()
+  ```
+- **Wichtiger Implementierungs-Fallstrick (bereits gefixt, für künftige Änderungen an dieser
+  Datei zu beachten):** `WriteConsoleInput`s P/Invoke-Deklaration MUSS `CharSet = CharSet.Unicode`
+  setzen — ohne das marshalt das eingebettete `char UnicodeChar`-Feld in `KEY_EVENT_RECORD`
+  als 1-Byte-ANSI-Zeichen (Default-Charset), was den Struct-Layout lautlos korrumpiert
+  (`WriteConsoleInput` meldet trotzdem Erfolg!). Symptom war: jedes injizierte Zeichen kam als
+  Null/Steuerzeichen an, `ReadLineInline`s `!char.IsControl(...)`-Filter verwarf dadurch JEDES
+  Zeichen lautlos — sichtbar als Eingabe, die scheinbar erfolgreich injiziert wird (`written=2`
+  pro Zeichen), aber im Spiel absolut nichts bewirkt. Zusätzlich muss `wVirtualKeyCode` für
+  Enter (`\r`) explizit auf `VK_RETURN=0x0D` gesetzt werden, sonst erkennt `ReadLineInline`s
+  Switch auf `key.Key` niemals `ConsoleKey.Enter`.
+- **Fallstrick beim Testen selbst:** `Add-Type`-Direkttests von `Skald.Core`-Klassen aus
+  PowerShell (Technik aus Abschnitt 0.4) brauchen bei `New-Object Typ(args)` IMMER alle
+  Konstruktor-Pflichtparameter — `New-Object Skald.Text.ZsciiEncoder` OHNE das erforderliche
+  `MemoryManager`-Argument liefert in PowerShell KEINEN Fehler beim Zuweisen, sondern still
+  `$null`, was downstream zu einer irreführenden `NullReferenceException` an einer scheinbar
+  unverdächtigen Stelle führte. Immer `try/catch` + Typ-Check um solche Direktkonstruktionen legen.
+- Der `dotnet run`-Launch-Befehl in `ClaudeTools\launch-bug53-auto.ps1` setzt sowohl
+  `SKALD_IO_TRACE` als auch `SKALD_AUTOMATION_PORT` und leitet NUR `stderr` in eine Datei um
+  (`2> tokenise-debug.log`), damit `stdout` am echten Konsolen-Handle bleibt (Spectre.Console
+  funktioniert sonst nicht, s. Abschnitt 0.6) UND parallel Diagnose-Ausgaben lesbar sind.
+
+**GUI-Automatisierung auf dieser Maschine — neuer, schwererer Befund als bisher dokumentiert:**
+In dieser Sitzung lieferten selbst ALLE bisher dokumentierten Workarounds aus Abschnitt 0.5
+(`AppActivate`+`SendKeys`, `Windows-MCP:Click`+`Type`, `Windows-MCP:App:switch`, jeweils mit
+Escape-Rettungsanker) zeitweise GAR KEINE Zustellung — Screenshots vor/nach waren pixelidentisch
+bis auf Cursor-Blinken, `SKALD_IO_TRACE` blieb minutenlang eingefroren. `GetForegroundWindow()`
+aus der `Windows-MCP:PowerShell`-Session lieferte durchgehend `Handle=0`, auch nach Klicks via
+`Windows-MCP:Click` direkt auf die Titelleiste — bestätigt, dass diese Automatisierungs-Session
+keinerlei Sicht auf den echten Fokus des interaktiven Desktops hat. **Das `AutomationSocket`-
+Werkzeug oben macht dieses gesamte Problemfeld für Spieltest-Zwecke obsolet** — für alle
+künftigen interaktiven ZorkZero-Testsitzungen IMMER zuerst `SKALD_AUTOMATION_PORT` setzen und
+über den Socket automatisieren, GUI-Automatisierung (`Click`/`Type`/`SendKeys`) nur noch als
+letzten Ausweg für Nicht-Terminal-Fälle (z.B. Browser-Tests) einsetzen.
+
+**#58 — v6 `push_stack`/`pull`-Benutzer-Stack-Tabellenformat war komplett falsch — ließ JEDEN
+gewöhnlichen Verb-Befehl (nicht nur Richtungswörter) mit "[Sorry, but that sentence is too
+complicated.]" scheitern.**
+
+Per Live-Test bestätigt (Alexander tippte `look` von Hand am allerersten Prompt): schon das
+einfachste Verb der Welt scheiterte, während `northeast`/`south`/`west` (Richtungswörter,
+umgehen offenbar diesen Mechanismus) korrekt verarbeitet wurden. Isolierte Verifikation via
+`Add-Type`-Direkttest (Technik aus 0.4) bewies: `DictionaryParser.Tokenise`/`LookupWord`
+produzieren für "look" byte-genau korrekte Parse-Buffer-Daten (Dictionary-Adresse, Länge,
+Startposition) — der Fehler lag NICHT im Tokenizer. Ein temporärer, env-var-geschützter
+Instruktions-Trace (`SKALD_DEBUG_TOKENISE=1`, hängt an `Output()` und dumpt den bestehenden
+12-Instruktionen-Ringpuffer sobald Text "complicated" enthält) zeigte den entscheidenden Call:
+`Ext/0x18(39316,27072)` — `push_stack(value=39316 [Dictionary-Adresse von "look"], stack=27072)`.
+
+**Wurzelursache:** `Op_PushStack` (EXT 0x18) und der zugehörige `PopUserStack`-Helper (für v6s
+`pull stack`) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (`word0`=aktuelle Anzahl, `word1`=
+Kapazität, Werte ab `word2`). Die echte Z-Machine-Spezifikation (Standard 1.1 §6.9.3, per
+Web-Suche verifiziert) hat aber nur EIN Kopfwort: die Anzahl der NOCH FREIEN Plätze, die bei
+der Kapazität startet und mit jedem Push DEKREMENTIERT wird; der zuletzt gepushte Wert liegt
+immer direkt nach dem aktuellen Kopfwort. Für eine frisch vom Spiel angelegte (genullte)
+Tabelle bedeutete das alte Layout: `word1` (fälschlich als "Kapazität" gelesen) war 0, `word0`
+("Anzahl") war ebenfalls 0 → `count(0) >= cap(0)` war sofort wahr → JEDER erste Push in JEDE
+frische Stack-Tabelle schlug fehl, noch bevor überhaupt ein Wert geschrieben wurde. ZorkZeros
+Parser nutzt diesen Mechanismus offenbar für die Verb-/Objekt-Zwischenspeicherung während der
+Satzanalyse — ein fehlschlagender Push führte direkt in den Spiel-eigenen "zu kompliziert"-
+Fehlerpfad (Routine 1140, reines Text-Print, keine weitere Bedingung).
+
+**Fix:** Beide Methoden komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare`
+statt `count`+`cap`; Push schreibt bei `word[spare]` und dekrementiert, Pop liest bei
+`word[spare+1]` und inkrementiert). Bestehender Unit-Test
+`Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das ALTE (falsche) Layout und
+wurde entsprechend korrigiert. **311/311 Tests grün.**
+
+**WICHTIG — Fix ist spezifikationskonform verifiziert, LÖST ABER "look"/"wait" NOCH NICHT
+VOLLSTÄNDIG:** Nach dem Fix wurde `push_stack` mit dem korrekten Dictionary-Wert (39316) beim
+ERSTEN Versuch nicht mehr sofort abgewiesen — ein erneuter Live-Test mit `look` zeigte aber
+IMMER NOCH "too complicated", diesmal jedoch an einer ANDEREN Stelle im Trace
+(`push_stack(0, 26988)`, gefolgt von derselben Routine 1140). Der Trace-Ringpuffer wurde
+temporär auf 200 Einträge vergrößert (`TraceSize`, danach auf 12 zurückgesetzt — NICHT dauerhaft
+ändern ohne Grund) und zeigte eine Schleifenstruktur mit `dec_chk`-Zählern, mehreren
+`loadw`/`loadb`-Zugriffen auf Speicheradressen im Dictionary-Bereich (~31936–39316) und einem
+Unterprogrammaufruf `call_vs(817, 64, 10)`, bevor die finale Bedingung `jz` auf ein per `loadb`
+gelesenes Byte (Wert 0) in den Fehlerpfad verzweigt. **Das ist an dieser Stelle sehr
+wahrscheinlich ZorkZeros EIGENE ZIL-Grammatik-/Vokabular-Logik** (liest vermutlich
+verb-spezifische "Extra-Bytes" eines Dictionary-Eintrags, die Skalds Dictionary-Code selbst gar
+nicht interpretiert, sondern nur die rohe Adresse zurückgibt — das Spiel liest diese Bytes
+selbst per `@loadb`), NICHT mehr eindeutig als weiterer Skald-Bug identifizierbar ohne die
+konkrete ZIL-Routine zu dekompilieren. **Nicht spekulativ weiterpatchen** — nächster Schritt:
+entweder die ZIL-Routine bei Adresse `call_1n(1140)`/die aufrufende Routine `817` gezielt
+dekompilieren (z.B. über einen Disassembler oder durch Nachbau der Trace-Technik mit noch
+größerem Ringpuffer UND Tracing INNERHALB von Unterprogrammaufrufen), oder Alexander fragen, ob
+Bug #53 (Kompass) auch OHNE funktionierenden allgemeinen Verb-Parser erreichbar ist (z.B. über
+einen bereits weiter fortgeschrittenen Spielstand/Savegame, falls vorhanden).
+
+**Debug-Hooks bleiben im Code (opt-in, folgen dem `SKALD_IO_TRACE`-Vorbild):**
+`SKALD_DEBUG_TOKENISE=1` aktiviert Diagnose-Ausgaben in `Op_Read`/`Op_Tokenise`
+(`ExecutionLoop.cs`) und einen automatischen Trace-Dump an `Output()`, sobald der ausgegebene
+Text "complicated" enthält — nullwertig für den Normalbetrieb, nützlich für die Fortsetzung
+dieser Diagnose.
+
+**Bug #53 (Kompass-9. Ebene) bleibt weiterhin offen** — der Weg dorthin führt weiterhin über
+den noch nicht vollständig funktionierenden allgemeinen Verb-Parser (Megaboz-Szene erfordert
+`wait`/`hide under table` o.ä., nicht nur Richtungswörter). Voller Befund unten (unverändert).
+
+---
+
+**Vorherige Sitzung (Bugs #56/#57, weiterhin gültig): v6 catch/throw + pull-Operand.**
+
+**Zuletzt gepuscht (vor dieser Sitzung): Commit `244c2c4` (Bug #56/#57).**
+
+**#56/#57 — DRITTER und VIERTER Absturz-Bug, beide beim Versuch entdeckt, Bug #53 endlich zu
+verifizieren (Alexander lieferte erneut den entscheidenden Bildschirminhalt statt eines
+vermuteten Tooling-Problems).**
+
+**Bug #56 — 0OP:9 `pop`/`catch`, dieselbe Fallen-Klasse wie Bug #54, anderer Opcode.**
+Standard 1.1 §15: 0OP:9 bedeutet in v1-4 `pop` (Stack-Top verwerfen, KEIN Store-Byte), in v5+
+aber `catch -> (result)` (erfasst einen opaken Call-Frame-Tiefenwert für ein späteres `throw`,
+MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig — exakt
+dasselbe PC-Alignment-Problem wie Bug #54, nur bei einem anderen Opcode, auftauchend als
+unabhängiger "Unknown opcode"-Absturz beim `dive`-Befehl. Gefixt durch Versionsverzweigung auf
+`_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. Zusätzlich
+`@throw` (2OP:28) komplett neu implementiert (war unmapped — sonst hätte man nur einen
+"Unknown opcode"-Absturz gegen einen anderen getauscht, sobald ein Spiel `catch`/`throw`
+zusammen nutzt): entwindet Call-Frames bis zur von `catch` erfassten Tiefe, dann normales
+Return aus diesem Frame.
+
+**Bug #57 — v6-`pull`s Stack-Operand ist OPTIONAL, nicht nur potenziell 0.** Nach dem Bug-#54-
+Fix indexierte `Op_Pull` blind `ops[0]` — crashte mit unbehandeltem `IndexOutOfRangeException`
+("Index was outside the bounds of the array"), sobald ein echtes Spiel die NULL-Operanden-Form
+nutzte (Standard: "otherwise it is the game's stack" deckt SOWOHL `stack==0` ALS AUCH
+weggelassenen Operanden ab, genau wie bei `push_stack`s eigenem optionalen Stack-Operanden).
+Live reproduziert beim `dive`-Befehl in ZorkZeros Banquet Hall. **Ursache unabhängig bestätigt**
+über eine komplett neu geschriebene Python-Disassemblierung UND eine Byte-genaue Neusimulation
+der echten Story-Datei rund um die Absturzstelle: die beiden `dec_chk`-Branches unmittelbar
+davor wurden Instruktion für Instruktion verifiziert, tatsächlich korrekt zu diesem
+Null-Operanden-`pull` durchzufallen, gegeben die realen Lokalvariablen-Werte — das ist
+erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift durch einen früheren Fehler. Gefixt
+mit einer Ein-Zeilen-Absicherung (`ops.Length > 0 ? ops[0] : 0`) vor dem v6-Zweig.
+
+**Test-Korrektur:** `UnknownOpcode_WithRuntimeErrorDelegate_Continues` und 3 `FullPipelineTests`
+nutzten Opcode `0x1C` als "garantiert nicht implementiert" — seit `@throw` jetzt implementiert
+ist, ist das nicht mehr wahr; umgestellt auf `0x1D` (2OP-Opcodes sind nur 1-28 definiert, 0x1D
+bleibt echt unmapped).
+
+**Live-Verifikation:** ZorkZero übersteht den `dive`-Befehl jetzt in mehreren Formulierungen
+(`dive`, `dive under table`, `get under table`, `hide`) OHNE Absturz — der Parser meldet
+jeweils sauber "[Sorry, but that sentence is too complicated.]" und kehrt zu einem frischen
+Prompt zurück, statt (wie vorher zuverlässig) abzustürzen. Die exakte Parser-Syntax für
+"unter den Tisch tauchen" ist damit noch nicht gefunden, aber das ist ein Vokabular-/
+Gameplay-Detail, kein Skald-Bug mehr.
+
+Build: 0 Fehler, **311/311 Tests grün** (307 + 4 neue: v5+ `catch` konsumiert Store-Byte,
+v1-4-`pop`-Regressionsschutz, verschachtelter `call_2s`→`call_2s`→`throw`-Test, `pull`
+Null-Operanden-Form). Commit `244c2c4`, gepusht.
+
+**Bug #53 (Kompass-9.-Ebene) bleibt weiterhin offen** — noch kein Raumwechsel erreicht (die
+richtige Parser-Syntax für "unter den Tisch" fehlt noch), aber der Weg ist jetzt frei von
+Abstürzen. Voller Befund unten (unverändert).
+
+---
+
+**Vorletzte Sitzung (Bug #55, weiterhin gültig): v6-`@restart`-Absturz.**
+
+**Wichtiger Kontext von Alexander zur Spielstory (fuer kuenftige Bug-#53-Verifikation):**
+ZorkZero beginnt als Diener am Hof von Lord Dimwit Flathead. Bewegung ist anfangs NICHT frei
+moeglich — man muss den vom Spieltext vorgegebenen Richtungen folgen, bis der Zauberer Megaboz
+auftaucht ("gaunt, bearded man"). `examine` ihn. Wenn alle unter die Tische tauchen, dasselbe tun.
+Nach dem Feuerball aufstehen und das Pergament nehmen. Nach wenigen weiteren Zuegen wechselt die
+Szene zum eigentlichen Spiel, 94 Jahre spaeter, als Nachfahre dieses Dieners. **Das erklaert,
+warum "south"/"west" in der Banquet Hall bisher "You can't go that way" ergaben** — kein Bug,
+sondern das Spiel-Skript selbst. Fuer den naechsten Bug-#53-Verifikationsversuch: dem Skript
+folgen (examine Megaboz, unter Tische tauchen, Pergament nehmen), NICHT beliebige Richtungen
+probieren.
+
+**#55 — ZWEITER kritischer Absturz-Bug: `@restart` in v6-Spielen endete IMMER mit "Fatal:
+@restart" statt neu zu starten** (von Alexander gemeldet: Tod in ZorkZero → RESTART am
+Game-Over-Prompt gewaehlt → Absturz statt Neustart).
+
+`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` —
+`ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter
+(`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in
+einen echten `Restart()`-Aufruf umwandeln kann. `ClassicMachine.Step()` macht das bereits korrekt
+(faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) — **`GraphicMachine.Step()` leitete
+nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch.** Die Exception lief dadurch bis
+zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der
+`"Fatal: {ex.Message}"` druckt (Message ist woertlich `"@restart"`) und die Sitzung beendet —
+exakt das gemeldete Symptom. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach
+dem Tod.
+
+**Fix:** `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie
+`ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)`
+(bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um.
+
+**Neuer Test (`GraphicMachineRestartTests.cs`):** Bootet eine minimale, TATSAECHLICH ausfuehrbare
+v6-Story, deren erste Instruktion der Restart-Opcode ist; verunreinigt vorher ein
+Dynamic-Memory-Canary-Byte; verifiziert, dass `Step()` erfolgreich zurueckkehrt (nicht wirft/
+fehlschlaegt), das Canary-Byte auf den ORIGINALWERT zurueckgesetzt wird (Beweis fuer einen ECHTEN
+`Restart()`-Lauf, kein No-Op) und der PC korrekt zum Einstiegspunkt zurueckkehrt.
+
+**Live-Verifikation: von Alexander bestaetigt — Restart funktioniert.** Die automatisierte
+Test-Konsole hatte waehrend der Entwicklung Zustellungsprobleme (s. Abschnitt 0.5 fuer Details),
+aber Alexander hat den Fix in seiner eigenen interaktiven Sitzung getestet (Tod → RESTART) und
+bestaetigt, dass der Neustart jetzt korrekt funktioniert. Der Unit-Test deckt den kompletten
+Mechanismus (Exception geworfen → gefangen → `Restart()` → Speicher zurueckgesetzt → PC neu
+ausgerichtet) zusaetzlich ab.
+
+Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer). Commit `687f4b6`, gepusht.
+
+**Bug #53 (Kompass-9.-Ebene) bleibt weiterhin offen und ungeprueft** — jetzt mit klarem Weg zur
+Verifikation dank des Story-Kontexts oben. Voller Befund unten (unveraendert).
+
+---
+
+**Vorletzte Sitzung (Bug #54, weiterhin gueltig): v6-`pull`-Absturz.**
+
+**#54 — v6-`pull`-Opcode wurde IMMER nach v1-5-Semantik behandelt — zerstoerte den PC-Alignment
+fuer den Rest der Routine, Absturz oft erst VIELE Opcodes spaeter** (höchste Priorität dieser
+Sitzung, ENTDECKT beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren; Alexander
+lieferte den entscheidenden Hinweis, dass es sich um einen ECHTEN Absturz handelte, NICHT um
+ein fehlgeschlagenes Eingabe-Zustellungsproblem, wie zunaechst vermutet).
+
+Standard 1.1 §15 "pull" hat GRUNDVERSCHIEDENE Semantik je nach Version:
+- v1–5: `pull (variable)` — der EINE Operand IST direkt die Zielvariable. KEIN Store-Byte danach.
+- v6: `pull stack -> (result)` — der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener
+  Stack); der Wert wird in eine Variable geschrieben, die durch ein NACHFOLGENDES STORE-BYTE
+  angegeben wird — genau wie bei jedem anderen Store-Opcode (`add`, `loadw`, ...).
+
+`Op_Pull` lief immer den v1-5-Zweig, unabhaengig von der Version. Bei v6-Spielen bedeutete das:
+(1) die Stack-Tabellen-Adresse wurde faelschlich als rohe Variablennummer interpretiert, UND
+(2) das nachfolgende Store-Byte wurde nie gelesen — der PC blieb ein Byte zu kurz hinter der
+wahren naechsten Instruktion zurueck. JEDE weitere Dekodierung in dieser Routine las ab da
+stillschweigend Muell als vermeintlich neue Instruktion, bis der Fehler viele Opcodes spaeter
+als voellig unzusammenhaengender "Unknown opcode"-Absturz auftauchte — live reproduziert beim
+`south`-Befehl in ZorkZeros Banquet Hall:
+```
+Error: Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4 | trace: ... -> 0xF1D1:Op2/0x00(80,0)
+```
+`0xF1D1 + 3 Bytes = 0xF1D4` passt exakt zu einer 3-Byte-Langform-2OP-Instruktion, die aus dem
+STORE-BYTE der vorherigen (faelschlich verkuerzten) `pull`-Instruktion missdekodiert wurde.
+
+**Fix:** `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper
+fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet,
+Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-
+Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert (identischer Codepfad wie
+vorher).
+
+**Test-Fallstrick (fuer kuenftige Sitzungen dokumentiert):** Ein `MakeLoop(byte version, params
+byte[] code)`-UEBERLADUNG haette stillschweigend das ERSTE Opcode-Byte JEDES bestehenden
+`MakeLoop(0xNN, ...)`-Aufrufs als "version" statt als Code interpretiert (C# bevorzugt
+Normalform-Parametermatch gegenueber Params-Expansion) — fiel bei der Entwicklung als
+32-Test-Regression auf, behoben durch eigenen Methodennamen `MakeLoopVersioned` statt Ueberladung.
+
+**Trace-Verifikation:** Nach dem Fix uebersteht ZorkZero MEHRERE vollstaendige Spielzuege
+("south", "west", jeweils mit "You can't go that way"-Antwort + Ambiente-Text) ohne Absturz —
+vorher stuerzte es beim ALLERERSTEN Bewegungsversuch zuverlaessig ab. Build: 0 Fehler,
+**306/306 Tests gruen** (304 + 2 neue: v6-Default-Stack-`pull`, v6-benannter-Stack-`pull`).
+Commit `debbff1`, gepusht.
+
+**Einordnung:** Dieser Bug betraf vermutlich NICHT nur "south" in der Banquet Hall, sondern
+JEDE Verwendung von `pull` in JEDEM v6-Spiel — die Routine, die abstuerzte, hat vermutlich mit
+der Bewegungs-/Raumwechsel-Logik gar nichts direkt zu tun; `pull` wird vermutlich an vielen
+Stellen im Spielcode verwendet (z.B. fuer Timer-Queues, Statuszeilen-Buchhaltung). Ein
+spielbeendender Fehler dieser Art haette JEDEN weiteren Fortschritt in ZorkZero blockiert,
+unabhaengig von Bug #53 — daher hoechste Prioritaet, vor Bug #53 gefixt.
+
+**Bug #53 (Kompass-9.-Ebene) bleibt offen** — durch Bug #54 konnte noch kein Raumwechsel live
+verifiziert werden ("south"/"west" beide "You can't go that way" in der Banquet Hall, keine
+neue Raumbeschreibung erreicht); die Turn-Grenzen-Hypothese aus der letzten Sitzung ist damit
+WEITERHIN ungeprueft. Voller Befund unten (unveraendert seit letzter Sitzung).
+
+---
+
+**Vorherige Sitzung (Bug #52, weiterhin gueltig): Fensteruebergreifendes Compositing.**
+Bugs #43–#51 abgeschlossen (Bug #51: `SetWindow(0)` sprang faelschlich immer auf Zeile 1 statt zur
+zuletzt aktiven Fenster-0-Position zurueck — gefixt via `virtual SetWindow` + Save/Restore per ANSI CUP,
+siehe Abschnitt 16 fuer Details). In dieser Sitzung wurde die in 0.3 zuvor als offene
+Architekturfrage dokumentierte Fenster-1/0/7-Bildkollision gefixt:
+
+**#52 — Fensteruebergreifendes Bild-Compositing (Architekturentscheidung von Alexander getroffen)**
+Wurzelursache (bereits vor dieser Sitzung per Trace bestaetigt, s. Bug-Tabelle #52 unten):
+ZorkZero verankert Fenster 0, 1 UND 7 bewusst alle am selben Ursprung `Y=1 X=1` (Layer-Modell,
+genau wie die 9 Kompass-Ebenen es INNERHALB von Fenster 1 bereits vormachen) — kein Bug in
+unserer Origin-Berechnung. Der EIGENTLICHE Fehler: `DrawPicture` schickte pro Aufruf sofort eine
+eigenstaendige Sixel-/Halbblock-Sequenz an den Terminal; ein spaeter gezeichnetes Fenster
+ueberschrieb dadurch ein frueher gezeichnetes an derselben Bildschirmzeile, statt sich damit zu
+einem Bild zu vermischen.
+
+**Alexanders Entscheidung:** "Waehle die technisch flexiblere Loesung, die zukunftssicher ist.
+Beruecksichtige auch, dass ggfs. das Konsolenfenster sich in der Groesse aendern koennte." →
+Richtung 2 aus der vorherigen Auswahl gewaehlt: **persistente Pro-Fenster-Bildpuffer +
+expliziter Z-Order-Compositing-Schritt**, NICHT ein einzelner global-geteilter Puffer.
+
+Implementierung:
+- `Skald.Sound.ImageCompositor` (Console-frei, wie bisher) bekommt `OverAt(src,dst,offsetX,offsetY)`
+  — Compositing an einem BELIEBIGEN Pixel-Offset (im Gegensatz zu `Over`, das identische Groessen
+  verlangt) — und `ComposeOverlapping(layers, triggerWindow, cellPixelWidth, cellPixelHeight)`:
+  findet alle Fenster, deren aktuelles Bild den Trigger ueberlappt (AABB in Zellen-Koordinaten),
+  und komponiert sie in Seq-Reihenfolge (Z-Order, spaeter gezeichnet = oben) zu EINEM Bild.
+  Beides vollstaendig unit-getestet (9 neue Tests), keine Terminal-Abhaengigkeit.
+- `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch
+  `_windowBuffers` (`Dictionary<int, WindowPictureBuffer>`, EINER pro v6-Fenster). Dieselbe
+  Pro-Fenster-Reset-Heuristik wie vorher (Positions- oder Groessenwechsel → neuer Puffer) bleibt
+  UNVERAENDERT — bewahrt das gesamte bestehende, getestete Verhalten (Kompass-Akkumulation
+  INNERHALB eines Fensters, Raum-Icon-Ersetzung zwischen Raeumen). `DrawPicture` aktualisiert
+  jetzt erst den EIGENEN Fensterpuffer, dann fragt `ComposeAndRender`, ob ein ANDERES Fenster
+  gerade ueberlappt — falls ja, werden BEIDE vor dem Sixel-/Halbblock-Senden vereint.
+  `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine EXPLIZITE `(col,row)`-Zielposition entgegen
+  (statt sich auf `PositionCursor`s Ziel zu verlassen), da die Union-Position bei einer
+  Fenster-Ueberlappung von der Position des einzelnen Bildes abweichen kann.
+- **Zukunftssicherheit / Konsolengroessen-Aenderung:** Jeder Fensterpuffer haelt zusaetzlich
+  seine `NativeLayers` (die dekodierten PNGs VOR `PicPixelScale`), damit eine kuenftige
+  Live-Resize-Repaint-Funktion jedes Fenster bei neuer Konsolengroesse aus den Rohdaten neu
+  aufbauen koennte, statt einen bereits skalierten Puffer zurueckskalieren zu muessen — noch
+  NICHT implementiert (kein Resize-Event-Hook vorhanden), aber genau das macht das Nachruesten
+  spaeter einfach.
+- `EraseWindow` verallgemeinert: `-1`/`-2` leert ALLE Fensterpuffer, `EraseWindow(n)` fuer
+  beliebiges `n >= 0` leert nur den Puffer dieses einen Fensters (vorher hartcodiert nur
+  Fenster 1).
+
+**Trace-Verifikation (ohne Spekulation, direkt nachgerechnet):** Fenster-1-Puffer zu diesem
+Zeitpunkt 30x17px bei Zelle (0,0) (colSpan=4,rowSpan=2 bei 8x16px/Zelle), Fenster-0-Puffer
+(`pic=2`) 126x84px bei Zelle (0,0) (colSpan=16,rowSpan=6). Berechnete Union: 16x6 Zellen =
+**128x96px**. Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle — kein Zufall, sondern
+der rechnerisch korrekte Beweis, dass beide Fenster tatsaechlich zu EINEM Bild vereint wurden,
+statt dass eines das andere ueberschrieben haette.
+
+Build: 0 Fehler. **304/304 Tests gruen** (295 + 9 neue: 4 `OverAt`, 5 `ComposeOverlapping`).
+Commit `e3b7751`, gepusht.
+
+**#53 — NEU ENTDECKT, NOCH NICHT GEFIXT: Kompass-9.-Ebene (`pic=481`) setzt die anderen 8
+Ebenen INNERHALB von Fenster 1 zurueck, BEVOR Bug #52 ueberhaupt greift**
+
+Waehrend der Verifikation von Bug #52 fiel auf: `pic=481` (die letzte der 9 Kompass-Ebenen) hat
+eine ABWEICHENDE native Groesse (10x7px) gegenueber den anderen 8 (jeweils 45x40px) — vermutlich,
+weil dieser Layer nur ein kleines Teilelement (einen einzelnen Stern-Zacken) enthaelt und im
+Blorb auf die kleinstmoegliche Bounding-Box zugeschnitten wurde (uebliche Sprite-Optimierung).
+Das triggert die (unveraenderte, bereits vor Bug #52 bestehende) Pro-Fenster-Reset-Heuristik
+"Positions- ODER Groessenwechsel → neuer, leerer Puffer" — der Fenster-1-Puffer wird dadurch auf
+NUR die 9. Ebene zurueckgesetzt, die anderen 8 (den eigentlichen bunten Kompass) verwirft er
+vollstaendig, BEVOR Bug #52s fensteruebergreifendes Compositing ueberhaupt zum Zug kommt. Per
+Trace bestaetigt: `WindowBuffer win=1 NEW key=(0,0) 30x17px` (30x17 = 10x7 skaliert) direkt NACH
+den 8 vorherigen `merged`-Eintraegen bei 135x96px.
+
+**Warum das nicht einfach durch Entfernen der Groessen-Bedingung gefixt werden kann:** Dieselbe
+Groessen-Pruefung ist auch das, was Bug #44s Raum-Icon-Ersetzung funktionieren laesst (Fenster 0:
+neues Zimmer, neues Icon in ANDERER Groesse → muss den ALTEN Raum-Icon ERSETZEN, nicht damit
+vermischen — sonst Geister-Artefakte des alten Raums). Nur nach POSITION zu gehen (ohne
+Groesse) wuerde Bug #44 wieder aufreissen. Die 9 Kompass-Ebenen (sollen sich mischen, trotz
+Groessenunterschied) und aufeinanderfolgende Raum-Icons (sollen sich ERSETZEN, bei
+Groessenunterschied) sehen aus Puffer-Sicht identisch aus — nur der zeitliche Kontext
+unterscheidet sie: die 9 Kompass-Ebenen zeichnen innerhalb von ~2 Sekunden VOR dem ersten
+Spieler-Zug, waehrend Raum-Icons durch SEPARATE Spielzuege (vermutlich `@read`/`@read_char`-
+Zuggrenzen) getrennt sind. **Hypothese fuer den naechsten Chat (NICHT umgesetzt, nur diagnostisch
+zu pruefen):** ein Turn-Grenzen-basiertes statt Groessen-basiertes Reset-Signal (z.B. "reset nur
+nach einem `@read`/`@read_char`-Aufruf seit dem letzten Draw in diesem Fenster", statt bei jedem
+Groessenwechsel) koennte beide Faelle richtig unterscheiden — birgt aber das Risiko, Bug #44
+versehentlich zu regressieren, falls die Hypothese falsch ist. **Nicht spekulativ patchen** —
+erst pruefen: liegt zwischen den 9 Kompass-Draws und dem naechsten Raum-Icon-Draw tatsaechlich
+IMMER ein `@read`/`@read_char` (Trace nach `ReadLineAsync`/`ReadCharAsync`-Aufrufen absuchen),
+bevor irgendetwas an der Reset-Heuristik geaendert wird.
+
+**OFFEN — Text-Umfließen von Bildern (Bug #50, niedrigere Priorität laut Alexander):**
+ZorkZero sendet sechs `@new_line`-Aufrufe nach dem Einleitungsabsatz, um bei einem ECHTEN
+v6-Interpreter (Text neben Bild statt darunter, wie WinFrotz) Platz für die Wappen-Grafik zu
+reservieren. Skald stapelt Bild und Text stattdessen — Bug #50 in Abschnitt 16 hat das
+aufgeklärt (kein Cursor-Fehler, kein Bug #48/#49/#51-Zusammenhang), aber der eigentliche
+Rendering-Strategie-Unterschied ist noch nicht behoben. Größerer Umbau (Fenster 0 müsste Text
+mit reduzierter Breite neben aktiven Bild-Spans laufen lassen) — nach Bug #53 angehen.
+
+**Empfohlener Diagnose-Workflow für den nächsten Chat (Bug #53, aus dieser Sitzung etabliert):**
+
+```powershell
+# Direktstart ohne Menü-Navigation (löst das GUI-Automatisierungsproblem aus Abschnitt 0.5
+# dauerhaft):
+cd C:\AI\Skald
+$env:SKALD_IO_TRACE = "C:\AI\Skald\io-trace.log"
+dotnet run --project .\src\Skald.Terminal\Skald.Terminal.csproj -- --story ZorkZero.z6
+```
+
+Für Bug #53: nach dem Kompass-Aufbau mindestens EINEN Spielzug ausführen (z.B. `look` + Enter),
+dann Trace nach `ReadLineAsync`/`ReadCharAsync` UND `WindowBuffer win=0 NEW` (ein neues
+Raum-Icon) absuchen — liegt zwischen dem letzten Kompass-`merged`-Eintrag und dem nächsten
+Raum-Icon-`NEW`-Eintrag mindestens ein `ReadLineAsync`/`ReadCharAsync`-Aufruf? Falls JA bei
+mehreren verschiedenen Räumen konsistent: Turn-Grenzen-Hypothese bestätigt, Reset-Heuristik
+kann darauf umgestellt werden. Falls NEIN: Hypothese verworfen, neue Diagnose nötig.
+
+Danach `ClaudeTools\Screenshot.exe` (s. 0.6) + `Filesystem:copy_file_user_to_claude` + `view`,
+sowie `Select-String` gegen das Trace-Log. `ApplyWindowLayout`, `Print`, `WriteStyledTracked`,
+`PrintLine`, `WriteStyled`, `PositionCursor`, `SetCursor`, `WindowBuffer`, `ComposeAndRender`
+loggen inzwischen alle ausführlich (Roh- UND Zellen-Werte, Länge, Zeilenumbrüche,
+Fastpath/Markup-Pfad). Bei GUI-Navigation IMMER `wt.exe new-tab --title X 'powershell' -NoExit
+'-File' 'C:\...\script.ps1'` verwenden (ein `.ps1`-Skript-FILE, NICHT ein `-Command`-Inline-String
+mit verschachtelten Anführungszeichen über mehrere Prozessebenen — das schlägt zuverlässig fehl,
+siehe Abschnitt 0.5).
+
+
+---
+
+## Bug-Historie #30-58, volle Fassung (Kurzindex dazu: CLAUDE.md Abschnitt 16)
+
+| # | Problem | Fix |
+|---|---|---|
+| 30 | Mehrfache "Fix wirkt nicht"-Meldungen trotz grünem Build — Ursache: veraltete Build-Artefakte (`publish\skald.exe` >1 Monat alt, `dist\win-x64\skald.exe` ebenfalls veraltet) wurden möglicherweise statt frisch gebautem Code ausgeführt | Kein Code-Fix — als Umgebungs-Fallstrick in Abschnitt 0 dokumentiert; PowerShell-MCP-Zugriff etabliert um Server-Verhalten direkt zu verifizieren statt zu spekulieren |
+| 31 | **`GraphicMachine.Boot()`/`Restart()` setzten `_loop.PC` direkt auf `ResolveRoutineAddress(InitialPC)`** — das ist die Routinen-HEADER-Adresse (1-Byte Locals-Zähler), nicht die erste Instruktion. Jedes v6-Spiel crashte sofort bei der ALLERERSTEN Instruktion mit `Unknown opcode: class=Op2 op=0x00` (das Locals-Byte wurde als Opcode dekodiert) | `+ 1` ergänzt (analog zu `ExecutionLoop.EnterRoutine`s `_mem.ReadByte(addr++)`); v6 hat wie v5 keine Default-Value-Wörter nach dem Zähler-Byte |
+| 32 | **`GraphicMachine.WriteInterpreterHeader` schrieb NUR Interpreter-Nummer/-Version/Std-Revision** — die Screen-/Font-Size-Header-Felder (`0x20`–`0x27`) und Flags1 blieben auf den Story-Datei-Defaults (meist 0). v6-Spiele berechnen Fenster-Layouts direkt aus diesen Feldern → erste Division durch die ungesetzte Font-Breite crasht mit `Division by zero (@div)`, bevor irgendein Spieltext ausgegeben wird | Felder analog zu `ClassicMachine`s v≥5-Zweig ergänzt (Screen-Breite/Höhe in Zeichen UND Pixel-Einheiten, Font-Breite/-Höhe=1, Flags1 Farbe/Sound/Stil/Timed-Input-Bits) — Modell "1 Pixel-Einheit = 1 Zeichenzelle" passend zur zeichenbasierten `IZMachineIO` |
+| 33 | **`RealStoryTests.FindStory()` ging exakt 6 Verzeichnisebenen vom Test-Output-Ordner hoch** (`bin/Debug/net10.0/..×6/GAME/`) — landete dadurch EINE Ebene zu hoch (`C:\AI\GAME` statt `C:\AI\Skald\GAME`). Alle `RealStoryTests` (Zork1, Praxix, Trinity, Jigsaw, Czech, ZorkZero) liefen seitdem unbemerkt als No-Op-Skip durch (Test "bestand", weil er nie wirklich lief) — keine dieser Story-Dateien wurde je tatsächlich gegen den Interpreter getestet | Robuste Verzeichnis-Aufwärtssuche (`DirectoryInfo.Parent`-Schleife bis `GAME/{name}` gefunden) statt fixer `..`-Anzahl; deckte beim ersten echten Lauf sofort Bug #31 und #32 auf |
+| 34 | **`Op_SetColour` warf `(byte)ops[1]` auf 16-Bit-Werte ohne Bereichsprüfung** — der True-Colour-Sonderwert `0xFFFF`/-1 ("die Farbe, die geerbt worden wäre", von ZorkZero beim Menü-Rendering verwendet) wurde zu Index 255 verstümmelt. `ZColor.ToCss()` liefert für unbekannte Indizes den bloßen String `"inherit"` (gedacht für Web/CSS) zurück, der dann in `TerminalIO.WriteStyled` zu Spectre-Markup `[... on #inherit]` zusammengesetzt wurde — Spectre.Console wirft beim Parsen `Invalid hex color '#inherit'`, was den kompletten Step()-Aufruf crashte (`Execution error at PC=...`). Sichtbar erst NACH dem Fix von Bug #31/#32, da ZorkZero vorher gar nicht so weit kam | `Op_SetColour` aufgeteilt in `ResolveSetColourValue`/`DecodeTrueColour`: Werte 0/1/0xFFFF/10–15 → `ZColor.Default` (sicherer Fallback), 16–65534 → echte 15-Bit-RGB-Dekodierung (5 Bit/Kanal) zu Hex-`ZColor`. Zusätzlich `WriteStyled` mit `try/catch`-Fallback auf Klartext abgesichert, damit ein zukünftiger unerwarteter Markup-Fehler nie wieder den ganzen Spiel-Loop crasht. 4 neue Tests (`Op_SetColour_*`) |
+| 35 | **`TerminalGraphicIO.DrawPicture`/`ErasePictureArea` ignorierten ihre `x`/`y`-Parameter komplett** — jedes Bild wurde einfach an der aktuellen Cursor-Position gezeichnet, gefolgt von einem Zeilenumbruch. ZorkZeros Banner/Rahmengrafik besteht aus mehreren `draw_picture`-Aufrufen an UNTERSCHIEDLICHEN Pixel-Positionen (Eckstücke, Bordertexturen etc.), die dadurch alle einfach untereinander in Spalte 0 gestapelt wurden, statt das komponierte Bild zu ergeben — sichtbar als Stapel kleiner Bildfragmente links statt eines zusammenhängenden Rahmens (Vergleich mit WinFrotz bestätigte den visuellen Unterschied) | Neue private `PositionCursor(x,y)`-Methode (gleiche 1-Pixel-Einheit=1-Zeichenzelle-Konvention und Window-Offset-Logik wie `TerminalIO.SetCursor`) wird jetzt vor jedem Render-Aufruf in `DrawPicture` und vor jeder Zeile in `ErasePictureArea` aufgerufen; `_activeWindow` und `FlushWordBuffer()` in `TerminalIO` von `private` auf `protected` angehoben, damit die Subklasse darauf zugreifen kann |
+| 36 | **`ApplyWindowLayout` (IGraphicIO) war in `TerminalGraphicIO` eine reine No-Op-Methode**, obwohl `ExecutionLoop.NotifyLayout()` sie bei jeder Fenster-Änderung korrekt mit `Windows.Snapshot()` aufruft — die echten v6-Fensterpositionen (8 unabhängige Fenster mit eigenem Y/X/Height/Width) erreichten die Terminal-Ausgabe also nie. Zusätzlich aktualisierte `Op_SplitWindow` (klassisches v3-5-Opcode, von ZorkZero/Journey für die Banner-Fläche statt `window_size` genutzt, siehe Standard 1.1 §8.6.2-Kommentar) NIE den `WindowManager`-Zustand — Fenster 1 blieb dort dauerhaft auf Höhe 0, selbst nachdem `_io.SplitWindow(n)` (das alte Zwei-Fenster-Modell) korrekt reagiert hatte. Ergebnis: Status-/Banner-Text und Bilder landeten an falschen Bildschirmpositionen, teils überlappend mit dem Haupttext (sichtbar als verstümmelter Text "he hall…illed" statt "The hall…filled") | Drei Teile: (1) `WindowManager.TileSplit(upperLines)` neu — bildet das v6-Tiling-Verhalten von `split_window` nach (Fenster 1 oben mit gegebener Höhe, Fenster 0 direkt darunter mit gekürzter Höhe), `Op_SplitWindow` ruft das jetzt zusammen mit `NotifyLayout()` auf. (2) `TerminalGraphicIO.ApplyWindowLayout` speichert die Snapshot-Daten jetzt tatsächlich; neue `GetWindowOrigin(window)`-Hilfsmethode liefert den echten Fenster-Ursprung. (3) `TerminalIO.SetCursor` zu `virtual` gemacht und in `TerminalGraphicIO` überschrieben, um `GetWindowOrigin` statt des alten hartcodierten Zwei-Fenster-Modells zu nutzen; `PositionCursor`/`ErasePictureArea` ebenfalls umgestellt. `GraphicMachine.Boot()`/`Restart()` pushen jetzt zusätzlich einen initialen Snapshot, damit auch vor dem ersten `split_window`/`window_size`-Aufruf korrekte Daten vorliegen. 9 neue Tests (`WindowManagerTests`) |
+| 37 | **Window-1-Positionierung nutzte `Console.WindowTop` direkt als Anker, bei JEDEM `SetCursor`/`DrawPicture`-Aufruf frisch neu abgefragt** — `WindowTop` ist aber kein fester Wert, sondern der aktuelle Scroll-Versatz des sichtbaren Viewports im Scrollback-Puffer und wächst, sobald Fenster-0-Text den Bildschirm weiterscrollt. Sichtbarer Effekt: Ein früh gezeichnetes Banner blieb oben korrekt, aber eine ZWEITE Fenster-1-Beschriftung ("Banquet Hall"-Raumüberschrift), die NACH mehreren Zeilen Raumbeschreibungstext folgte, landete dutzende Zeilen tiefer auf einer zweiten "Seite" — völlig getrennt vom zugehörigen Icon, obwohl beide eigentlich nebeneinander stehen sollten (bestätigt durch Vergleichsscreenshots über den Bildschirm-Scroll-Verlauf hinweg) | Neues `_screenTopRow`-Feld in `TerminalGraphicIO`: `Console.WindowTop` wird nur EINMAL gecacht (`ScreenTopRow()`-Helper) und danach für `SetCursor`/`PositionCursor`/`ErasePictureArea` konsistent wiederverwendet, statt bei jedem Aufruf neu abgefragt zu werden — Fenster 1 bleibt damit für die gesamte Sitzung an der gleichen physischen Bildschirmzeile fixiert, wie es ein echter v6-Interpreter rendert. `TerminalIO.EraseWindow` zu `virtual` gemacht; Override in `TerminalGraphicIO` setzt den Anker bei einem Vollbild-Clear (`-1`/`-2`) zurück, damit ein neuer "Bildschirm-Frame" korrekt neu verankert wird |
+| 38 | **`_column` (Wortumbruch-Tracker für `Print()`/`WriteStyledTracked`) ist ein EINZIGES, fensterUNabhängiges Feld, das von `SetCursor` nie aktualisiert wurde.** Nach Fenster-0-Text blieb `_column` z.B. bei 70 stehen; ein anschließendes `@set_cursor` nach Fenster 1 (z.B. für "Banquet Hall") änderte nur die ECHTE Cursor-Position, nicht `_column` — der nächste `Print()`-Aufruf hielt die Zeile dadurch fälschlich für "fast voll" und schrieb VOR dem eigentlichen Text noch einen Zeilenumbruch (`Console.Write('\n')`), der die echte Cursor-Position wieder von der gerade gesetzten Stelle wegschob — sichtbar als Text, der an einer völlig falschen Stelle (meist eine Zeile zu tief) auftaucht | `_column` von `private` auf `protected` angehoben; sowohl die Basisimplementierung `TerminalIO.SetCursor` als auch der `TerminalGraphicIO`-Override setzen `_column` jetzt direkt nach `Console.SetCursorPosition` auf die neue Spalte, damit der Wortumbruch-Tracker nie mit einer fenster-fremden, veralteten Position rechnet |
+| 39 | **`Op_SetCursor` gab den Spalten-Operanden unsigned weiter** — ZorkZeros Statuszeile nutzt eine in der schriftlichen Standard-Doku nicht dokumentierte, aber real existierende v6-Konvention: eine NEGATIVE Spalte bedeutet "N Einheiten vom RECHTEN Fensterrand", zum Rechtsausrichten von Text (z.B. "Score: 0"). Per Diagnose-Trace (`SKALD_IO_TRACE`) zweifelsfrei nachgewiesen: `SetCursor(v6) ... col=65527` gefolgt von `EXCEPTION The value must be greater than or equal to zero...` — 65527 ist -9 als signed 16-Bit-Wert. Die Exception wurde verschluckt, der Cursor blieb an der alten Position stehen, der nächste `Print()`-Aufruf landete dadurch direkt neben dem vorherigen Text statt rechtsbündig (erklärt "Sc0" direkt nach "Moves:0" und "Flatheadia" zu nah am Banner). Windows-Frotz-Changelog bestätigt unabhängig, dass ZorkZero bekannte Sonderfälle bei Fenster-Opcodes braucht | `Op_SetCursor` konvertiert Zeile UND Spalte jetzt korrekt zu `(short)` vor der Weitergabe; `TerminalGraphicIO.SetCursor` löst negative Spalten über eine neue `GetWindowWidth()`-Hilfsmethode zum rechten Fensterrand auf. Zusätzlich die im Standard explizit dokumentierte Zeilen-Sonderbedeutung ergänzt: `row=-1`/`row=-2` schalten den Cursor aus/ein statt als Position interpretiert zu werden. Defensive Prüfung gegen zu wenige Operanden (1-Operand-Toggle-Form) ergänzt. 2 neue Tests (`Op_SetCursor_*`); `MockIO` um `LastCursorRow`/`LastCursorCol`-Tracking erweitert |
+| 40 | **`Op_DrawPicture`/`Op_ErasePicture` defaulteten WEGGELASSENE y/x-Operanden auf `1` statt `0`.** Per Spec bedeutet `0` für y ODER x "aktuelle Cursor-Position auf dieser Achse verwenden" — ZorkZero lässt y/x bei JEDEM Inline-Icon, das in die scrollende Fenster-0-Textausgabe gezeichnet wird, bewusst weg ("zeichne hier, wo ich gerade bin"). Durch den falschen Default wurde das stattdessen als "absolute Fenster-0-Ursprungsposition (1,1)" interpretiert — die zu diesem Zeitpunkt längst weggescrollt war. Der Picture-Block wurde dadurch oben ins Leere/auf alten Inhalt gezeichnet, während der nachfolgende Text ("The hall is filled...") an der ECHTEN aktuellen Position weiterlief — erklärt das seit Bug #35 verfolgte "Text überschreibt Sixel-Grafik"-Symptom (per `SKALD_IO_TRACE` zweifelsfrei: alle Fenster-0-Icons zeigten `x=1 y=1`, während Fenster-7/1-Bannerstücke mit EXPLIZITEN, variierenden Koordinaten wie `x=284 y=35` korrekt funktionierten) | Default in beiden Opcodes von `1` auf `0` korrigiert. `TerminalGraphicIO.PositionCursor`/`ErasePictureArea` behandeln `x==0`/`y==0` jetzt pro Achse unabhängig als "aktuelle Cursor-Koordinate beibehalten" (über neue `IoTrace.SafeCursorLeft()`/`SafeCursorTop()`-Hilfsmethoden) statt es als Fensterursprung zu behandeln. `MockIO` implementiert jetzt `IGraphicIO` (mit `LastPicX`/`LastPicY`/`LastEraseX`/`LastEraseY`-Tracking) statt nur `IZMachineIO`. 3 neue Tests |
+| — | **Korrektur zu Bug #40:** Ein frischer `SKALD_IO_TRACE`-Lauf NACH diesem Fix zeigte weiterhin `DrawPicture pic=216 x=1 y=1 win=0` — ZorkZero sendet bei diesen Inline-Icons also tatsächlich EXPLIZIT `(1,1)`, nicht weggelassen. Der Fix war trotzdem korrekt und spec-konform, behob aber NICHT das gemeldete Symptom. Echte Ursache: Bug #41 |
+| 41 | **`RenderSixel` rückte nach jedem Bild IMMER nur exakt eine Terminalzeile vor** (ein einzelnes `Console.WriteLine()`), unabhängig von der tatsächlichen Bildhöhe. Sixel-Bilddaten werden vom Terminal in ECHTEN Pixeln anhand der REALEN Font-Pixelhöhe positioniert, nicht nach unserer "1 Einheit = 1 Zeichenzelle"-Konvention. Ein 21px hohes Icon (z.B. `pic=216`) kann bei realer Fonthöhe durchaus 2 Terminalzeilen einnehmen — wir rückten aber nur 1 vor, wodurch die zweite visuelle Bildzeile in die direkt folgende Textzeile hineinragte und deren erste Zeichen verdeckte ("The hall is f" → "he hall...illed"). Das war seit Bug #35 die eigentliche Ursache des "Text überschreibt Sixel-Grafik"-Symptoms; Bug #40 war eine echte, aber unabhängige Spec-Korrektur. Zusätzlich entdeckt: zu hohe Bannerstücke (166px) berechneten Zielzeilen außerhalb des tatsächlichen Konsolenpuffers — `Console.SetCursorPosition` warf, wurde verschluckt, das Stück blieb ungezeichnet | `RenderSixel` berechnet jetzt `rowsOccupied = ceil(bildhöhe/16)` (gleiche 16px/Zeile-Annahme wie beim Downscale-Budget) und positioniert den Cursor explizit dorthin statt blind eine Zeile vorzurücken. Neue `ClampToBuffer(col,row)`-Hilfsmethode begrenzt JEDE Zielposition (`SetCursor`, `PositionCursor`, `ErasePictureArea`, Sixel-Nachpositionierung) auf die echten `Console.BufferWidth/Height`-Grenzen, damit zu große Werte nicht mehr lautlos eine Exception auslösen und das Zeichnen komplett ausfallen lassen |
+| 42 | **Bild-Koordinaten/-Größen (`draw_picture` x/y, native PNG-Pixelmaße) wurden 1:1 als Zeichenzellen behandelt, sind aber im Blorb-"Reso"-Referenzauflösungssystem gemeint** (für ZorkZero per direktem Byte-Parsing bestätigt: `ResoWidth=320 ResoHeight=200`, klassische Mac/Apple-II-Referenzauflösung). Ein Banner-Stück mit `y=35, height=166px` ergibt auf einem ~30-zeiligen Terminal voll unskaliert Unsinn (35 ist schon fast der ganze Bildschirm, 166 fünfmal mehr als der Bildschirm hoch ist) — erklärt sowohl die frühere Nutzerbeobachtung "Grafiken wirken zu klein" (Bilder wurden in nativer Blorb-Pixelgröße gesendet, ohne Hochskalierung auf die tatsächliche Terminal-Pixelfläche) als auch die Positionsfehler bei den Bannerstücken. Zusätzlich entdeckt: `WindowManager.Initialise()` setzte `P_Y`/`P_X`/`P_WIDTH` NUR für Fenster 0/1 — Fenster 2–7 blieben beim Array-Default 0, was `GetWindowOrigin(7)` einen falschen Ursprung `(-1,-1)` lieferte, sobald ein Spiel (wie ZorkZeros Banner-Kompositing in Fenster 7) eines dieser Fenster nutzte, bevor `move_window`/`window_size` je dafür aufgerufen wurde | Neue `IGraphicIO.SetPictureReference(resoW,resoH)`-Methode (von `GraphicMachine.Boot()`/`Restart()` aufgerufen, wenn der Blorb einen Reso-Chunk hat) informiert den Terminal-Host über die Referenzauflösung. `TerminalGraphicIO` skaliert ab jetzt AUSSCHLIESSLICH bild-bezogene Werte (Position via `PicCellScale()`, Bildgröße via `PicPixelScale()` + neue Nearest-Neighbour-`Resize()`-Methode) proportional zur tatsächlichen Terminal-Pixelfläche — die Text-Cursor-Logik (`SetCursor`, bereits erfolgreich funktionierend) bleibt bewusst UNVERÄNDERT, um nichts Funktionierendes zu riskieren. `WindowManager.Initialise()` setzt jetzt auch für Fenster 2–7 einen gültigen Y=1/X=1/Width-Ursprung. 3 neue Tests |
+| 43 | **Transparenz beim Bild-Kompositing fehlte in DREI unabhängigen Schichten** (Details und Verifikationsnachweise in Abschnitt 0.3). (1) `PngDecoder.cs` parste den PNG-`tRNS`-Chunk nie — bei indizierten (Color-Type 3) PNGs, wie sie ALLE Blorb-Bilder verwenden, wurde die als transparent markierte Palette-Farbe (Index 0, das Layering-Farbschlüssel für mehrschichtige Bilder) immer als deckendes Schwarz dekodiert. (2) `SixelEncoder.cs`s DCS-Einleitung (`ESC P q`) ließ den P2-Parameter weg — Terminal-Default (P2=0) füllt nicht gesetzte Pixel mit der Hintergrundfarbe (deckend), nicht transparent. (3) `RenderHalfBlock` (ANSI-Fallback ohne Sixel-Unterstützung) verwarf den Alpha-Kanal komplett, jede Zelle wurde immer deckend gemalt. Zusammen führte das dazu, dass JEDE nachfolgende Bildebene eines mehrschichtigen Blorb-Bildes die vorherige komplett überschrieb, statt sich transparent zu überlagern — sichtbar als flacher, einfarbiger Fleck statt des komponierten Bildes (per Ground-Truth-Komposit aus den rohen Blorb-Bytes zweifelsfrei nachgewiesen, Technik in Abschnitt 0.4) | `PngDecoder`: `tRNS`-Chunk wird geparst und pro Index (Color-Type 3) bzw. per Einzelwert (Color-Type 0/2) als Alpha angewendet. `SixelEncoder`: Einleitung auf `ESC P0;1;0q` (P2=1, "aktuellen Bildschirminhalt bei ungesetzten Pixeln beibehalten") geändert. `RenderHalfBlock`: vollständig transparente Zellen werden per Cursor-Vorwärtsbewegung (`CSI n C`) übersprungen statt überschrieben; halbtransparente Zellen nutzen das passende obere/untere Halbblock-Zeichen ohne Hintergrund-Escape. 4 neue Tests (`PngDecoderTests.cs`), `SixelEncoderTests.cs` erweitert. Isoliert verifiziert: Byte-genauer Match gegen PIL-Referenzdekodierung (Decoder) und eigenständiger Sixel-Transparenztest (Encoder) |
+| 44 | **Fenster-0-Bilder nutzten denselben gepinnten Bildschirm-Anker wie Fenster 1**, obwohl der nur für Fenster 1 gedacht war (Bug #37: `Console.WindowTop` einmalig cachen, damit Fenster 1 visuell fixiert bleibt, während Fenster 0 darunter scrollt). `PositionCursor`s `y!=0`-Zweig (genutzt von ALLEN Fenstern, nicht nur Fenster 1) griff bei JEDEM nicht-Null-y auf diesen gepinnten, EINMALIG zu Sitzungsbeginn gecachten Wert zurück. ZorkZero zeichnet seine gewöhnlichen Inline-Raumicons (`pic=2`, `pic=216`) in FENSTER 0 mit explizitem `y=1` (nicht der `y=0`-"aktuelle Cursorposition"-Konvention, die Bug #40 für alle Inline-Icons annahm) — dadurch zielten diese Bilder auf die Bildschirmzeile, an der die Konsole BEI SESSION-START stand, nicht auf die nach mehreren Zeilen Raumbeschreibungstext längst aktuell sichtbare Position. Die Bilder wurden zwar fehlerfrei gezeichnet, landeten aber in längst weggescrolltem Scrollback-Puffer-Bereich — ohne jede Fehlermeldung spurlos unsichtbar | Neue `EffectiveScreenTopRow()`-Methode: liefert für Fenster 0 die LIVE `Console.WindowTop`-Position (neu abgefragt bei jedem Aufruf, folgt dem tatsächlichen Scroll-Stand), für alle anderen Fenster weiterhin den gepinnten Bug-#37-Anker. Ersetzt an den drei Aufrufstellen `SetCursor`, `PositionCursor`, `ErasePictureArea`. **Live verifiziert:** `pic=2` (Lord-Dimwit-Wappen-Icon) ist nach dem Fix korrekt positioniert UND vollständig farbig sichtbar (vorher: komplett unsichtbar). **Bekanntes Folgeproblem (gefixt als Bug #45, s.u.):** Fenster 1 selbst hat ein ähnliches, aber komplizierteres Problem — es wird sowohl als dauerhaft gepinnte Statuszeile ("Moves:"/"Score:") als auch für raumgebundene dynamische Icons wiederverwendet, und ein einfaches "Fenster≠0 → live" reicht dort nicht |
+| 45 | **Halbblock-Fallback (`RenderHalfBlock`) konnte mehrschichtige Bilder architektonisch nicht korrekt darstellen** (Details in Abschnitt 0.3; **live verifiziert** — Kompass zeigt korrekt N/E/S/W in mehrfarbiger Komposition statt einheitlichem Gelb/Schwarz, Halbblock-Pfad). Die Positionierung (Bug #44) und Transparenz-Dekodierung/-Kodierung (Bug #43) waren beide nachweislich korrekt — der eigentliche Fehler lag eine Ebene tiefer: `RenderHalfBlock` rief für JEDE der 9 PNG-Ebenen des ZorkZero-Kompass-Icons einen EIGENSTÄNDIGEN `Console.Write()`-Aufruf an derselben Bildschirmposition auf. Eine Terminal-Zeichenzelle kann aber nur EIN Glyph + EIN Vordergrund-/Hintergrundfarbpaar gleichzeitig halten — anders als beim Sixel-Pfad, wo das TERMINAL SELBST pixelgenau kompositiert (DCS P2=1, Bug #43). Jede neue Ebene überschrieb die vorherige Zelle daher VOLLSTÄNDIG statt sich transparent darüberzulegen, die zuletzt gezeichnete Ebene "gewinnt" jede Zelle komplett — erklärt exakt das beobachtete Symptom (nur Gelb/Schwarz statt bunter Kompass) | Neue Console-freie, eigenständig testbare Klasse `Skald.Sound.ImageCompositor` (`ImageCompositor.cs`) mit statischer Methode `Over(src,dst)` — Standard-"src over dst"-Alpha-Blending (identisch zu PILs `Image.alpha_composite`). `TerminalGraphicIO` hält jetzt einen persistenten In-Memory-Composite-Puffer (`_compositeBuffer`/`_compositeKey`) für den Halbblock-Pfad: jede neue Bildebene wird VOR dem Rendern auf den bisherigen Puffer-Stand alpha-kompositiert (`CompositeForHalfBlock`-Methode), Puffer-Reset bei Positionswechsel oder `EraseWindow`(Fenster 1/Vollbild). Sixel-Pfad bewusst UNVERÄNDERT gelassen. `RenderHalfBlock` hat jetzt `IoTrace`-Logging (vorher unlogged). 5 neue Tests (`ImageCompositorTests.cs`), darunter 9-Ebenen-Regressionstest. 292/292 Tests grün, Commit `f69728d` |
+| 46 | **Sixel-Bilder in Fenster 1 erschienen systematisch ~20 Spalten zu weit rechts**, trotz `PositionCursor target=(0,0)` im Trace. Root Cause: `Console.SetCursorPosition` (Win32 `SetConsoleCursorPosition`) und stdout-Pipe-Bytes laufen in Windows Terminals ConPTY-Modell über ZWEI GETRENNTE KANÄLE/Threads ohne Reihenfolge-Garantie — gepufferter Vortext (z.B. Score-"0") konnte den VT-Cursor nach dem Win32-Cursor-Move noch weiterbewegen, sodass der nachfolgende Sixel-DCS am falschen (Post-Text-)Ort startete. Fenster 0/7 unbetroffen, da dort kein Text unmittelbar vor dem Bild gepuffert war | `PositionCursor` ruft für Sixel-Bilder kein Win32 `SetCursorPosition` mehr auf. Stattdessen: ANSI-CUP (`ESC[r;cH`) in denselben `Console.Out`-Buffer wie die nachfolgenden Sixel-Bytes schreiben, EINMALIGER Flush — garantierte Reihenfolge durch dieselbe Pipe. `_pictureTargetRow`/`_pictureTargetCol` als Instanzfelder für `RenderSixel`s `startRow`/`startCol` (statt `Console.CursorTop`, das ohne Win32-Call veraltet wäre). Post-Sixel-Repositionierung ebenfalls via CUP; abschließender Win32-Sync NACH dem Flush für nachfolgende Textausgaben. Commit `e040322`. **Live verifiziert in dieser Sitzung:** frischer `SKALD_IO_TRACE`-Lauf zeigt für alle 9 Kompass-Ebenen konsistent `target=(0,0)` ohne Drift; Screenshot bestätigt korrekte Position |
+| 47 | **Sixel-Pfad hatte — anders als der Halbblock-Pfad seit Bug #45 — KEIN In-Memory-Compositing.** Jede der 9 ZorkZero-Kompass-Ebenen wurde als eigenständige Sixel-DCS-Sequenz an dieselbe Position gesendet, in der Annahme, das Terminal würde Transparenz (P2=1) zuverlässig PIXEL-BY-PIXEL über mehrere SEPARATE Bilder hinweg kompositieren — ein isolierter 2-Bilder-Test während Bug #43 hatte das bestätigt, aber bei NEUN separaten Bildern an derselben Position innerhalb von ~40ms (reale ZorkZero-Sequenz) versagt das reproduzierbar: nur eine Farbe (Gelb/Schwarz) sichtbar statt der vollen Komposition, obwohl Position (Bug #46) UND einzelne PNG-Dekodierung (Bug #43) beide nachweislich korrekt waren. Verifiziert mit eigenständigem Testprogramm `ClaudeTools/SixelLayerTest`, das die 9 echten Blorb-Ebenen direkt per `SixelEncoder` an dieselbe Terminalposition schreibt, komplett unabhängig von `TerminalGraphicIO`s Positionierungs-/Timing-Code — zeigt IDENTISCHES falsches Ergebnis, was Terminal-seitiges Cross-Image-Sixel-Compositing als Ursache eingrenzt (nicht unser Decoder/Encoder) | Sixel-Pfad nutzt jetzt denselben persistenten Composite-Puffer wie der Halbblock-Pfad (Methode umbenannt: `CompositeForHalfBlock` → generisches `CompositeLayer`, von BEIDEN Renderpfaden aufgerufen). Jede Bildebene wird VOR dem Sixel-Rendern auf den bisherigen In-Memory-Puffer alpha-kompositiert (`Skald.Sound.ImageCompositor.Over`, bereits unit-getestet seit Bug #45); `RenderSixel` bekommt dadurch bei jedem Aufruf bereits das VOLLSTÄNDIGE, korrekt komponierte Bild bis zu diesem Zeitpunkt — kein Verlass mehr auf zuverlässiges Terminal-seitiges Compositing über viele Ebenen nötig. Build: 0 Fehler, 292/292 Tests grün (unverändert, da reine Pfad-Umleitung ohne neue Testfälle). **Live bestätigt:** Kompass zeigt jetzt tatsächlich einen bunten Kompass (nicht mehr nur Gelb/Schwarz). **Anschließend neuer Befund (Bug #48):** Position/Größe von Kompass UND allen anderen Text-/Grafikelementen stimmen weiterhin nicht mit der WinFrotz-Referenz überein |
+| 48 | **`GraphicMachine.WriteInterpreterHeader` meldete dem Spiel eine "Bildschirmgröße" in reinen Zeichen-Einheiten (z.B. 120x30 bei Alexanders Terminal) mit Font-Größe 1x1 ("1 Pixel-Einheit = 1 Zeichenzelle", ursprünglich Bug #32).** Per Z-Machine Standard §8.4.2 ist das zwar technisch erlaubt ("anything from character sizes down to individual pixels"), aber §8.8 erwartet, dass das SPIEL selbst seine Fenster-/Banner-Layout-Entscheidungen (Größe/Position von window_size/split_window, in DENSELBEN "units" wie Bildschirm-/Font-Größe) proportional aus diesen Header-Feldern berechnet. Ein winziges "120x30-Pixel"-Spielfeld liefert dieser Proportionalrechnung keine sinnvolle Auflösung. Bug #42 führte bereits eine Reso-basierte (320x200 -> echte Terminal-Pixelfläche) Skalierung NUR für das Bild-Blitting ein, bewusst ohne die Text-Fenstergeometrie anzufassen — mit dem Ergebnis, dass Bilder (Bug #42/#47) proportional zur ECHTEN Terminalgröße erscheinen, während Fenstergrenzen (die bestimmen, wo Text umbricht, wie hoch Fenster 1/7 sind) weiterhin an der winzigen Zeichen-Einheit hängen — zwei inkonsistente Maßstäbe für denselben visuellen Raum, exakt passend zum gemeldeten Symptom "ALLE Text- und Grafikelemente falsch proportioniert". **Live getestet, EIN Folgebug gefunden und gefixt (Bug #49), EIN separater Befund bleibt offen** (Details Bug #49 und Abschnitt 0.3) | Neue `IGraphicIO.FontPixelWidth`/`FontPixelHeight`-Properties (Default 1x1 für Rückwärtskompatibilität nicht-terminalbasierter Hosts; `TerminalGraphicIO` meldet 8x16, denselben Wert, den `PicPixelScale()` bereits seit Bug #42 für Bilder verwendet — jetzt aus EINER gemeinsamen Quelle statt zweier unabhängiger Magic Numbers). `WriteInterpreterHeader` meldet jetzt echte pixeläquivalente Bildschirm-/Font-Größe (0x22/0x24/0x26/0x27); 0x20/0x21 (Zeichen-basierte Felder) bleiben unverändert. `GraphicMachine.Boot()`/`Restart()` initialisieren `WindowManager` jetzt ebenfalls mit den ECHTEN Pixel-Dimensionen statt Zeichen-Anzahl. `TerminalGraphicIO.GetWindowOrigin`/`GetWindowWidth` konvertieren die daraus resultierenden Pixel-Werte aus `WindowManager` beim Lesen zurück in Zeichenzellen (÷ FontPixelWidth/Height) — alle Aufrufer (`SetCursor`, `PositionCursor`, `ErasePictureArea`) bleiben unverändert, da sie bereits zellenbasierte Ursprungswerte erwarteten. `Op_SplitWindow`/`Op_WindowSize`/`Op_MoveWindow` bleiben unverändert (reine Passthrough-Aufrufe an `WindowManager`, keine Einheiten-Annahme dort). Per Standard §8.8.4.1/§8.8.3.2 verifiziert: `split_window`s Parameter ist in v6 in DENSELBEN "units" wie alle Fenstereigenschaften, NICHT hartkodiert "Zeilen" wie in v3-5 — die Umstellung ist damit spec-konform, keine Sonderbehandlung für `TileSplit` nötig. 3 neue Tests (`GraphicMachineHeaderTests.cs`), `MockIO` um `FontPixelWidth`/`FontPixelHeight` (settable, Default 1x1) und `LastWindowLayout`-Tracking erweitert. Build: 0 Fehler, 295/295 Tests grün |
+| 49 | **`TerminalGraphicIO.SetCursor` addierte `@set_cursor`s row/column-Operanden weiterhin direkt als Zeichenzellen zum (nach Bug #48 jetzt korrekt in Zellen umgerechneten) Fenster-Ursprung** — aber seit Bug #48 sendet das Spiel diese Operanden in ECHTEN PIXELN (dieselben "units" wie Fensterursprung/-größe, Standard §8.8), nicht mehr in Zellen. Per frischem `SKALD_IO_TRACE` zweifelsfrei nachgewiesen: `SetCursor(v6) win=1 row=9 col=129 ... -> target=(119,8)` — Spalte 119 von 120 (fast am rechten Rand) UND Zeile 8 (acht Zeilen TIEF im Haupttext von Fenster 0) statt der beabsichtigten Statuszeile. Sichtbar als schwarze Textblock-Artefakte, ein verrutschter `>`-Eingabeprompt mitten im Ausgabetext, und generell verwürfelte Cursor-Positionen — PositionCursor (für Bilder) war NICHT betroffen, da es über `PicCellScale()` einen komplett separaten, von Bug #48 unberührten Reso-basierten Umrechnungsweg nutzt | `SetCursor` konvertiert `row`/`column` jetzt direkt nach den `-1`/`-2`-Sonderfällen (Cursor aus/an) von Pixeln zu Zellen (`(row-1)/FontPixelHeight+1`, analog für column über `FontPixelWidth`), BEVOR die unveränderte, bereits zellenbasierte Logik darunter (negative Spalte = rechtsbündig, Fenster-Ursprung-Addition) läuft. Negative Spalten (Bug #39s Rechtsbündig-Konvention) werden als Pixel-Delta skaliert (`column/FontPixelWidth`), nicht als 1-basierte Position. Rechnung gegen den Trace verifiziert: row=9,col=129 ergibt jetzt Zelle row=1,col=17 statt der kaputten (8,119). Kein dedizierter Unit-Test (Console-Interaktion, wie bei `TerminalGraphicIO`s anderen Rendering-Methoden üblich nur per Live-Trace/Screenshot verifizierbar, nicht per Mock) — Build: 0 Fehler, 295/295 Tests grün (unverändert). **Live getestet: Statuszeile zeigt jetzt "Flatheadia"/Score korrekt oben rechts (vorher leer)** — klarer Fortschritt. **Separater, davon UNABHÄNGIGER Befund (noch offen, nicht gefixt):** Kompass (Fenster 1) und Wappen-Icon `pic=2` (Fenster 0) landen laut Trace BEIDE bei Ursprung (0,0) und überschreiben sich direkt zu Sitzungsbeginn — NICHT neu durch Bug #48 verursacht (dasselbe Muster findet sich identisch in JEDER früheren Trace-Sitzung dieses Projekts, auch lange vor Bug #48). Ursache: Fenster 1 bekommt über `split_window`/`window_size`/`move_window` NIE eine Höhe/Position ungleich dem Default (`Y=1 X=1 Height=0`) — bestätigt durch `ApplyWindowLayout`-Logübereinstimmung über ALLE bisherigen Testsitzungen hinweg. Fenster 0 wird dadurch nie nach unten verschoben, um Platz für Fenster 1 zu reservieren. Warum ZorkZero Fenster 1 nie explizit positioniert/dimensioniert, ist ungeklärt. **DRITTER, ebenfalls unabhängiger Befund (noch offen, NEU entdeckt beim selben Live-Test):** Die "Banquet Hall"-Überschrift in Fenster 0 landet bei `real=(0,14)` statt der erwarteten ~Zeile 9 (direkt nach dem 3-zeiligen Einleitungsabsatz) — sichtbar als große Lücke im Screenshot. Anders als beim Statuszeilen-Text (Fenster 1) gibt es hier KEINEN expliziten `SetCursor`-Aufruf im Trace zwischen dem letzten `WriteStyledTracked WRAP` (Zeile 7) und dem `Print`-Aufruf für "Banquet Hall" — die Zeile wird also rein durch NATÜRLICHEN Textfluss (vermutlich eingebettete Zeilenumbrüche im gedruckten String, oder Zeilen-Vorschub durch ein vorangehendes Bild) erreicht, NICHT durch Bug #49s Mechanismus. Zum Vergleich: VOR Bug #48/#49 lag dieselbe Stelle bei `real=(0,29)` (ganz unten im 30-Zeilen-Fenster) — der Wert hat sich also durch die Änderungen verschoben (nicht identisch geblieben), ist aber weiterhin falsch. Verdächtige Stellen für die nächste Untersuchung: `RenderSixel`s `rowsOccupied`-Berechnung (hängt an `FontPixelHeight`) oder `WriteStyledTracked`s Wortumbruch-Tracking (nutzt `GetWindowWidth`, seit Bug #48 pixel-konvertiert). **NICHT spekulativ patchen** — nächster Schritt: vollständigen (nicht auf "…" gekürzten) Print-Text zwischen Absatz und Überschrift einsehen bzw. gezielt zählen, wie viele Zeilenvorschübe zwischen `real=(115,7)` und `real=(0,14)` tatsächlich verarbeitet werden, um den Mechanismus zu isolieren |
+| 50 | **AUFGEKLÄRT (kein Bug):** `PrintLine()` (das `@new_line`-Opcode, Z-Machine-Standard §15) hatte als EINZIGE der Text-Ausgabe-Methoden KEIN `IoTrace`-Logging — anders als `Print()`/`WriteStyledTracked()`. Nach Ergänzung des Loggings zeigt ein `--story`-Direktstart (s. rechte Spalte) zweifelsfrei: der Einleitungsabsatz endet exakt bei `real=(15,8)` — GENAU wo die eigene Spalten-Rechnung es vorhersagt (2 Umbrüche, beide korrekt nachvollzogen) — und das Spiel ruft DANACH sechsmal `@new_line` auf (`PrintLine real=(0,9)` bis `real=(0,13)`), bevor "Banquet Hall" bei Zeile 14 gedruckt wird. Kein Cursor-Rechenfehler, keine Bug-#48/#49-Regression, keine ConPTY-Eigenheit (identischer 8-Zeilen-Sprung sowohl mit Sixel ALS AUCH mit `--graphics halfBlock` reproduziert, schließt Sixel-spezifische Ursachen aus). Das Spiel sendet ABSICHTLICH 6 Leerzeilen — mutmaßlich, damit bei einem ECHTEN v6-Interpreter (der Bild und Text NEBENEINANDER fließt, wie WinFrotz) der Text unterhalb der links stehenden Wappen-Grafik fortgesetzt wird. Skald STAPELT Bild und Text stattdessen (Bild zuerst, dann Text darunter) — dieselbe Leerraum-Reservierung wird dadurch zu sichtbar verschenktem Platz. **Das ist ein Rendering-Strategie-Unterschied (Bild-neben-Text vs. Bild-vor-Text), keine schnelle Korrektur** — ein echter Fix bedeutet, dass Fenster 0 während ein Bild in einer bestimmten Zeilen-Spanne aktiv ist, Text mit reduzierter Breite neben das Bild fließen lassen müsste statt es abzuwarten; nicht eigenständig umgesetzt, da deutlich größer im Umfang als ein Bugfix — Priorisierung liegt bei Alexander | `PrintLine()` loggt jetzt `win=`/`col=`/`real=` (vorher gar nicht instrumentiert). Zusätzlich NEU: CLI-Argument `--story <Datei>` (`Program.cs`/`TerminalApp.cs`) startet ein Spiel DIREKT ohne Hauptmenü und Story-Datei-Auswahl — löst das GUI-Automatisierungsproblem aus Abschnitt 0.5 dauerhaft (Spectre.Console-SelectionPrompts ließen sich nie zuverlässig per `AppActivate`/`SendKeys` navigieren; `--story ZorkZero.z6` macht das komplett überflüssig). `WriteStyled()` loggt jetzt FASTPATH/MARKUPPATH (bestätigt: Intro-Text nutzt durchgängig den Plain-`Console.Write`-Fastpath, kein Spectre-Markup beteiligt). Build: 0 Fehler, 295/295 Tests grün, Commit `54cfc06` |
+| 51 | **`TerminalIO.SetWindow(0)` verwendete `Console.SetCursorPosition(0, Math.Max(_upperLines+1, Console.CursorTop))`** — in v6 ist `_upperLines` (aus dem alten v3-5 Zwei-Fenster-Modell) praktisch immer 0, sodass der Ausdruck bei JEDEM Wechsel zurueck zu Fenster 0 auf Zeile 1 kollabierte, unabhaengig davon, wo Fenster-0-Text zuletzt tatsaechlich stand. Sichtbar als Text/Prompt, der nach jedem `set_window(1)`->`set_window(0)`-Wechsel (z.B. fuer die Statuszeilen-Aktualisierung nach jedem Zug) faelschlich in die Banner-/Statuszeile statt an die zuletzt aktive Fenster-0-Position sprang. Per `SKALD_IO_TRACE` zweifelsfrei bestaetigt: `SetWindow 1->0 done real=(0,1)` statt des erwarteten `real=(0,12)`. Trace-Instrumentierung (neuer `Action<string>? TraceLog`-Hook auf `ExecutionLoop`, durchgereicht ueber `GraphicMachine`, verdrahtet mit `IoTrace.Log` in `TerminalApp`) fuer `split_window`/`set_window`/`move_window`/`window_size` in dieser Sitzung ergaenzt, um die noch offene Fenster-1-Layout-Frage (s. Abschnitt 0.3) im naechsten Chat direkt untersuchen zu koennen | `TerminalIO.SetWindow` zu `virtual` gemacht. Override in `TerminalGraphicIO`: beim Verlassen von Fenster 0 wird die Cursor-Position gespeichert (`SafeCursorLeft()/SafeCursorTop()`); beim Betreten von Fenster 0 wird sie wiederhergestellt, geclampt auf mindestens den Fenster-0-Y-Ursprung (verhindert Landung in der Statuszeile beim allerersten Eintritt). Wiederherstellung ueber ANSI CUP (`Console.Write("\x1b[r;cH")` + expliziter `Flush()`), NICHT `Console.SetCursorPosition` — derselbe ConPTY Win32/VT-Desync wie Bug #46 verhinderte sonst, dass die Win32-Cursor-Bewegung beim VT-Kanal (und damit beim naechsten Text-Write) ankam. Build: 0 Fehler, **295/295 Tests gruen**, Commit `836f0da` |
+| 52 | **Fenster 0, 1 UND 7 werden von ZorkZero bewusst alle am selben Ursprung `Y=1 X=1` verankert** (per Trace bestaetigt: `Op_MoveWindow`/`Op_WindowSize` fuer alle drei Fenster, nur Breite/Hoehe unterscheiden sich) — ein legitimes v6-Layer-Modell, kein Origin-Bug. Der eigentliche Fehler: `DrawPicture` sandte pro Aufruf sofort eine EIGENSTAENDIGE Sixel-/Halbblock-Sequenz an den Terminal; der (bereits vor dieser Sitzung bestehende) EINZELNE global-geteilte Composite-Puffer (`_compositeKey`/`_compositeBuffer`, Bug #45/#47) trennte Bilder aus VERSCHIEDENEN Fenstern korrekt intern (unterschiedliche Groesse -> neuer Puffer), aber GENAU DESHALB wurden sie NIE zu einem gemeinsamen Bild vereint — das Fenster, das zuletzt zeichnete (z.B. Wappen-Icon `pic=2` in Fenster 0), ueberschrieb auf dem echten Terminal einfach die bereits gezeichneten Pixel eines FRUEHER gezeichneten Fensters (z.B. Kompass in Fenster 1) an derselben Bildschirmzeile. Alexanders Entscheidung bei der Architekturfrage: "Waehle die technisch flexiblere Loesung, die zukunftssicher ist, beruecksichtige moegliche Konsolengroessen-Aenderung" | `Skald.Sound.ImageCompositor` bekommt `OverAt(src,dst,offsetX,offsetY)` (Compositing an beliebigem Pixel-Offset, im Gegensatz zu `Over`s Gleichgroessen-Pflicht) und `ComposeOverlapping(layers,triggerWindow,cellW,cellH)` (findet ueberlappende Fenster in Zellen-AABB, vereint sie in Seq-Z-Order zu einem Bild) — beides console-frei, 9 neue Tests. `TerminalGraphicIO`: `_compositeKey`/`_compositeBuffer` (EIN globaler Puffer) ersetzt durch `_windowBuffers` (`Dictionary<int,WindowPictureBuffer>`, EINER pro Fenster, inkl. `NativeLayers` fuer kuenftige Resize-Repaints); dieselbe Pro-Fenster-Reset-Heuristik wie vorher bleibt unveraendert (kein Risiko fuer bestehendes Kompass-/Raum-Icon-Verhalten). `DrawPicture` aktualisiert den eigenen Fensterpuffer, `ComposeAndRender` fragt danach `ImageCompositor.ComposeOverlapping`, ob ein ANDERES Fenster ueberlappt, und rendert im Ueberlappungsfall die vereinte Union statt nur des eigenen Bildes. `RenderSixel`/`RenderHalfBlock` nehmen jetzt eine explizite `(col,row)`-Zielposition (statt sich auf `PositionCursor`s Ziel zu verlassen) und schreiben ihre eigene ANSI-CUP-Positionierung. `EraseWindow` verallgemeinert (`-1`/`-2` leert alle Fensterpuffer, `EraseWindow(n)` nur den von Fenster `n`, vorher hartcodiert nur Fenster 1). **Trace-verifiziert:** Fenster-1-Puffer 30x17px + Fenster-0-Puffer (`pic=2`) 126x84px, beide bei Zelle (0,0) -> berechnete Union 16x6 Zellen = 128x96px; Trace zeigt exakt `RenderSixel 128x96px` an dieser Stelle. Build: 0 Fehler, **304/304 Tests gruen** (295+9 neue), Commit `e3b7751`. **Neuer, unabhaengiger Folgebefund (Bug #53, noch offen):** Kompass-9.-Ebene setzt die anderen 8 innerhalb von Fenster 1 selbst zurueck, bevor dieser Fix ueberhaupt greift — s. Abschnitt 0.3 |
+| 53 | **AUFGEKLAERT als Nebeneffekt von Bug #59 (kein eigener Fix noetig):** Der urspruengliche Verdacht (Kompass-9.-Ebene resettet die anderen 8 Ebenen innerhalb von Fenster 1 nach Raumwechseln) liess sich nie eigenstaendig reproduzieren, weil vorherige Sitzungen wegen Bug #58/#59 (Parser lehnte praktisch jedes Nicht-Richtungswort ab) nie weit genug ins echte Spiel kamen, um einen echten Raumwechsel MIT vollstaendig geladenem Kompass zu testen. Nach dem Bug-#59-Fix: ausgedehnte Erkundungssitzung ueber 6+ Raumwechsel (Great Hall/Balcony/Gallery/Courtyard/Banquet Hall/Entrance Hall) zeigte den Kompass durchgehend mit 113-285 einzigartigen Farbtoenen (nie die urspruenglich befuerchtete flache Gelb/Schwarz-Silhouette); kompletter `SKALD_IO_TRACE` dieser Sitzung enthielt null EXCEPTION/ERROR/Unknown-opcode/Division-by-zero-Treffer | Kein Code-Fix noetig -- als geklaert dokumentiert. Falls der Effekt je wieder auftritt, zuerst pruefen ob es sich um ein neues, eigenstaendiges Problem handelt statt die alte Hypothese zu reaktivieren |
+| 54 | **v6-`pull`-Opcode (Standard 1.1 §15) wurde IMMER nach v1-5-Semantik behandelt.** v1-5: `pull (variable)` -- der EINE Operand ist direkt die Zielvariable, kein Store-Byte. v6: `pull stack -> (result)` -- der Operand ist eine STACK-TABELLEN-ADRESSE (0 = interpretereigener Stack), der Wert wird via NACHFOLGENDEM STORE-BYTE gespeichert, genau wie bei jedem anderen Store-Opcode. `Op_Pull` lief immer den v1-5-Zweig: die Stack-Adresse wurde faelschlich als rohe Variablennummer interpretiert UND das Store-Byte nie gelesen -- der PC blieb ein Byte zu kurz, jede weitere Dekodierung in der Routine las ab da Muell, bis viele Opcodes spaeter ein voellig unzusammenhaengender `Unknown opcode`-Absturz auftauchte. Live reproduziert beim `south`-Befehl in ZorkZeros Banquet Hall (`Unknown opcode: class=Op2 op=0x00 at PC=0xF1D4`, wobei `0xF1D1+3=0xF1D4` exakt zu einer aus dem fehlenden Store-Byte missdekodierten 2OP-Instruktion passt). Entdeckt beim Versuch, Bug #53 mit einem echten Spielzug zu verifizieren -- zunaechst faelschlich als Eingabe-Zustellungsproblem missgedeutet (Trace wuchs nach dem Absturz nicht weiter, da die `Spiel beendet`-Bildschirmanzeige nicht durch die getracte `IZMachineIO` laeuft), bis Alexander den tatsaechlichen Bildschirminhalt mitteilte | `Op_Pull` verzweigt jetzt auf `_mem.Header.Version >= 6`; neuer `PopUserStack`-Helper fuer benannte (ungleich 0) Stack-Operanden, mit DEMSELBEN Tabellen-Layout (Count, Kapazitaet, Werte...), das der bereits bestehende `Op_PushStack` (EXT 0x18) fuer denselben Push/Pull-Stack-Mechanismus voraussetzt. v1-5-Verhalten komplett unveraendert. Testfallstrick dokumentiert: eine `MakeLoop(byte version, params byte[] code)`-Ueberladung haette stillschweigend das erste Opcode-Byte JEDES bestehenden `MakeLoop(0xNN,...)`-Aufrufs als 'version' interpretiert (C# bevorzugt Normalform-Match ueber Params-Expansion) -- als 32-Test-Regression aufgefallen, behoben durch eigenen Methodennamen `MakeLoopVersioned`. **Live-verifiziert:** ZorkZero uebersteht nach dem Fix mehrere vollstaendige Spielzuege (""south"", ""west"") ohne Absturz. 2 neue Tests. Build: 0 Fehler, **306/306 Tests gruen**, Commit `debbff1` |
+| 55 | **`Op_Restart()` (ExecutionLoop.cs) wirft absichtlich eine `ZMachineRestartException` -- `ExecutionLoop.Step()` faengt diese bewusst NICHT selbst ab, sondern wirft sie explizit weiter (`catch (ZMachineRestartException) { throw; }`), DAMIT jedes Maschinen-Plugin sie selbst in einen echten `Restart()`-Aufruf umwandeln kann.** `ClassicMachine.Step()` macht das bereits korrekt (faengt die Exception, ruft `Restart()`, gibt `Ok` zurueck) -- `GraphicMachine.Step()` leitete nur unveraendert an `_loop.Step()` weiter, OHNE jeden try/catch. Die Exception lief dadurch bis zu `TerminalApp.RunGameLoopAsync`s generischem `catch (Exception ex)` durch, der `'Fatal: {ex.Message}'` druckt (Message ist woertlich `'@restart'`) und die Sitzung beendet. Von Alexander gemeldet: Tod in ZorkZero -> RESTART am Game-Over-Prompt gewaehlt -> Absturz statt Neustart. Betraf JEDE `@restart`-Verwendung in JEDEM v6-Spiel, nicht nur nach dem Tod | `GraphicMachine.Step()` faengt `ZMachineRestartException` jetzt genauso wie `ClassicMachine.Step()` ab, ruft `Restart()` auf und wandelt das Ergebnis in `Result<bool>.Ok(true)` (bzw. `Fail`, falls `Restart()` selbst fehlschlaegt) um. Neuer Test (`GraphicMachineRestartTests.cs`): bootet eine minimale, TATSAECHLICH ausfuehrbare v6-Story, deren erste Instruktion der Restart-Opcode ist, verunreinigt vorher ein Dynamic-Memory-Canary-Byte, verifiziert dass `Step()` erfolgreich zurueckkehrt, das Canary-Byte auf den Originalwert zurueckgesetzt wird (Beweis fuer einen ECHTEN `Restart()`-Lauf) und der PC korrekt zum Einstiegspunkt zurueckkehrt. Live-Verifikation versucht, aber diese Sitzung nicht abschliessend (Eingabe-Zustellung in der automatisierten Test-Konsole hakte unabhaengig vom Fix, s. Abschnitt 0.5) -- der Unit-Test deckt den kompletten Mechanismus ab UND Alexander hat den Fix live bestaetigt (Tod -> RESTART funktioniert korrekt). Build: 0 Fehler, **307/307 Tests gruen** (306 + 1 neuer), Commit `687f4b6` |
+| 56/57 | **Zwei weitere Abstuerze derselben Klasse, gefunden beim `dive`-Befehl waehrend der Bug-#53-Verifikation.** Bug #56: 0OP:9 `pop`/`catch` -- Standard 1.1 Sec.15: v1-4 `pop` (kein Store-Byte), v5+ `catch -> (result)` (MIT Store-Byte, wie jeder andere Store-Opcode). `Op_Pop` lief immer den v1-4-Zweig, dasselbe PC-Alignment-Problem wie Bug #54. Bug #57: v6-`pull`s Operand ist OPTIONAL (Standard: 'otherwise it is the game's stack' deckt SOWOHL `stack==0` als auch weggelassenen Operanden ab) -- der Bug-#54-Fix indexierte blind `ops[0]` und crashte mit `IndexOutOfRangeException` bei der Null-Operanden-Form. Ursache unabhaengig bestaetigt ueber eine komplett neu geschriebene Python-Disassemblierung + Byte-genaue Neusimulation der echten Story-Datei: die zwei `dec_chk`-Branches vor der Absturzstelle wurden verifiziert, tatsaechlich zu diesem Null-Operanden-`pull` durchzufallen -- erreichbarer, beabsichtigter Spielcode, keine Dekoder-Drift | `Op_Pop` verzweigt auf `_mem.Header.Version >= 5`, speichert `_stack.FrameDepth` als opaken `catch`-Wert. `@throw` (2OP:28) komplett neu implementiert (war unmapped), entwindet Call-Frames bis zur `catch`-Tiefe, dann normales Return. `Op_Pull`: Ein-Zeilen-Absicherung `ops.Length > 0 ? ops[0] : 0` vor dem v6-Zweig. Testkorrektur: `UnknownOpcode_WithRuntimeErrorDelegate_Continues` + 3 `FullPipelineTests` nutzten Opcode `0x1C` als 'garantiert unmapped' -- seit `@throw` implementiert ist, umgestellt auf `0x1D` (2OP nur 1-28 definiert). 4 neue Tests (v5+ catch, v1-4-pop-Regression, verschachtelter call_2s-call_2s-throw, pull-Null-Operanden). **Live-verifiziert:** ZorkZero uebersteht `dive` (mehrere Formulierungen) ohne Absturz -- Parser meldet sauber 'zu kompliziert' statt abzustuerzen. Build: 0 Fehler, **311/311 Tests gruen** (307+4 neue), Commit `244c2c4` |
+| 58 | **v6 `push_stack` (EXT 0x18) und `pull stack` (v6-Form) nahmen ein ZWEI-Wort-Tabellenkopf-Layout an (word0=Anzahl, word1=Kapazitaet, Werte ab word2) -- die echte Z-Machine Standard 1.1 Sec.6.9.3 hat aber nur EIN Kopfwort (Anzahl NOCH FREIER Plaetze, startet bei Kapazitaet, dekrementiert pro Push; zuletzt gepushter Wert liegt direkt nach dem Kopfwort). Fuer eine frisch vom Spiel angelegte (genullte) Tabelle machte das alte Layout `word1` (faelschlich 'Kapazitaet') und `word0` ('Anzahl') beide 0 -- `count(0) >= cap(0)` war sofort wahr, JEDER erste Push in JEDE frische Stack-Tabelle schlug fehl. ZorkZeros Parser nutzt diesen Mechanismus fuer Verb-/Objekt-Zwischenspeicherung waehrend der Satzanalyse -- ein fehlschlagender Push fuehrte direkt in den spieleigenen 'zu kompliziert'-Fehlerpfad, sichtbar als JEDES gewoehnliche Verb (`look`, `wait`, ...) scheitert, waehrend Richtungswoerter (umgehen den Mechanismus) funktionieren. Per Live-Test bestaetigt (Alexander tippte `look` von Hand). Isoliert verifiziert: `DictionaryParser.Tokenise`/`LookupWord` produzieren fuer 'look' byte-genau korrekte Daten (Add-Type-Direkttest gegen die echte ZorkZero.z6) -- Fehler lag nachweislich NICHT im Tokenizer, sondern im Stack-Tabellen-Layout, bestaetigt per Web-Suche gegen die Original-Spezifikation | `Op_PushStack`/`PopUserStack` komplett neu geschrieben nach dem korrekten Ein-Wort-Layout (`spare` statt `count`+`cap`). Bestehender Test `Op_Pull_V6_UserStack_PopsMostRecentAndDecrementsCount` nutzte das alte Layout, korrigiert. **311/311 Tests gruen.** WICHTIG: Fix ist spec-konform verifiziert, loest aber 'look'/'wait' noch NICHT vollstaendig -- ein Folge-Trace zeigt, dass ZorkZeros eigene ZIL-Grammatik-Logik (vermutlich verbspezifische Dictionary-Extra-Bytes) an einer ANDEREN Stelle ebenfalls in den Fehlerpfad fuehrt; das ist mit hoher Wahrscheinlichkeit kein Skald-Bug mehr, sondern erfordert Dekompilierung der ZIL-Routine zur weiteren Eingrenzung. Siehe Abschnitt 0.3 fuer den vollen Befund. Neues `AutomationSocket`-Diagnosewerkzeug (`SKALD_AUTOMATION_PORT`) im Zuge dieser Untersuchung eingefuehrt, s. Abschnitt 0.3 |
