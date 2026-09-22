@@ -1357,6 +1357,78 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <summary>
+    /// Bug #81 (Saeulenschaft-"Ring"-Artefakte, CLAUDE.md 0.3): several Blorb
+    /// assets (confirmed for the banquet-hall pillars, pic=497/498) use
+    /// classic MCGA-era ORDERED ROW DITHERING -- two alternating solid colours,
+    /// one per source row -- to simulate a smooth shading gradient at native
+    /// resolution. <see cref="Resize"/>'s point-sampling nearest-neighbour
+    /// preserves crisp edges correctly, but for a 2-row alternating pattern it
+    /// duplicates/drops individual source rows unevenly at any non-integer
+    /// scale factor -- confirmed by replicating this exact pipeline in Python
+    /// against the real pic=497 bytes: RenderSixel's real-font-pixel stretch
+    /// (~2.3-2.4x, the dominant factor -- the milder ApplyPictureScale stage
+    /// alone showed next to no effect) produced 83 runs of 3+ IDENTICAL
+    /// consecutive output rows where the source alternates every row, i.e. a
+    /// periodic sequence of anomalously THICK single-colour bands breaking up
+    /// the intended fine dither -- exactly the reported "extra collar/ring"
+    /// appearance, recurring with a beat-frequency period around every 14
+    /// rows. Bilinear interpolation of the SAME pipeline produced ZERO such
+    /// runs (smoothly-varying colour values instead), confirmed both
+    /// numerically and as the standard fix for scaling dithered/gradient
+    /// source images (nearest-neighbour is well known to alias ordered-dither
+    /// patterns into visible banding; area/bilinear resampling reconstructs
+    /// the intended smooth gradient instead). Only RenderSixel's stretch
+    /// switches to this -- ApplyPictureScale (native Blorb pixel art -> our
+    /// logical 8px/cell convention) keeps the existing nearest-neighbour
+    /// Resize, both because that stage showed negligible anomaly on its own
+    /// and to avoid changing the pixel dimensions/positions several other
+    /// fixes (Bug #63/#64 in particular) already depend on being computed
+    /// from that stage's exact output size.
+    /// </summary>
+    private static Skald.Sound.PngDecoder.PngImage ResizeBilinear(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)
+    {
+        if (newW == img.Width && newH == img.Height) return img;
+        var pixels = new byte[newW * newH * 4];
+        var scaleX = (double)img.Width  / newW;
+        var scaleY = (double)img.Height / newH;
+        for (var y = 0; y < newH; y++)
+        {
+            var srcYf = (y + 0.5) * scaleY - 0.5;
+            var y0 = (int)Math.Floor(srcYf);
+            var fy = srcYf - y0;
+            var y0c = Math.Clamp(y0, 0, img.Height - 1);
+            var y1c = Math.Clamp(y0 + 1, 0, img.Height - 1);
+            for (var x = 0; x < newW; x++)
+            {
+                var srcXf = (x + 0.5) * scaleX - 0.5;
+                var x0 = (int)Math.Floor(srcXf);
+                var fx = srcXf - x0;
+                var x0c = Math.Clamp(x0, 0, img.Width - 1);
+                var x1c = Math.Clamp(x0 + 1, 0, img.Width - 1);
+
+                var (r00, g00, b00, a00) = img.GetPixel(x0c, y0c);
+                var (r10, g10, b10, a10) = img.GetPixel(x1c, y0c);
+                var (r01, g01, b01, a01) = img.GetPixel(x0c, y1c);
+                var (r11, g11, b11, a11) = img.GetPixel(x1c, y1c);
+
+                double Lerp(double v00, double v10, double v01, double v11)
+                {
+                    var top = v00 * (1 - fx) + v10 * fx;
+                    var bot = v01 * (1 - fx) + v11 * fx;
+                    return top * (1 - fy) + bot * fy;
+                }
+
+                var dst = (y * newW + x) * 4;
+                pixels[dst]     = (byte)Math.Round(Math.Clamp(Lerp(r00, r10, r01, r11), 0, 255));
+                pixels[dst + 1] = (byte)Math.Round(Math.Clamp(Lerp(g00, g10, g01, g11), 0, 255));
+                pixels[dst + 2] = (byte)Math.Round(Math.Clamp(Lerp(b00, b10, b01, b11), 0, 255));
+                pixels[dst + 3] = (byte)Math.Round(Math.Clamp(Lerp(a00, a10, a01, a11), 0, 255));
+            }
+        }
+        return new Skald.Sound.PngDecoder.PngImage(newW, newH, pixels);
+    }
+
+    /// <summary>
     /// Decides whether to render via Sixel for the current picture, based on
     /// config.json "graphics.mode" and (in "auto" mode) SixelCapability.Detect().
     /// </summary>
@@ -1470,7 +1542,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var renderImg = src;
         var targetW = Math.Max(1, (int)Math.Round(colsOccupied * realColPx));
         var targetH = Math.Max(1, (int)Math.Round(rowsOccupied  * realRowPx));
-        if (targetW != src.Width || targetH != src.Height) renderImg = Resize(src, targetW, targetH);
+        // Bug #81: bilinear, not point-sampling nearest-neighbour, for this
+        // specific stretch -- see ResizeBilinear's own doc comment for the
+        // full finding (ordered-dither Blorb art aliasing into visible bands).
+        if (targetW != src.Width || targetH != src.Height) renderImg = ResizeBilinear(src, targetW, targetH);
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
 
         // The terminal positions sixel pixel data starting at the cursor's
