@@ -139,8 +139,8 @@ volle Fassung). Aeltere Arbeitsnotizen aus fruaheren WinFrotz-Vergleichsrunden s
 Session-Zwischenstaende sind nach `CLAUDE_HISTORY.md` ausgelagert — **dieses CLAUDE.md ist ab
 jetzt bewusst kompakt gehalten; bei Bedarf fuer tiefere Forensik/Kontext dort nachschlagen.**
 
-**Zuletzt gepusht:** Commit `e458d4c` (CLAUDE.md-Doku zum Saeulen-Bump-Befund), davor `aa0066b`
-(Bug #80, Code-Fix), `ebb4b73` (Bug #79), `5a73ab5` (Bug #78), alle auf `origin/main`
+**Zuletzt gepusht:** Commit `b3fb9bf` (Bug #81, Code-Fix + Doku), davor `8461143`
+(CLAUDE.md komprimiert), `aa0066b` (Bug #80), alle auf `origin/main`
 (verifiziert via `git fetch` + `git log origin/main`). **328/328 Tests gruen.**
 
 **config.json `"theme"` steht auf `"default"` — DAUERHAFT, nicht `"green"`.** Explizite Anweisung
