@@ -165,6 +165,20 @@ Nearest-Neighbour-Streckung (~2.3-2.4x) periodisch zu Zeilen-Duplikaten verzerrt
 behebt es — live verifiziert (Screenshot deckungsgleich mit `winfrotz-reference-banquethall.png`,
 auch nach Raumwechsel/Scroll-Redraw stabil). Commit-Referenz und volle Herleitung: Bug #81.
 
+**WinFrotz ist jetzt selbst auf der Maschine nutzbar:** `C:\AI\Skald\WindowsFrotz\Frotz.exe`
+(GUI, kein CLI-Automatisierungspfad — Datei ueber "Datei > Neu"-Dialog oeffnen, dann normale
+Tastatureingaben; siehe 0.5 fuer GUI-Automatisierungs-Fallstricke, insbesondere: vor jedem
+`Type`-Aufruf per `Windows-MCP:Snapshot`/`App:switch` das Zielfenster VERIFIZIEREN, ein
+Fehlklick kann sonst Text in ein voellig anderes Fenster tippen). Fuer weiteren WinFrotz-Vergleich
+nutzbar, falls neue Befunde auftauchen.
+
+**Bereits geprueft, KEIN Bug:** Saeulen (`pic=497`/`pic=498`) bleiben beim Raumwechsel
+(Banquet Hall → Scullery) in BEIDEN Interpretern sichtbar — das Spiel zeichnet sie laut
+`SKALD_IO_TRACE` bei JEDEM Raumwechsel aktiv neu (kein Erase-Aufruf, kein Replay-Artefakt
+unsererseits). Erster Eindruck eines WinFrotz-Screenshots ohne Saeulen war ein Lesefehler
+(Saeule stand am linken Bildrand, in einem breiten Screenshot leicht uebersehen) — nochmal
+genau hinschauen, bevor deswegen erneut an `_window7History`/`EraseWindow` herumgefixt wird.
+
 **Praktischer Hinweis von Alexander:** Bei einem Navigations-Lock (Tod + wiederholtes "Would you
 like to start over..."-Prompt, da Folgeeingaben nicht RESTART/RESTORE/UNDO/QUIT/HINT matchen)
 mit `restart` neu anfangen statt zu versuchen, das Prompt anders zu umschiffen.
