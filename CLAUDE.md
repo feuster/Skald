@@ -179,6 +179,106 @@ unsererseits). Erster Eindruck eines WinFrotz-Screenshots ohne Saeulen war ein L
 (Saeule stand am linken Bildrand, in einem breiten Screenshot leicht uebersehen) — nochmal
 genau hinschauen, bevor deswegen erneut an `_window7History`/`EraseWindow` herumgefixt wird.
 
+### 0.3.1 NEU (diese Sitzung): Zwei Befunde bei breiterem Konsolenfenster (208 statt 120 Spalten)
+
+Alexander meldete am laufenden Spiel: Hintergrund uneinheitlich, Text nicht linksbuendig und
+rechts hinter der Saeule verschwindend. Reproduziert in einem bewusst SEHR breiten Testfenster
+(1920x1040px → Console.WindowWidth=208 statt der bisher ueblichen ~120) — **beide Befunde sind
+vermutlich Auswirkungen EINER ungewoehnlich breiten Konsole, nicht bei jeder Fenstergroesse
+sichtbar.** Diagnose per `SKALD_IO_TRACE` + einer temporaeren `AfterLineBreak-DIAG`-Zeile
+(analog zum Vorgehen bei Bug #75, wieder entfernt nach der Diagnose — nicht erneut einbauen,
+sondern bei Bedarf neu hinzufuegen).
+
+**Befund A — Statuszeile (Fenster 1) wird vom Kompass-Redraw uebermalt, NICHT root-caused/gefixt:**
+Der Ablauf laut Trace: Das Spiel schreibt "Moves:"/"Score:"/"Banquet Hall"/"Flatheadia" plus
+beide Zahlenwerte via normalem `WriteStyled`-Zeichenoutput (alle Chunks laut Trace erfolgreich
+geschrieben, KEIN Rendering-Fehler an dieser Stelle). ERST DANACH zeichnet das Spiel das
+9-Ebenen-Kompass-Icon in Fenster 1. Jede der 9 `DrawPicture`-Aufrufe (dieselbe (Col,Row)-Position,
+fortlaufend gemergte Ebenen) loest via `ComposeAndRender`/`ComposeOverlapping` (Bug #78) einen
+VOLLSTAENDIGEN Re-Render der Vereinigung aus Kompass + Fenster-7-Banner aus (`union=(0,0)
+1664x88px`, volle Fensterbreite) — das ist KORREKT/BEABSICHTIGT (das Banner ueberlappt den
+Kompass tatsaechlich in Zeilen/Spalten, das Zusammenfuehren ist fuer die Kompassfarben noetig,
+siehe ImageCompositor.cs Bug #78 Doc-Kommentar). Das Banner-Artwork selbst ist an dieser Stelle
+ABER blickdicht (das sichtbare Pergament-Hintergrundbild) — jedes erneute Sixel-Rendering dieser
+Vereinigung uebermalt daher die Bildschirmzellen, in die kurz zuvor "Moves:"/"Score:" etc. als
+ZEICHEN geschrieben wurden. Sixel-Pixelinhalt gewinnt immer visuell gegen zuvor geschriebene
+Terminal-Zeichen in denselben Zellen — das ist keine Verwechslung von Werten, sondern eine
+echte Architektur-Luecke: Text UND ueberlappende Sixel-Grafik im selben Fenster/derselben
+Zeile vertragen sich nur, wenn NICHTS mehr nach dem Text in dieser Zeile neu gerendert wird.
+In den bisher ueblichen schmaleren Testfenstern faellt das offenbar nicht auf (moeglicherweise
+weil `Moves:`/`Score:` dort auf andere Zeilen/Spalten faellt, die nicht mit dem Kompass-Banner-
+Union ueberlappen — nicht verifiziert).
+**Nicht spekulativ patchen.** Ein tragfaehiger Fix braucht vermutlich einen aehnlichen Mechanismus
+wie `_window7History`/`BeforeBlockingRead` (Bug #73): Fenster-1-Text muesste nach JEDER
+ueberlappenden Bild-Neukomposition erneut geschrieben werden, oder alternativ muesste die Text-
+Ausgabe fuer Fenster 1 grundsaetzlich NACH allen Bildern derselben "Runde" erfolgen — beides ist
+ein groesserer Eingriff, der sorgfaeltiges Nachdenken (und Tests an mehreren Fensterbreiten)
+braucht, kein Ein-Zeilen-Fix. Naechster Schritt: erst ein Konzept fuer "Text nach
+Bild-Redraw erneut anwenden" entwerfen, dann EINMAL sauber umsetzen statt mehrfach zu flicken.
+
+**Befund B — Seitenfluss-Einzug (Fenster 0) springt am Ende eines Absatzes zurueck, UNKLAR ob Bug:**
+Eine umgebrochene letzte Zeile ("insistent finger points northeast.") landete beim breiten
+Testfenster mehrere Zeichen weiter LINKS als die vorherigen Zeilen desselben Absatzes (Sprung
+von Spalte 71 auf Spalte 43, per Trace zweifelsfrei auf den `AfterLineBreak`-Uebergang von
+"Seitenfluss aktiv" (`sideFlowColStart`, wich das Icon `pic=216` aus) zu "Seitenfluss beendet"
+(Fallback `GetWindowOrigin(0)`, liest das vom SPIEL selbst per `set_margins` gesetzte,
+kleinere Margin) zurueckgefuehrt. **Pixelvergleich mit der vorhandenen WinFrotz-Referenz
+(`winfrotz-reference-banquethall.png`) war NICHT aussagekraeftig**, da diese bei einer ANDEREN,
+deutlich schmaleren Fenstergroesse aufgenommen wurde — die Zeilenzahl, die ein Icon fuer den
+Seitenfluss beansprucht, skaliert notwendigerweise mit der Fenstergroesse mit, ein direkter
+Spaltenvergleich zwischen unterschiedlich breiten Sessions ist nicht gueltig. **Ob das ueberhaupt
+ein Bug ist (vs. korrektes, vom Spiel selbst per `set_margins` gesteuertes Verhalten, das bei
+120 Spalten nur zufaellig nie an einer Wrap-Grenze sichtbar wird) ist NICHT geklaert.** Naechster
+Schritt: WinFrotz EIGENS auf die IDENTISCHE Fensterbreite bringen (jetzt moeglich, s. Abschnitt
+0.5.1) und exakt dieselbe Zeile dort vergleichen, bevor hier irgendetwas geaendert wird.
+
+### 0.5.1 Zuverlaessiges Vorgehen fuer breite/grosse Testfenster (NEU, kostete diese Sitzung viel Zeit)
+
+**`ShowWindow`/`MoveWindow` per P/Invoke, `wt.exe --maximized`, `win+up` sind auf dieser Maschine
+ALLE UNZUVERLAESSIG** fuer ein per `Start-Process wt.exe` gestartetes Fenster — melden oft
+faelschlich Erfolg, ohne die sichtbare Fenstergroesse tatsaechlich zu aendern (verifiziert:
+mehrfach `True` zurueckbekommen, Fenster blieb bei ca. 1129x635px). **Einzig zuverlaessig:**
+```
+Windows-MCP:App mode=resize name="<Fenstertitel>" window_loc=[0,0] window_size=[<B>,<H>]
+```
+IMMER per `Windows-MCP:Snapshot` verifizieren (Status "Maximized"/Groesse in der Fensterliste),
+nicht auf den Rueckgabewert von `ShowWindow` vertrauen.
+
+**Nach dem Resize NICHT nachtraeglich Befehle in die bereits offene Shell tippen** (SendKeys/Type
+an ein bereits laufendes `pwsh`-Fenster senden) — das schlug in dieser Sitzung wiederholt still
+fehl (Fenstertitel aendert sich dynamisch je nach laufendem Befehl/Verzeichnis, wodurch
+`AppActivate("alter Titel")` ins Leere greift; das Fenster zeigte dann ein eingefrorenes altes
+Bild weiter an — erkennbar an einer NICHT live aktualisierenden Uhrzeit im Prompt, ein guter
+schneller Check: `Get-Date` gegen die im Screenshot sichtbare Uhrzeit vergleichen). **Zuverlaessiges
+Muster:** ein `.ps1`-Skript schreiben, das cd + Env-Vars + `dotnet run` bereits enthaelt, DANN
+per `Start-Process wt.exe -ArgumentList '-w','-1','-p','Windows PowerShell','powershell','-NoExit','-File',<pfad>`
+frisch starten (das "pwsh in admin"-Titel-Problem betraf offenbar nur die Titel-Anzeige, nicht
+das Skript selbst) UND SOFORT (bevor irgendein weiterer Befehl reingetippt wird) per
+`Windows-MCP:App resize` auf Zielgroesse bringen, dann per `Test-NetConnection
+-Port 5199` (Automation-Socket) auf Bereitschaft warten — NICHT auf einen Screenshot warten,
+der faelschlich ein eingefrorenes altes Bild zeigen kann.
+
+**Windows Frotz** (`C:\AI\Skald\WindowsFrotz\Frotz.exe`) hat KEIN CLI/Automation-Socket —
+navigiert wird per `Windows-MCP:Type`/`Click` direkt ins GUI-Fenster, IMMER mit
+`Windows-MCP:Snapshot` vor jedem Tippen verifizieren, dass "Focused Window" tatsaechlich Frotz
+ist (nicht z.B. das Claude-Desktop-Fenster — das ist in dieser Sitzung einmal passiert, s.
+unten). Fuer einen Fenstergroessen-Vergleich mit Skald dieselbe `Windows-MCP:App resize`-Technik
+anwenden.
+
+**Vorsicht bei parallelem Zugriff:** Alexander nutzt diese Maschine teils PARALLEL (u.a.
+JDownloader/Firefox/Captcha-Dialoge beobachtet) — Bildschirmaufloesung und Fensterliste koennen
+sich dadurch MITTEN in einer Sitzung aendern, ohne dass Claude etwas getan hat. Bei
+unerwarteten Fokus-/Groessenproblemen zuerst `Windows-MCP:Snapshot`s "Opened Windows"-Liste
+komplett neu pruefen, nicht auf zuvor gemerkte Handles/Koordinaten verlassen.
+
+**Sehr wichtiger Fallstrick, bereits einmal passiert:** Ein Klick zum "Maximieren" eines
+falsch anvisierten Fensters kann versehentlich das CLAUDE-DESKTOP-FENSTER (diese Unterhaltung
+selbst!) in den Vordergrund holen; ein nachfolgender `Type`-Aufruf landet dann als QUEUED
+MESSAGE im eigenen Chat-Eingabefeld (erkennbar an einem "Jetzt senden"/"Warteschlange
+verwerfen"-Button in einem `Windows-MCP:Snapshot`). Sofort per Klick auf "Nachricht in der
+Warteschlange verwerfen" beheben (Koordinaten NEU per Snapshot holen, nicht die alten
+verwenden — der Inhalt verschiebt sich durch die eigene, gerade laufende Antwort).
+
 **Praktischer Hinweis von Alexander:** Bei einem Navigations-Lock (Tod + wiederholtes "Would you
 like to start over..."-Prompt, da Folgeeingaben nicht RESTART/RESTORE/UNDO/QUIT/HINT matchen)
 mit `restart` neu anfangen statt zu versuchen, das Prompt anders zu umschiffen.
@@ -826,7 +926,9 @@ Header-/Fenster-Maßstab #48, SetCursor-Pixelumrechnung #49, SetWindow(0)-Cursor
 fensteruebergreifendes Compositing #52 sowie #59–#80 (siehe Abschnitt 16) alle gefixt und live
 verifiziert. **Bug #81 (Nearest-Neighbour zerstoert ordered-row-dithering in `RenderSixel`s
 finaler Streckung, sichtbar als "Ring"-Artefakte auf den Banquet-Hall-Saeulen) per `ResizeBilinear`
-gefixt** — WinFrotz-Vergleich damit vollstaendig abgeschlossen, kein offener Rendering-Befund mehr.
+gefixt.** WinFrotz-Vergleich bei der bisher ueblichen (schmaleren) Fenstergroesse damit
+abgeschlossen. **Bei deutlich breiteren Konsolen (getestet: 208 statt 120 Spalten) NEU zwei
+weitere, noch NICHT gefixte Befunde entdeckt — Abschnitt 0.3.1.**
 
 ---
 
@@ -1104,8 +1206,11 @@ Byte-Adresse.
 
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
 - v6 Bildrendering: umfangreiche Debugging-Historie (Bugs #35-81, siehe Abschnitt 16) — **aktueller
-  Stand: Abschnitt 0.3.** WinFrotz-Vergleichsrunde 3 komplett abgeschlossen, inkl. des zuletzt
-  offenen Saeulenschaft-Bump-Artefakts (Bug #81). Kein offener Rendering-Befund mehr.
+  Stand: Abschnitt 0.3.** WinFrotz-Vergleichsrunde 3 (bisherige Fenstergroesse) abgeschlossen.
+  **NEU offen (Abschnitt 0.3.1, noch nicht gefixt):** bei deutlich breiteren Konsolen (208 statt
+  120 Spalten) uebermalt der Kompass-Redraw in Fenster 1 die Statuszeile (Moves:/Score:/Titel);
+  zusaetzlich ein noch ungeklaerter Seitenfluss-Einzugssprung in Fenster 0 (moeglicherweise gar
+  kein Bug, s. dort).
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
