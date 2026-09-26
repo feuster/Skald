@@ -139,8 +139,8 @@ volle Fassung). Aeltere Arbeitsnotizen aus fruaheren WinFrotz-Vergleichsrunden s
 Session-Zwischenstaende sind nach `CLAUDE_HISTORY.md` ausgelagert — **dieses CLAUDE.md ist ab
 jetzt bewusst kompakt gehalten; bei Bedarf fuer tiefere Forensik/Kontext dort nachschlagen.**
 
-**Zuletzt gepusht:** Commit `b3fb9bf` (Bug #81, Code-Fix + Doku), davor `8461143`
-(CLAUDE.md komprimiert), `aa0066b` (Bug #80), alle auf `origin/main`
+**Zuletzt gepusht:** Commit `fef04c8` (Bug #82, Code-Fix + Doku), davor `b3fb9bf`
+(Bug #81), `8461143` (CLAUDE.md komprimiert), alle auf `origin/main`
 (verifiziert via `git fetch` + `git log origin/main`). **328/328 Tests gruen.**
 
 **config.json `"theme"` steht auf `"default"` — DAUERHAFT, nicht `"green"`.** Explizite Anweisung
@@ -179,59 +179,33 @@ unsererseits). Erster Eindruck eines WinFrotz-Screenshots ohne Saeulen war ein L
 (Saeule stand am linken Bildrand, in einem breiten Screenshot leicht uebersehen) — nochmal
 genau hinschauen, bevor deswegen erneut an `_window7History`/`EraseWindow` herumgefixt wird.
 
-### 0.3.1 NEU (diese Sitzung): Zwei Befunde bei breiterem Konsolenfenster (208 statt 120 Spalten)
+### 0.3.1 Breites Konsolenfenster (208 statt 120 Spalten): ein Befund gefixt, einer offen
 
-Alexander meldete am laufenden Spiel: Hintergrund uneinheitlich, Text nicht linksbuendig und
-rechts hinter der Saeule verschwindend. Reproduziert in einem bewusst SEHR breiten Testfenster
-(1920x1040px → Console.WindowWidth=208 statt der bisher ueblichen ~120) — **beide Befunde sind
-vermutlich Auswirkungen EINER ungewoehnlich breiten Konsole, nicht bei jeder Fenstergroesse
-sichtbar.** Diagnose per `SKALD_IO_TRACE` + einer temporaeren `AfterLineBreak-DIAG`-Zeile
-(analog zum Vorgehen bei Bug #75, wieder entfernt nach der Diagnose — nicht erneut einbauen,
-sondern bei Bedarf neu hinzufuegen).
+Zwei bei 208-Spalten-Tests (1920x1040px) entdeckte Befunde - vermutlich beide Auswirkungen
+einer ungewoehnlich breiten Konsole, nicht bei jeder Fenstergroesse sichtbar.
 
-**Befund A — Statuszeile (Fenster 1) wird vom Kompass-Redraw uebermalt, NICHT root-caused/gefixt:**
-Der Ablauf laut Trace: Das Spiel schreibt "Moves:"/"Score:"/"Banquet Hall"/"Flatheadia" plus
-beide Zahlenwerte via normalem `WriteStyled`-Zeichenoutput (alle Chunks laut Trace erfolgreich
-geschrieben, KEIN Rendering-Fehler an dieser Stelle). ERST DANACH zeichnet das Spiel das
-9-Ebenen-Kompass-Icon in Fenster 1. Jede der 9 `DrawPicture`-Aufrufe (dieselbe (Col,Row)-Position,
-fortlaufend gemergte Ebenen) loest via `ComposeAndRender`/`ComposeOverlapping` (Bug #78) einen
-VOLLSTAENDIGEN Re-Render der Vereinigung aus Kompass + Fenster-7-Banner aus (`union=(0,0)
-1664x88px`, volle Fensterbreite) — das ist KORREKT/BEABSICHTIGT (das Banner ueberlappt den
-Kompass tatsaechlich in Zeilen/Spalten, das Zusammenfuehren ist fuer die Kompassfarben noetig,
-siehe ImageCompositor.cs Bug #78 Doc-Kommentar). Das Banner-Artwork selbst ist an dieser Stelle
-ABER blickdicht (das sichtbare Pergament-Hintergrundbild) — jedes erneute Sixel-Rendering dieser
-Vereinigung uebermalt daher die Bildschirmzellen, in die kurz zuvor "Moves:"/"Score:" etc. als
-ZEICHEN geschrieben wurden. Sixel-Pixelinhalt gewinnt immer visuell gegen zuvor geschriebene
-Terminal-Zeichen in denselben Zellen — das ist keine Verwechslung von Werten, sondern eine
-echte Architektur-Luecke: Text UND ueberlappende Sixel-Grafik im selben Fenster/derselben
-Zeile vertragen sich nur, wenn NICHTS mehr nach dem Text in dieser Zeile neu gerendert wird.
-In den bisher ueblichen schmaleren Testfenstern faellt das offenbar nicht auf (moeglicherweise
-weil `Moves:`/`Score:` dort auf andere Zeilen/Spalten faellt, die nicht mit dem Kompass-Banner-
-Union ueberlappen — nicht verifiziert).
-**Nicht spekulativ patchen.** Ein tragfaehiger Fix braucht vermutlich einen aehnlichen Mechanismus
-wie `_window7History`/`BeforeBlockingRead` (Bug #73): Fenster-1-Text muesste nach JEDER
-ueberlappenden Bild-Neukomposition erneut geschrieben werden, oder alternativ muesste die Text-
-Ausgabe fuer Fenster 1 grundsaetzlich NACH allen Bildern derselben "Runde" erfolgen — beides ist
-ein groesserer Eingriff, der sorgfaeltiges Nachdenken (und Tests an mehreren Fensterbreiten)
-braucht, kein Ein-Zeilen-Fix. Naechster Schritt: erst ein Konzept fuer "Text nach
-Bild-Redraw erneut anwenden" entwerfen, dann EINMAL sauber umsetzen statt mehrfach zu flicken.
+**Befund A - GEFIXT als Bug #82** (volle Herleitung in der Bug-Tabelle, Abschnitt 16): Jede der
+9 Kompass-`DrawPicture`-Aufrufe in Fenster 1 loeste ueber `ComposeAndRender` (Bug #78) einen
+vollstaendigen Sixel-Re-Render der Kompass+Banner-Vereinigung aus, dessen blickdichte Pixel die
+kurz zuvor als ZEICHEN geschriebene Statuszeile ("Moves:"/"Score:"/Raumname/Koenigreich)
+uebermalten. Fix: `TerminalIO` bekommt einen `OnTextChunkWritten`-Hook + `WriteStyledAt`-Helper;
+`TerminalGraphicIO` merkt sich Fenster-1-Textchunks und zeichnet sie nach JEDEM Bild-Composite
+erneut. 328/328 Tests gruen. **Live verifiziert bei 208 Spalten ueber mehrere Raumwechsel**
+(Banquet Hall -> Kitchen): Statuszeile bleibt nach jedem Kompass-Redraw intakt. Commit `fef04c8`,
+gepusht.
 
-**Befund B — Seitenfluss-Einzug (Fenster 0) springt am Ende eines Absatzes zurueck, UNKLAR ob Bug:**
-Eine umgebrochene letzte Zeile ("insistent finger points northeast.") landete beim breiten
-Testfenster mehrere Zeichen weiter LINKS als die vorherigen Zeilen desselben Absatzes (Sprung
-von Spalte 71 auf Spalte 43, per Trace zweifelsfrei auf den `AfterLineBreak`-Uebergang von
-"Seitenfluss aktiv" (`sideFlowColStart`, wich das Icon `pic=216` aus) zu "Seitenfluss beendet"
-(Fallback `GetWindowOrigin(0)`, liest das vom SPIEL selbst per `set_margins` gesetzte,
-kleinere Margin) zurueckgefuehrt. **Pixelvergleich mit der vorhandenen WinFrotz-Referenz
-(`winfrotz-reference-banquethall.png`) war NICHT aussagekraeftig**, da diese bei einer ANDEREN,
-deutlich schmaleren Fenstergroesse aufgenommen wurde — die Zeilenzahl, die ein Icon fuer den
-Seitenfluss beansprucht, skaliert notwendigerweise mit der Fenstergroesse mit, ein direkter
-Spaltenvergleich zwischen unterschiedlich breiten Sessions ist nicht gueltig. **Ob das ueberhaupt
-ein Bug ist (vs. korrektes, vom Spiel selbst per `set_margins` gesteuertes Verhalten, das bei
-120 Spalten nur zufaellig nie an einer Wrap-Grenze sichtbar wird) ist NICHT geklaert.** Naechster
-Schritt: WinFrotz EIGENS auf die IDENTISCHE Fensterbreite bringen (jetzt moeglich, s. Abschnitt
-0.5.1) und exakt dieselbe Zeile dort vergleichen, bevor hier irgendetwas geaendert wird.
-
+**Befund B - weiterhin offen, UNKLAR ob Bug:** Seitenfluss-Einzug (Fenster 0) springt am Ende
+eines Absatzes zurueck (Sprung von Spalte 71 auf Spalte 43 bei der Zeile "insistent finger
+points northeast."), zurueckgefuehrt auf den `AfterLineBreak`-Uebergang von "Seitenfluss aktiv"
+(`sideFlowColStart`) zu "Seitenfluss beendet" (Fallback `GetWindowOrigin(0)`). Pixelvergleich mit
+der vorhandenen WinFrotz-Referenz (`winfrotz-reference-banquethall.png`) ist NICHT aussagekraeftig,
+da diese bei einer ANDEREN, schmaleren Fenstergroesse aufgenommen wurde - die Zeilenzahl, die ein
+Icon fuer den Seitenfluss beansprucht, skaliert mit der Fenstergroesse, ein direkter
+Spaltenvergleich zwischen unterschiedlich breiten Sessions ist nicht gueltig. Koennte korrektes,
+vom Spiel selbst per `set_margins` gesteuertes Verhalten sein, das bei 120 Spalten nur zufaellig
+nie an einer Wrap-Grenze sichtbar wird. **Naechster Schritt (nicht spekulativ patchen):** WinFrotz
+(`C:\AI\Skald\WindowsFrotz\Frotz.exe`, s. 0.5.1) auf IDENTISCHE Fensterbreite bringen und exakt
+dieselbe Zeile dort vergleichen, bevor hier etwas geaendert wird.
 ### 0.5.1 Zuverlaessiges Vorgehen fuer breite/grosse Testfenster (NEU, kostete diese Sitzung viel Zeit)
 
 **`ShowWindow`/`MoveWindow` per P/Invoke, `wt.exe --maximized`, `win+up` sind auf dieser Maschine
@@ -927,8 +901,9 @@ fensteruebergreifendes Compositing #52 sowie #59–#80 (siehe Abschnitt 16) alle
 verifiziert. **Bug #81 (Nearest-Neighbour zerstoert ordered-row-dithering in `RenderSixel`s
 finaler Streckung, sichtbar als "Ring"-Artefakte auf den Banquet-Hall-Saeulen) per `ResizeBilinear`
 gefixt.** WinFrotz-Vergleich bei der bisher ueblichen (schmaleren) Fenstergroesse damit
-abgeschlossen. **Bei deutlich breiteren Konsolen (getestet: 208 statt 120 Spalten) NEU zwei
-weitere, noch NICHT gefixte Befunde entdeckt — Abschnitt 0.3.1.**
+abgeschlossen. Bei deutlich breiteren Konsolen (getestet: 208 statt 120 Spalten) wurde
+Bug #82 (Statuszeile von Kompass-Redraw uebermalt) gefixt und live verifiziert; ein zweiter,
+noch offener Befund (Seitenfluss-Einzugssprung, moeglicherweise kein Bug) steht in Abschnitt 0.3.1.
 
 ---
 
@@ -1207,10 +1182,9 @@ Byte-Adresse.
 - TLH Sound-Timing: Release-Erkennung (219/221) implementiert, Feinabstimmung ausstehend
 - v6 Bildrendering: umfangreiche Debugging-Historie (Bugs #35-81, siehe Abschnitt 16) — **aktueller
   Stand: Abschnitt 0.3.** WinFrotz-Vergleichsrunde 3 (bisherige Fenstergroesse) abgeschlossen.
-  **NEU offen (Abschnitt 0.3.1, noch nicht gefixt):** bei deutlich breiteren Konsolen (208 statt
-  120 Spalten) uebermalt der Kompass-Redraw in Fenster 1 die Statuszeile (Moves:/Score:/Titel);
-  zusaetzlich ein noch ungeklaerter Seitenfluss-Einzugssprung in Fenster 0 (moeglicherweise gar
-  kein Bug, s. dort).
+  Bei breiteren Konsolen (208 Spalten) ist Bug #82 (Statuszeile von Kompass-Redraw uebermalt) gefixt;
+  ein zweiter Befund (Seitenfluss-Einzugssprung in Fenster 0, moeglicherweise kein Bug) steht noch aus,
+  s. Abschnitt 0.3.1.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -1329,6 +1303,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 79 | **Von Alexander per annotiertem Screenshot gemeldet: verstreute Textfragmente ausserhalb von Fenster 0s Rand, sichtbare Naehte/Luecken in den Saeulengrafiken — beides erst nach mehreren echten Spieler-Eingaben sichtbar.** `BeforeBlockingRead` (Bug #73, spielt Banner+Saeulen aus `_window7History` vor jedem Eingabe-Prompt erneut ein) sicherte und restaurierte die GETRACKTEN Felder `_activeWindow`/`_column`, nie aber die ECHTE physische Konsolen-Cursorposition. Frischer `SKALD_IO_TRACE` zeigte den Split direkt: `PrintLine win=0 col=26 real=(0,29)` — der getrackte Wert sagt korrekt 26 (direkt nach dem ">"-Prompt), der ECHTE Cursor steht bei Spalte 0, wo immer ihn die Saeulen-Replay-eigenen `RenderSixel`-Aufrufe zuletzt hinterlassen haben. Was als naechstes geschrieben wird — der Raumtitel, oder schlimmer: das ECHTE Tastatur-Echo der Terminal-eigenen Eingabezeile fuer den naechsten Spielerbefehl, das komplett an Skalds `Print()`/`IZMachineIO`-Tracking vorbeigeht — landet an dieser falschen physischen Position statt bei Spalte 26. Erklaert beide gemeldeten Symptome: verstreuter Text weit ausserhalb des Fensterrands, UND (wenn die fehlgeleitete Schreibposition zufaellig in eine Saeulen-Bildschirmzeile faellt) sichtbare Ueberschreibung/Luecke in den Saeulen-Pixeln. Bug #78 machte ein Landen INNERHALB der Saeulen deutlich wahrscheinlicher: `ComposeAndRender` fuehrt jetzt jeden Saeulen-Redraw korrekt mit dem Banner zusammen (echte Ueberlappung um eine Zeile, s. Abschnitt 0.3), wodurch die an `RenderSixel` gesendete Vereinigung von vormals nur der eigenen ~108x199px einer Saeule auf die volle 960x240px Banner+Saeule-Spanne wuchs (per Trace bestaetigt) — ein deutlich groesseres Sixel-Transfervolumen ueber mehr Bildschirmzeilen bei JEDER Runde, also ein deutlich groesseres Ziel fuer eine versehentlich hineinfallende Schreibposition. Der eigentliche Cursor-Restaurierungsfehler bestand schon VOR Bug #78 (diese Methode wurde von jenem Fix nicht beruehrt) und haette auch vorher an irgendeiner falschen Stelle gelandet — Bug #78 machte nur eine falsch gelandete Stelle sichtbar wahrscheinlicher. Vor jeder Code-Aenderung eine Wiederholungs-Kompositing-Erklaerung ausgeschlossen (nachvollziehbare Sorge, da Bug #78 Fenster 7s Regionen jetzt dauerhaft macht): `pic=497`/`pic=498` dekodieren mit rein binaerem Alpha (0 oder 255, keine Zwischenwerte), und die Simulation von 5 wiederholten `Over()`-Durchlaeufen auf denselben akkumulierten Puffer (passend zu 5 `BeforeBlockingRead`-Replays) ergab BYTE-IDENTISCHES Ergebnis zu einem einzelnen Durchlauf, 0 von 5976 Pixeln unterschiedlich — ausgeschlossen, bevor irgendein Compositing-Code angefasst wurde | Echte `(Console.CursorLeft, Console.CursorTop)`-Position vor der Replay-Schleife gesichert, im `finally`-Block explizit wiederhergestellt (`Console.SetCursorPosition`, try/catch nach etabliertem Muster), zusaetzlich zur bereits bestehenden Wiederherstellung der getrackten Felder. Build: 0 Fehler, **328/328 Tests gruen** (keine testrelevante Logik geaendert). **Live verifiziert:** derselbe Walkthrough (`northeast, south, west, east` nach frischem Restart), der zuvor die gemeldeten Fehler zeigte, rendert beide Saeulen jetzt als durchgehend saubere Spalten von Kapitell bis Basis, und das Spieler-Kommando-Echo erscheint korrekt direkt nach dem Prompt, keine verstreuten Textfragmente mehr. Commit `ebb4b73`, gepusht (verifiziert via `git fetch` + `git log origin/main`) |
 | 80 | **Von Alexander per zwei annotierten Screenshots gemeldet: drei sichtbar unterschiedliche Hintergrundfarben gleichzeitig (weiss/hell hinter bestimmtem Text, dunkles Grau als eigentlicher Fensterhintergrund, mittleres Grau als Terminalhintergrund), zusaetzlich schwarze Baender nach Texteingaben.** Frischer `SKALD_IO_TRACE` zeigte: JEDER einzelne `WriteStyled`-Aufruf waehrend normalen Zork-Zero-Spieltexts nimmt den Markup-(Slow-)Pfad — 292 von 292 Treffern, 0 Fastpath-Treffer — weil das Spiel durchgehend `TextStyle.Fixed` gesetzt haelt, was allein schon die Fastpath-Bedingung (`_currentStyle == TextStyle.Roman`) scheitern laesst. Der Markup-Aufbau liess das Hintergrund-Tag komplett weg, wann immer `_currentBg` Default (Index 1) war, in der Annahme, ein nicht angegebener Wert wuerde einfach den bereits aktiven ANSI-Zustand durchscheinen lassen. Tut es nicht: Spectre.Console rendert jede vom Markup-Aufruf nicht genannte Farbe mit SEINER EIGENEN Vorstellung von "keine Farbe", nicht durch Vererbung des rohen ANSI-Zustands eines vorherigen Schreibvorgangs — sichtbar ueberall dort, wo nichts anderes den Bereich unmittelbar danach neu bemalt, am deutlichsten an Zeilenumbruch-Punkten (das letzte Wort vor einem Umbruch ist das Letzte, was in diese Zeile geschrieben wird) | `WriteStyled` gibt jetzt IMMER beide Farben explizit im Markup an, mit Fallback auf `GetEffectiveThemeColors()` genau dann, wenn das Spiel eine Farbe nicht selbst ueberschrieben hat — Spectre bleibt dadurch nie mehr etwas zum eigenstaendigen Auffuellen ueberlassen. 328/328 Tests gruen. Live verifiziert: exakt dieselbe Szene wie in Alexanders Screenshots (Banquet Hall → east → Kitchen) plus ein 9-Befehle-Stresstest mit vielen Scroll-/Redraw-Zyklen (inkl. eines wiederholten Todes-Prompt-Loops) rendern durchgehend einheitlich — keine weissen Flecken, keine schwarzen Balken mehr. Die in denselben Screenshots gemeldete Saeulen-"Geisterbildung"/off-margin-Text erwies sich separat als Bug #79 (bereits gefixt), nicht Teil dieses Fixes. Commit `aa0066b`, gepusht |
 | 81 | **WinFrotz-Vergleich, letzter offener Punkt (Abschnitt 0.3): kleine, regelmaessig wiederkehrende "Bump"-Artefakte an den Seiten beider Saeulenschaefte (`pic=497`/`pic=498`), wie ein zusaetzliches Kragen-/Ring-Element.** Ausgeschlossen VOR dem eigentlichen Fund: nicht im Original-Artwork (roh dekodiert + PIL: Schaft komplett glatt), kein `BeforeBlockingRead`-Akkumulationseffekt (identisch ueber mehrere Replays). Root Cause per direkter Python-Nachbildung von Skalds EXAKTEM Resize-Pfad gegen die echten `pic=497`-Bytes gefunden (keine Terminal-Live-Session noetig): die Saeulen-Artworks nutzen klassisches MCGA-Aera ORDERED ROW DITHERING (zwei abwechselnde Volltonfarben, eine pro Quellzeile) zur Schattierungssimulation — bestaetigt per direktem Pixel-Sample (`(170,102,68)`/`(204,136,102)` im striktem Zeilenwechsel). `RenderSixel`s zweite Skalierungsstufe (logische 8px/Zelle → reale Terminal-Pixelgroesse, Faktor ~2,3-2,4x, deutlich dominanter als die milde erste Stufe `ApplyPictureScale`) nutzte reines Nearest-Neighbour, das bei einem streng alternierenden 2-Zeilen-Muster und nicht-ganzzahligem Skalierungsfaktor Quellzeilen ungleichmaessig dupliziert/verwirft — eine Python-Nachbildung der Pipeline ergab 83 anomale Laeufe von 3+ IDENTISCHEN aufeinanderfolgenden Ausgabezeilen (periodisch, Beat-Frequenz ca. alle 14 Zeilen) statt des feinen Ditherings — exakt das gemeldete "Kragen"-Erscheinungsbild. Bilinear-Interpolation derselben Pipeline ergab NULL solcher Laeufe | Neue `ResizeBilinear`-Methode (bilineare Interpolation, alpha-mitgemittelt) NUR fuer `RenderSixel`s finale Streckung — `ApplyPictureScale` bleibt bewusst Nearest-Neighbour (zeigte fuer sich allein kaum Anomalie; mehrere andere Fixes, u.a. Bug #63/#64, haengen an dessen exakter Ausgabegroesse). Kein dedizierter Unit-Test (reine Bildpipeline-Feinheit, wie bei den meisten `TerminalGraphicIO`-Rendering-Fixes nur live verifizierbar) — Build: 0 Fehler, **328/328 Tests gruen** (unveraendert). **Live verifiziert:** Screenshot der Banquet-Hall-Szene nach dem Fix zeigt beide Saeulen mit glattem, durchgehendem Farbverlauf ueber die volle Hoehe, deckungsgleich mit `ClaudeTools/winfrotz-reference-banquethall.png` — keine Ring-Artefakte mehr, auch nach Raumwechsel (`northeast` → Scullery) und dem zugehoerigen Bug-#73/#79-Scroll-Redraw stabil |
+| 82 | Bei breiteren Konsolen (getestet: 208 statt 120 Spalten) uebermalte jede der 9 Kompass-`DrawPicture`-Aufrufe in Fenster 1 -- ueber `ComposeAndRender` (Bug #78) ein voller Sixel-Re-Render der Kompass+Banner-Vereinigung, dessen blickdichte Pixel immer visuell gegen zuvor geschriebene Zeichen gewinnen -- die kurz zuvor als Zeichen geschriebene Statuszeile (`Moves:`/`Score:`/Raumname/Koenigreich). In den bisher ueblichen schmaleren Testfenstern fiel das offenbar nicht auf (vermutlich weil die Statuszeile dort nicht mit der Kompass-Banner-Vereinigung ueberlappt) | `TerminalIO` bekommt einen virtuellen `OnTextChunkWritten(row,col,chunk,style,fg,bg)`-Hook (aufgerufen nach jedem `WriteStyled`-Chunk) sowie einen `WriteStyledAt`-Helper, der exakt dieselbe Markup-Logik wie `WriteStyled` an einer expliziten Position anwendet. `TerminalGraphicIO` merkt sich Fenster-1-Textchunks in `_window1TextHistory` (neue Chunks auf derselben Zeile ersetzen ueberlappende alte, damit die Liste nicht unbegrenzt waechst) und ruft nach JEDEM Bild-Composite-Render (unabhaengig vom ausloesenden Fenster, kein Aufwand wenn nichts getrackt ist) `RedrawWindow1Text()` auf, das jeden Eintrag an seiner gemerkten Position neu schreibt und die echte Cursorposition davor/danach sichert. Liste wird bei `EraseWindow(1)`/`(-1)`/`(-2)` geleert. Build: 0 Fehler, **328/328 Tests gruen** (keine testrelevante Logik geaendert, wie bei den meisten `TerminalGraphicIO`-Positionierungsfixes). **Live verifiziert bei 208 Spalten ueber mehrere Raumwechsel** (Banquet Hall -> Kitchen, per Screenshot): Statuszeile bleibt nach jedem Kompass-Redraw vollstaendig lesbar. Commit `fef04c8`, gepusht |
 
 ---
 
@@ -1472,8 +1447,8 @@ src/Skald.Terminal/
   Skald.Terminal.csproj              ✅ Version 1.1.0, kein Trimming, SingleFile+SelfContained
   Program.cs                         ✅ LocaleDetector, Theme-Init, /about, /strings, --graphics-Flag,
                                          Cache-Control-Middleware, ShutdownTimeout-Fix; `--story <Datei>`-Flag (Direktstart, umgeht Hauptmenü)
-  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung; `GetEffectiveThemeColors()` virtual-Hook fuer Theme-Aufloesung (Bug #67); `BeforeBlockingRead()` virtual-Hook vor ReadLineAsync/ReadCharAsync (Bug #73)
-  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52); SetCursor negative-Spalte ohne ueberzaehliges `+1` (Bug #65); GetWindowLeftMarginCells/GetWindowRightMarginCells ueber `/FontPixelWidth` statt `PicCellScale()` (Bug #66); `GetEffectiveThemeColors()`-Override fuer hellen v6-Default (Bug #67); RenderSixel ohne `-2`-Sicherheitsspanne (Bug #69); rowsOccupied ueber FontPixelHeight statt hartcodierter 16 (Bug #70); `GetRealFontPixelSize()` (GetCurrentConsoleFontEx P/Invoke + Fallback) + renderImg-Streckung getrennt von rowsOccupied (Bug #71/#72); DECSTBM-Scroll-Region + `_window7History`/`BeforeBlockingRead()`-Override fuer persistente Fenster-7-Grafiken (Bug #73); `GetWindowDeclaredRightEdgeCol()` in GetEffectiveWidth (Bug #74); `_windowBuffers` haelt jetzt pro Fenster (ausser Fenster 0) mehrere gleichzeitige Bildbereiche statt nur einen (Bug #78); `ResizeBilinear()` fuer RenderSixel's finale Streckung statt Nearest-Neighbour, behebt Ditherbanding (Bug #81)
+  TerminalApp.cs                     ✅ Theme-System, i18n, Version-Anzeige, ApplyThemeAnsi; SetCursor virtual (Bug #36); `--story`-Direktstart-Pfad in RunAsync/LoadAndPlayAsync; PrintLine/Print/WriteStyledTracked/WriteStyled voll instrumentiert (Bug #49/#50); `TerminalIO.SetWindow` virtual gemacht (Bug #51); `gm.TraceLog = IoTrace.Log` Verdrahtung; `GetEffectiveThemeColors()` virtual-Hook fuer Theme-Aufloesung (Bug #67); `BeforeBlockingRead()` virtual-Hook vor ReadLineAsync/ReadCharAsync (Bug #73); `OnTextChunkWritten()`-Hook + `WriteStyledAt()`-Helper fuer Text-nach-Bild-Redraw (Bug #82)
+  TerminalGraphicIO.cs               ✅ erbt TerminalIO inkl. Theme-Init; Sixel/Halbblock-Auswahl; ApplyWindowLayout/GetWindowOrigin (Bug #36); Reso-Skalierung (Bug #42); EffectiveScreenTopRow (Bug #44); `_windowBuffers` Pro-Fenster-Bildpuffer + `ComposeAndRender` fensteruebergreifendes Compositing (Bug #45/#47/#52, ersetzt frueheren globalen `_compositeBuffer`); `FontPixelWidth/Height`, Pixel→Zellen in GetWindowOrigin/GetWindowWidth (Bug #48); SetCursor Pixel→Zellen-Umrechnung (Bug #49); `SetWindow`-Override mit Save/Restore + ANSI-CUP-Wiederherstellung fuer Fenster 0 (Bug #51); `RenderSixel`/`RenderHalfBlock` mit expliziter (col,row)-Zielposition (Bug #52); SetCursor negative-Spalte ohne ueberzaehliges `+1` (Bug #65); GetWindowLeftMarginCells/GetWindowRightMarginCells ueber `/FontPixelWidth` statt `PicCellScale()` (Bug #66); `GetEffectiveThemeColors()`-Override fuer hellen v6-Default (Bug #67); RenderSixel ohne `-2`-Sicherheitsspanne (Bug #69); rowsOccupied ueber FontPixelHeight statt hartcodierter 16 (Bug #70); `GetRealFontPixelSize()` (GetCurrentConsoleFontEx P/Invoke + Fallback) + renderImg-Streckung getrennt von rowsOccupied (Bug #71/#72); DECSTBM-Scroll-Region + `_window7History`/`BeforeBlockingRead()`-Override fuer persistente Fenster-7-Grafiken (Bug #73); `GetWindowDeclaredRightEdgeCol()` in GetEffectiveWidth (Bug #74); `_windowBuffers` haelt jetzt pro Fenster (ausser Fenster 0) mehrere gleichzeitige Bildbereiche statt nur einen (Bug #78); `ResizeBilinear()` fuer RenderSixel's finale Streckung statt Nearest-Neighbour, behebt Ditherbanding (Bug #81); `_window1TextHistory` + `RedrawWindow1Text()` zeichnet Fenster-1-Statustext nach jedem Bild-Composite neu (Bug #82)
   SixelCapability.cs                 ✅ TERM/TERM_PROGRAM-Heuristik, SKALD_SIXEL-Override
   IoTrace.cs                          ✅ Opt-in `SKALD_IO_TRACE`-Diagnoseprotokoll (s. Abschnitt 0.6)
   AutomationSocket.cs                ✅ Opt-in `SKALD_AUTOMATION_PORT`-TCP-Automatisierung (s. Abschnitt 0.3, Bug #58)
