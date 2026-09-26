@@ -342,6 +342,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private readonly Dictionary<int, List<WindowPictureBuffer>> _windowBuffers = new();
     private readonly List<(int PicNum, byte[] PngData, int X, int Y)> _window7History = new();
+    // Bug #82: remembers window 1's status-line text (position + exact
+    // style/colours) so it can be redrawn after a later picture composite
+    // (the compass icon, merged with window 7's banner via ComposeAndRender)
+    // paints opaque pixels over the same screen cells. Keyed loosely by
+    // (row, col-range): a new chunk on the same row that overlaps an
+    // existing entry's columns supersedes it, so the list reflects only
+    // what should currently be visible rather than growing unbounded across
+    // turns.
+    private readonly List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)> _window1TextHistory = new();
     private bool _isReplayingWindow7;
     private long _drawSeq;
 
@@ -862,9 +871,40 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; }
-        else if (window >= 0) _windowBuffers.Remove(window);
+        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
+        else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
+    }
+
+    /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
+    protected override void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg)
+    {
+        if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
+        var newEnd = col + chunk.Length;
+        _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < newEnd && (e.Col + e.Text.Length) > col);
+        _window1TextHistory.Add((row, col, chunk, style, fg, bg));
+        if (_window1TextHistory.Count > 64) _window1TextHistory.RemoveAt(0);
+    }
+
+    /// <summary>
+    /// Redraws every tracked window-1 text chunk at its remembered position.
+    /// Called after any picture composite render (Sixel/half-block) so a
+    /// same-row picture layer never leaves "Moves:"/"Score:"/the room name
+    /// silently erased underneath it (Bug #82). Cheap no-op when nothing is
+    /// tracked (the common case away from the status area). Saves and
+    /// restores the real cursor position, same pattern as Bug #79's
+    /// BeforeBlockingRead fix, since the caller may still be mid-render.
+    /// </summary>
+    private void RedrawWindow1Text()
+    {
+        if (_window1TextHistory.Count == 0) return;
+        var savedCol = IoTrace.SafeCursorLeft();
+        var savedRow = IoTrace.SafeCursorTop();
+        foreach (var e in _window1TextHistory)
+            WriteStyledAt(e.Row, e.Col, e.Text, e.Style, e.Fg, e.Bg);
+        try { Console.SetCursorPosition(savedCol, savedRow); } catch { }
+        Console.Out.Flush();
+        if (IoTrace.Enabled) IoTrace.Log($"RedrawWindow1Text count={_window1TextHistory.Count}");
     }
 
     // ── IGraphicIO ────────────────────────────────────────────────────────
@@ -950,6 +990,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var (composed, col, row) = ComposeAndRender(_activeWindow, wb);
                 if (ShouldUseSixel()) RenderSixel(composed, col, row);
                 else RenderHalfBlock(composed, col, row);
+                // Bug #82: a picture composite is fully opaque pixel content
+                // and always visually wins over text characters previously
+                // written to the same screen cells -- redraw any tracked
+                // window-1 status text now that the picture is on screen, so
+                // a later-drawn layer (e.g. one of the compass's 9 stacked
+                // PNGs) never silently erases it again.
+                RedrawWindow1Text();
                 // Bug #60 (+ follow-up): for window 0 (the scrolling body-text
                 // window) only, set up side-flow so the NEXT text printed lands
                 // beside this picture instead of below it. RenderSixel/

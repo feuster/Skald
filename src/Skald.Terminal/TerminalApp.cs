@@ -672,7 +672,10 @@ public class TerminalIO : IZMachineIO
             if (_column + chunk.Length > width && chunk.EndsWith(' '))
                 chunk = chunk.TrimEnd();
 
+            int chunkRow = -1, chunkCol = -1;
+            try { chunkRow = Console.CursorTop; chunkCol = Console.CursorLeft; } catch { }
             WriteStyled(chunk);
+            if (chunkRow >= 0) OnTextChunkWritten(chunkRow, chunkCol, chunk, _currentStyle, _currentFg, _currentBg);
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
@@ -698,6 +701,46 @@ public class TerminalIO : IZMachineIO
     /// for as long as the new row is still within that picture''s row span.
     /// </summary>
     protected virtual void AfterLineBreak() { }
+
+    /// <summary>
+    /// Called immediately after a chunk of text is written via WriteStyled,
+    /// with the real screen position it was written at and the exact style/
+    /// colours used. Base implementation does nothing. TerminalGraphicIO
+    /// overrides this to remember window 1's status-line text so it can be
+    /// redrawn after a later picture composite (e.g. the compass icon)
+    /// repaints over it -- the mirror image of Bug #77's picture-under-text
+    /// problem: opaque picture pixels always visually win over characters
+    /// already sitting in the same screen cells.
+    /// </summary>
+    protected virtual void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg) { }
+
+    /// <summary>
+    /// Writes styled text at an explicit screen position, using exactly
+    /// WriteStyled's own markup logic (so colour/style handling -- including
+    /// the Bug #80 explicit-both-colours fix -- stays identical), then
+    /// restores the previously active style/colour state. Used by
+    /// TerminalGraphicIO to redraw remembered window-1 text after a picture
+    /// composite has overwritten it.
+    /// </summary>
+    protected void WriteStyledAt(int row, int col, string text, TextStyle style, ZColor fg, ZColor bg)
+    {
+        var (savedStyle, savedFg, savedBg) = (_currentStyle, _currentFg, _currentBg);
+        try
+        {
+            Console.SetCursorPosition(col, row);
+            _currentStyle = style;
+            _currentFg    = fg;
+            _currentBg    = bg;
+            WriteStyled(text);
+        }
+        catch { }
+        finally
+        {
+            _currentStyle = savedStyle;
+            _currentFg    = savedFg;
+            _currentBg    = savedBg;
+        }
+    }
 
     private void WriteStyled(string text)
     {
