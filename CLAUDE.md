@@ -194,18 +194,17 @@ erneut. 328/328 Tests gruen. **Live verifiziert bei 208 Spalten ueber mehrere Ra
 (Banquet Hall -> Kitchen): Statuszeile bleibt nach jedem Kompass-Redraw intakt. Commit `fef04c8`,
 gepusht.
 
-**Befund B - weiterhin offen, UNKLAR ob Bug:** Seitenfluss-Einzug (Fenster 0) springt am Ende
-eines Absatzes zurueck (Sprung von Spalte 71 auf Spalte 43 bei der Zeile "insistent finger
-points northeast."), zurueckgefuehrt auf den `AfterLineBreak`-Uebergang von "Seitenfluss aktiv"
-(`sideFlowColStart`) zu "Seitenfluss beendet" (Fallback `GetWindowOrigin(0)`). Pixelvergleich mit
-der vorhandenen WinFrotz-Referenz (`winfrotz-reference-banquethall.png`) ist NICHT aussagekraeftig,
-da diese bei einer ANDEREN, schmaleren Fenstergroesse aufgenommen wurde - die Zeilenzahl, die ein
-Icon fuer den Seitenfluss beansprucht, skaliert mit der Fenstergroesse, ein direkter
-Spaltenvergleich zwischen unterschiedlich breiten Sessions ist nicht gueltig. Koennte korrektes,
-vom Spiel selbst per `set_margins` gesteuertes Verhalten sein, das bei 120 Spalten nur zufaellig
-nie an einer Wrap-Grenze sichtbar wird. **Naechster Schritt (nicht spekulativ patchen):** WinFrotz
-(`C:\AI\Skald\WindowsFrotz\Frotz.exe`, s. 0.5.1) auf IDENTISCHE Fensterbreite bringen und exakt
-dieselbe Zeile dort vergleichen, bevor hier etwas geaendert wird.
+**Befund B - GEKLAERT, KEIN BUG:** Seitenfluss-Einzug (Fenster 0) springt am Ende eines Absatzes
+zurueck (z.B. Spalte 71 -> Spalte 43 bei "insistent finger points northeast."). Direkter Vergleich
+mit WinFrotz (`C:\AI\Skald\WindowsFrotz\Frotz.exe`, auf 1920x1040px vergroessert, Story per
+`restart` frisch mit der neuen Fenstergroesse layoutet) zeigt exakt dasselbe Muster: Text bleibt
+eingerueckt, solange er neben einem Icon steht (Icon-Hoehe), und springt zum vollen linken Rand
+zurueck, sobald er die Icon-Hoehe ueberschreitet -- z.B. WinFrotz' "The hall is filled to
+capacity..." (eingerueckt neben dem Raum-Icon) gefolgt von "Dimwit is seated at the dais..."
+(volle Breite, kein Icon mehr daneben). Das ist korrektes, spec-konformes Seitenfluss-Verhalten,
+kein Skald-Bug. Exakte Spaltenwerte unterscheiden sich zwischen Skald und WinFrotz nur wegen
+unterschiedlicher Font-Metriken, nicht wegen unterschiedlicher Logik. Geklaert per Live-Vergleich,
+nicht weiter verfolgen.
 ### 0.5.1 Zuverlaessiges Vorgehen fuer breite/grosse Testfenster (NEU, kostete diese Sitzung viel Zeit)
 
 **`ShowWindow`/`MoveWindow` per P/Invoke, `wt.exe --maximized`, `win+up` sind auf dieser Maschine
@@ -902,8 +901,8 @@ verifiziert. **Bug #81 (Nearest-Neighbour zerstoert ordered-row-dithering in `Re
 finaler Streckung, sichtbar als "Ring"-Artefakte auf den Banquet-Hall-Saeulen) per `ResizeBilinear`
 gefixt.** WinFrotz-Vergleich bei der bisher ueblichen (schmaleren) Fenstergroesse damit
 abgeschlossen. Bei deutlich breiteren Konsolen (getestet: 208 statt 120 Spalten) wurde
-Bug #82 (Statuszeile von Kompass-Redraw uebermalt) gefixt und live verifiziert; ein zweiter,
-noch offener Befund (Seitenfluss-Einzugssprung, moeglicherweise kein Bug) steht in Abschnitt 0.3.1.
+Bug #82 (Statuszeile von Kompass-Redraw uebermalt) gefixt und live verifiziert; ein zweiter
+vermuteter Befund (Seitenfluss-Einzugssprung) wurde per WinFrotz-Vergleich als kein Bug geklaert.
 
 ---
 
@@ -1183,8 +1182,8 @@ Byte-Adresse.
 - v6 Bildrendering: umfangreiche Debugging-Historie (Bugs #35-81, siehe Abschnitt 16) — **aktueller
   Stand: Abschnitt 0.3.** WinFrotz-Vergleichsrunde 3 (bisherige Fenstergroesse) abgeschlossen.
   Bei breiteren Konsolen (208 Spalten) ist Bug #82 (Statuszeile von Kompass-Redraw uebermalt) gefixt;
-  ein zweiter Befund (Seitenfluss-Einzugssprung in Fenster 0, moeglicherweise kein Bug) steht noch aus,
-  s. Abschnitt 0.3.1.
+  der zweite Befund (Seitenfluss-Einzugssprung) wurde per WinFrotz-Vergleich als KORREKTES,
+  spec-konformes Verhalten identifiziert (kein Bug), s. Abschnitt 0.3.1.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
@@ -1304,6 +1303,7 @@ Ablage: `src/Skald.Tests/testfiles/` sowie direkt nutzbar im `GAME/`-Ordner der 
 | 80 | **Von Alexander per zwei annotierten Screenshots gemeldet: drei sichtbar unterschiedliche Hintergrundfarben gleichzeitig (weiss/hell hinter bestimmtem Text, dunkles Grau als eigentlicher Fensterhintergrund, mittleres Grau als Terminalhintergrund), zusaetzlich schwarze Baender nach Texteingaben.** Frischer `SKALD_IO_TRACE` zeigte: JEDER einzelne `WriteStyled`-Aufruf waehrend normalen Zork-Zero-Spieltexts nimmt den Markup-(Slow-)Pfad — 292 von 292 Treffern, 0 Fastpath-Treffer — weil das Spiel durchgehend `TextStyle.Fixed` gesetzt haelt, was allein schon die Fastpath-Bedingung (`_currentStyle == TextStyle.Roman`) scheitern laesst. Der Markup-Aufbau liess das Hintergrund-Tag komplett weg, wann immer `_currentBg` Default (Index 1) war, in der Annahme, ein nicht angegebener Wert wuerde einfach den bereits aktiven ANSI-Zustand durchscheinen lassen. Tut es nicht: Spectre.Console rendert jede vom Markup-Aufruf nicht genannte Farbe mit SEINER EIGENEN Vorstellung von "keine Farbe", nicht durch Vererbung des rohen ANSI-Zustands eines vorherigen Schreibvorgangs — sichtbar ueberall dort, wo nichts anderes den Bereich unmittelbar danach neu bemalt, am deutlichsten an Zeilenumbruch-Punkten (das letzte Wort vor einem Umbruch ist das Letzte, was in diese Zeile geschrieben wird) | `WriteStyled` gibt jetzt IMMER beide Farben explizit im Markup an, mit Fallback auf `GetEffectiveThemeColors()` genau dann, wenn das Spiel eine Farbe nicht selbst ueberschrieben hat — Spectre bleibt dadurch nie mehr etwas zum eigenstaendigen Auffuellen ueberlassen. 328/328 Tests gruen. Live verifiziert: exakt dieselbe Szene wie in Alexanders Screenshots (Banquet Hall → east → Kitchen) plus ein 9-Befehle-Stresstest mit vielen Scroll-/Redraw-Zyklen (inkl. eines wiederholten Todes-Prompt-Loops) rendern durchgehend einheitlich — keine weissen Flecken, keine schwarzen Balken mehr. Die in denselben Screenshots gemeldete Saeulen-"Geisterbildung"/off-margin-Text erwies sich separat als Bug #79 (bereits gefixt), nicht Teil dieses Fixes. Commit `aa0066b`, gepusht |
 | 81 | **WinFrotz-Vergleich, letzter offener Punkt (Abschnitt 0.3): kleine, regelmaessig wiederkehrende "Bump"-Artefakte an den Seiten beider Saeulenschaefte (`pic=497`/`pic=498`), wie ein zusaetzliches Kragen-/Ring-Element.** Ausgeschlossen VOR dem eigentlichen Fund: nicht im Original-Artwork (roh dekodiert + PIL: Schaft komplett glatt), kein `BeforeBlockingRead`-Akkumulationseffekt (identisch ueber mehrere Replays). Root Cause per direkter Python-Nachbildung von Skalds EXAKTEM Resize-Pfad gegen die echten `pic=497`-Bytes gefunden (keine Terminal-Live-Session noetig): die Saeulen-Artworks nutzen klassisches MCGA-Aera ORDERED ROW DITHERING (zwei abwechselnde Volltonfarben, eine pro Quellzeile) zur Schattierungssimulation — bestaetigt per direktem Pixel-Sample (`(170,102,68)`/`(204,136,102)` im striktem Zeilenwechsel). `RenderSixel`s zweite Skalierungsstufe (logische 8px/Zelle → reale Terminal-Pixelgroesse, Faktor ~2,3-2,4x, deutlich dominanter als die milde erste Stufe `ApplyPictureScale`) nutzte reines Nearest-Neighbour, das bei einem streng alternierenden 2-Zeilen-Muster und nicht-ganzzahligem Skalierungsfaktor Quellzeilen ungleichmaessig dupliziert/verwirft — eine Python-Nachbildung der Pipeline ergab 83 anomale Laeufe von 3+ IDENTISCHEN aufeinanderfolgenden Ausgabezeilen (periodisch, Beat-Frequenz ca. alle 14 Zeilen) statt des feinen Ditherings — exakt das gemeldete "Kragen"-Erscheinungsbild. Bilinear-Interpolation derselben Pipeline ergab NULL solcher Laeufe | Neue `ResizeBilinear`-Methode (bilineare Interpolation, alpha-mitgemittelt) NUR fuer `RenderSixel`s finale Streckung — `ApplyPictureScale` bleibt bewusst Nearest-Neighbour (zeigte fuer sich allein kaum Anomalie; mehrere andere Fixes, u.a. Bug #63/#64, haengen an dessen exakter Ausgabegroesse). Kein dedizierter Unit-Test (reine Bildpipeline-Feinheit, wie bei den meisten `TerminalGraphicIO`-Rendering-Fixes nur live verifizierbar) — Build: 0 Fehler, **328/328 Tests gruen** (unveraendert). **Live verifiziert:** Screenshot der Banquet-Hall-Szene nach dem Fix zeigt beide Saeulen mit glattem, durchgehendem Farbverlauf ueber die volle Hoehe, deckungsgleich mit `ClaudeTools/winfrotz-reference-banquethall.png` — keine Ring-Artefakte mehr, auch nach Raumwechsel (`northeast` → Scullery) und dem zugehoerigen Bug-#73/#79-Scroll-Redraw stabil |
 | 82 | Bei breiteren Konsolen (getestet: 208 statt 120 Spalten) uebermalte jede der 9 Kompass-`DrawPicture`-Aufrufe in Fenster 1 -- ueber `ComposeAndRender` (Bug #78) ein voller Sixel-Re-Render der Kompass+Banner-Vereinigung, dessen blickdichte Pixel immer visuell gegen zuvor geschriebene Zeichen gewinnen -- die kurz zuvor als Zeichen geschriebene Statuszeile (`Moves:`/`Score:`/Raumname/Koenigreich). In den bisher ueblichen schmaleren Testfenstern fiel das offenbar nicht auf (vermutlich weil die Statuszeile dort nicht mit der Kompass-Banner-Vereinigung ueberlappt) | `TerminalIO` bekommt einen virtuellen `OnTextChunkWritten(row,col,chunk,style,fg,bg)`-Hook (aufgerufen nach jedem `WriteStyled`-Chunk) sowie einen `WriteStyledAt`-Helper, der exakt dieselbe Markup-Logik wie `WriteStyled` an einer expliziten Position anwendet. `TerminalGraphicIO` merkt sich Fenster-1-Textchunks in `_window1TextHistory` (neue Chunks auf derselben Zeile ersetzen ueberlappende alte, damit die Liste nicht unbegrenzt waechst) und ruft nach JEDEM Bild-Composite-Render (unabhaengig vom ausloesenden Fenster, kein Aufwand wenn nichts getrackt ist) `RedrawWindow1Text()` auf, das jeden Eintrag an seiner gemerkten Position neu schreibt und die echte Cursorposition davor/danach sichert. Liste wird bei `EraseWindow(1)`/`(-1)`/`(-2)` geleert. Build: 0 Fehler, **328/328 Tests gruen** (keine testrelevante Logik geaendert, wie bei den meisten `TerminalGraphicIO`-Positionierungsfixes). **Live verifiziert bei 208 Spalten ueber mehrere Raumwechsel** (Banquet Hall -> Kitchen, per Screenshot): Statuszeile bleibt nach jedem Kompass-Redraw vollstaendig lesbar. Commit `fef04c8`, gepusht |
+| - | **Kein Bug (Klaerung):** Seitenfluss-Einzugssprung in Fenster 0 (Befund B, Abschnitt 0.3.1) bei breiten Konsolen, vermutet als moeglicher Bug | Live-Vergleich mit WinFrotz bei identischer Fensterbreite (1920x1040px) zeigt dasselbe "eingerueckt neben Icon, Ruecksprung zu voller Breite sobald Icon-Hoehe ueberschritten" -- korrektes Seitenfluss-Verhalten, kein Code geaendert |
 
 ---
 
