@@ -336,4 +336,20 @@ public class ImageCompositorTests
         // Elsewhere within the banner's span but outside the compass: banner colour survives.
         AssertPixel((150, 100, 50, 255), image.GetPixel(0, 0));
     }
-}
+
+    [Fact]
+    public void ComposeOverlapping_IncludesTransitivelyOverlappingLayers()
+    {
+        // trigger (col 18) overlaps only the banner; the compass (col 5) overlaps the banner but not the trigger.
+        static Skald.Sound.PngDecoder.PngImage Solid(int w, int h, byte r)
+        { var p = new byte[w * h * 4]; for (var i = 0; i < w * h; i++) { p[i * 4] = r; p[i * 4 + 3] = 255; } return new(w, h, p); }
+        var layers = new[]
+        {
+            new Skald.Sound.ImageCompositor.WindowLayer(7, 0, 0, Solid(160, 8, 10), 1),
+            new Skald.Sound.ImageCompositor.WindowLayer(1, 5, 0, Solid(32, 8, 20), 2),
+            new Skald.Sound.ImageCompositor.WindowLayer(1, 18, 0, Solid(8, 8, 30), 3),
+        };
+        var (img, col, _) = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, 1, 18, 0, 8, 8);
+        Assert.Equal(0, col);
+        Assert.Equal(20, img.GetPixel(5 * 8 + 1, 0).r);
+    }}

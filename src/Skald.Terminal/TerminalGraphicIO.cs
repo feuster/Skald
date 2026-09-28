@@ -974,6 +974,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var img = Skald.Sound.PngDecoder.Decode(pngData);
             if (img is not null)
             {
+                img = RemapEgaKeyColours(img);
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
@@ -1432,6 +1433,30 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// fixes (Bug #63/#64 in particular) already depend on being computed
     /// from that stage's exact output size.
     /// </summary>
+    /// <summary>
+    /// WinFrotz comparison: Zork Zero's overlay/icon PNGs (compass layers, room icons) use raw EGA
+    /// palette entries as KEY colours, which WinFrotz does not paint literally: light gray
+    /// (170,170,170) is transparent, olive/magenta become the banner's medium brown, cyan its
+    /// tan; the tiny red 10x7 pic=481 marker is not visible at all. Exact-match only, so images
+    /// without these EGA colours (banner, pillars, crest) are unaffected.
+    /// </summary>
+    private static Skald.Sound.PngDecoder.PngImage RemapEgaKeyColours(Skald.Sound.PngDecoder.PngImage img)
+    {
+        var p = (byte[])img.Pixels.Clone();
+        var isMarker = img.Width == 10 && img.Height == 7;
+        var isCompass = img.Width == 45 && img.Height == 40;   // gray = dark maroon there (petals, letters); icons keep gray
+        for (var i = 0; i < p.Length; i += 4)
+        {
+            if (p[i + 3] == 0) continue;
+            byte r = p[i], g = p[i + 1], b = p[i + 2];
+            if (r == 170 && g == 170 && b == 170) { if (isCompass) { p[i] = 68; p[i + 1] = 0; p[i + 2] = 0; } }
+            else if (r == 170 && g == 0 && b == 0 && isMarker) p[i + 3] = 0;
+            else if ((r == 170 && g == 170 && b == 0) || (r == 170 && g == 0 && b == 170)) { p[i] = 136; p[i + 1] = 68; p[i + 2] = 34; }
+            else if (r == 0 && g == 170 && b == 170) { p[i] = 204; p[i + 1] = 136; p[i + 2] = 102; }
+        }
+        return new Skald.Sound.PngDecoder.PngImage(img.Width, img.Height, p);
+    }
+
     private static Skald.Sound.PngDecoder.PngImage ResizeBilinear(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)
     {
         if (newW == img.Width && newH == img.Height) return img;
@@ -1593,6 +1618,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // specific stretch -- see ResizeBilinear's own doc comment for the
         // full finding (ordered-dither Blorb art aliasing into visible bands).
         if (targetW != src.Width || targetH != src.Height) renderImg = ResizeBilinear(src, targetW, targetH);
+
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
 
         // The terminal positions sixel pixel data starting at the cursor's

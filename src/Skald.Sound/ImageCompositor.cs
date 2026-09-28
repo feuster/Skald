@@ -174,12 +174,25 @@ public static class ImageCompositor
         var trigger = layers.First(l => l.WindowNumber == triggerWindow && l.Col == triggerCol && l.Row == triggerRow);
         var triggerBounds = CellBounds(trigger, cellPixelWidth, cellPixelHeight);
 
+        // Transitive closure: a layer joins if it overlaps ANY already-involved layer, not just
+        // the trigger. Needed for Zork Zero's final pic=481 draw (small, overlaps only the
+        // banner): without the closure the compass region (overlaps the banner, not 481) was
+        // left out, and the opaque banner union got sixel-painted over the finished compass.
         var involved = new List<WindowLayer> { trigger };
-        foreach (var l in layers)
+        var grew = true;
+        while (grew)
         {
-            if (l.WindowNumber == triggerWindow && l.Col == triggerCol && l.Row == triggerRow) continue;
-            if (Overlaps(triggerBounds, CellBounds(l, cellPixelWidth, cellPixelHeight)))
-                involved.Add(l);
+            grew = false;
+            foreach (var l in layers)
+            {
+                if (involved.Contains(l)) continue;
+                var lb = CellBounds(l, cellPixelWidth, cellPixelHeight);
+                if (involved.Any(i => Overlaps(CellBounds(i, cellPixelWidth, cellPixelHeight), lb)))
+                {
+                    involved.Add(l);
+                    grew = true;
+                }
+            }
         }
 
         if (involved.Count == 1) return (trigger.Image, trigger.Col, trigger.Row);
