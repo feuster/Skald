@@ -151,18 +151,43 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 - Alle drei live gegen `winfrotz-reference-banquethall.png` verifiziert, keine Regression (329/329,
   identischer Screenshot vor/nach Cleanup).
 
-**OFFEN — nicht gefixt, siehe unten fuer die vollstaendige Evidenz:** Nach dem Icon-Absatz (`pic=2`)
-zeigt Skald 6 Leerzeilen bis "Banquet Hall" folgt, WinFrotz nur ca. 2-3. `get_cursor`/`get_wind_prop`
-sind NICHT die Ursache (per stderr-Debug-Trace bestaetigt: nur 1 Abfragepunkt pro Bild, direkt bei
-`picture_data`, Werte unveraendert ueber 3 Wiederholungen — kein Polling-Loop). Vermutete Ursache:
-`picture_data` liefert die Bildhoehe in unserem "8px-logisch"-System (h=42 fuer `pic=2`, via
-`ScalePictureSize`/`PicPixelScale`, die den GESAMTEN Fensterbereich 120x30 Zellen proportional auf
-Reso 320x200 skaliert) — das Verhaeltnis Bildhoehe/Zeilenhoehe kommt dabei GROESSER heraus als bei
-WinFrotz (vermutlich skaliert WinFrotz Bilder NICHT unabhaengig auf die volle Fensterhoehe, sondern
-naeher an einem festen/kleineren Kanon). **Nicht spekulativ weiter patchen** (Projekt-Grundsatz) —
-naechster Schritt: `picture_data`-Rueckgabewert fuer `pic=2` in ECHTEM WinFrotz messen (kein
-Debug-Zugriff auf WinFrotz-Internals bekannt; ggf. `txd`-Disassembly der Layout-Routine, die diesen
-Wert konsumiert, um die exakte Formel zu extrahieren, statt den Skalierungsfaktor zu erraten).
+**OFFEN — jetzt mit exakter Ursache aus dem WinFrotz-Quellcode belegt, noch nicht implementiert:**
+Nach dem Icon-Absatz (`pic=2`) zeigt Skald 6 Leerzeilen bis "Banquet Hall", WinFrotz nur ca. 2-3.
+Seit dieser Sitzung liegt der Original-Quellcode unter `C:\AI\Skald\WindowsFrotz\Source\` vor
+(WinFrotz 1.29, s. Abschnitt 0.6) — per direktem Quellstudium (nicht mehr spekulativ) zwei
+konkrete Abweichungen von Skald gefunden:
+
+1. **`h_font_width`/`h_font_height` (Header 0x26/0x27) sind bei WinFrotz die ECHTEN Win32-Font-
+   Pixelmasse** (`FrotzCore.cpp:401-402`: `h_font_width = theWnd->GetCharWidth('0')`,
+   `h_font_height = theWnd->GetFontHeight()`), NICHT ein fixer Wert. Skald setzt dagegen
+   `FontPixelWidth`/`FontPixelHeight` in `TerminalGraphicIO.cs` konstant auf `8`/`8` (siehe
+   `IGraphicIO.FontPixelWidth => 8` bzw. `=> 8`) — unabhaengig von der seit Bug #84 bekannten
+   ECHTEN Zellgroesse (`GetRealFontPixelSize()`, per `CSI 16 t`, aktuell 10x20px). Diese `8` wird
+   in `PicPixelScale`/`ScalePictureSize`/`SetCursor`/`PositionCursor`/`GetWindowOrigin` UND im
+   Header ALS Divisor fuer Zeilenzahl-Berechnungen des Spiels verwendet.
+2. **WinFrotz skaliert Bilder UNIFORM (seitenverhaeltnistreu), nicht pro Achse unabhaengig:**
+   `FrotzWnd.cpp:972` `CalcScalingERF()`: `erfx = m_wndSize.cx / res->px; erfy = m_wndSize.cy /
+   res->py; return min(erfx, erfy);` — EIN Faktor `erf`, angewandt auf Breite UND Hoehe gleich
+   (`GetGraphicSize` = `gfx->GetSize(erf)`, `FrotzWnd.cpp:663-668`). Skald berechnet in
+   `PicPixelScale()` (`TerminalGraphicIO.cs`) STATTDESSEN zwei UNABHAENGIGE Faktoren
+   `sx = WindowWidth*FontPixelWidth/_resoW`, `sy = WindowHeight*FontPixelHeight/_resoH` (aktuell
+   3,0 vs. 1,2 fuer die Testkonsole 120x30 — Bilder werden dadurch ca. 2,5x zu breit relativ zur
+   Hoehe verzerrt UND das gemeldete `picture_data`-Hoehen/Breiten-Verhaeltnis stimmt nicht mit dem
+   von WinFrotz ueberein).
+
+**Empfohlener Fix fuer die naechste Sitzung (zusammenhaengend, nicht einzeln, um Bug #35-83-
+Regressionen zu vermeiden — s. vorherige R2-3/R2-5-Warnung):**
+   a) `FontPixelWidth`/`FontPixelHeight` in `TerminalGraphicIO.cs` auf `GetRealFontPixelSize()`
+      umstellen (gerundet), inkl. `WriteInterpreterHeader` in `GraphicMachine.cs` (0x26/0x27).
+   b) `PicPixelScale()` auf `erf = Math.Min(sx, sy)` (WinFrotz-Formel) umstellen, fuer Breite UND
+      Hoehe gleichermassen anwenden.
+   c) Nach JEDER Teilaenderung erneut per `Windows-MCP:PowerShell` bauen, starten, Screenshot gegen
+      `ClaudeTools\winfrotz-reference-banquethall.png` vergleichen UND `dotnet test` (329 Tests)
+      pruefen — nicht beide Aenderungen ungetestet kombinieren.
+   d) Pruefen, ob (a) allein bereits genuegt (da Ratio picture_height/font_height bei (a)-only
+      RECHNERISCH GLEICH bleibt, s. Analyse dieser Sitzung — vermutlich ist (b) der eigentlich
+      wirksame Teil; (a) ist trotzdem fuer Konsistenz mit dem echten Header sinnvoll).
+
 ### 0.5.1 Zuverlaessiges Vorgehen fuer breite/grosse Testfenster (NEU, kostete diese Sitzung viel Zeit)
 
 **`ShowWindow`/`MoveWindow` per P/Invoke, `wt.exe --maximized`, `win+up` sind auf dieser Maschine
@@ -469,6 +494,17 @@ immer `$null` zurück, was `$null -ge 128` zu `$false` auswertet und so JEDEN Pi
 "transparent" zählt, selbst wenn der Decoder korrekt arbeitet. Beide Fallen kosteten in dieser
 Sitzung mehrere fehlgeschlagene Testläufe, bevor der eigentliche (korrekte) Decoder-Output
 sichtbar wurde.
+
+**WinFrotz-Referenz-Quellcode:** Seit dieser Sitzung liegt der Original-Quellcode von WinFrotz
+1.29 (die Referenz-Implementierung, gegen die Skald per Screenshot verglichen wird) lokal unter
+`C:\AI\Skald\WindowsFrotz\Source\` vor (`Generic/` = plattformunabhaengiger Frotz-Kern inkl.
+`screen.c` mit allen `z_*`-Opcode-Handlern; `Win/` = Win32/MFC-Anzeigeschicht, u.a. `FrotzCore.cpp`
+`os_picture_data`/`os_draw_picture`, `FrotzWnd.cpp` `CalcScalingERF`/`ResizeDisplay`). Bei JEDEM
+offenen Rendering-/Layout-Befund zuerst hier nach der tatsaechlichen Referenzformel suchen, statt
+visuell zu raten oder den Skalierungsfaktor zu schaetzen — s. Abschnitt 0.3 fuer ein Beispiel
+(exakte Ursache des Leerzeilen-Befunds per `Select-String`/`Get-Content` auf diesen Quellcode
+gefunden). Noch NICHT systematisch durchsucht: `Generic/text.c` (Wortumbruch-Feinheiten),
+`Win/FrotzGfx.cpp` (Bild-Compositing-Details).
 
 ---
 
