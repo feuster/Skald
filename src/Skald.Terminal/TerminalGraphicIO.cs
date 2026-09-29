@@ -395,10 +395,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private int _resoW;
     private int _resoH;
 
+    public (int y, int x)? GetCursorPixels()
+    {
+        try
+        {
+            var (oRow, oCol) = GetWindowOrigin(_activeWindow);
+            var y = (Console.CursorTop  - EffectiveScreenTopRow() - oRow) * FontPixelHeight + 1;
+            var x = (Console.CursorLeft - oCol) * FontPixelWidth + 1;
+            if (IoTrace.Enabled) IoTrace.Log($"GetCursorPixels win={_activeWindow} real=({Console.CursorLeft},{Console.CursorTop}) -> y={y} x={x}");
+            return (Math.Max(1, y), Math.Max(1, x));
+        }
+        catch { return null; }
+    }
+
     public void SetPictureReference(int resoWidth, int resoHeight)
     {
         _resoW = resoWidth;
         _resoH = resoHeight;
+        GetRealFontPixelSize();
         if (IoTrace.Enabled) IoTrace.Log($"SetPictureReference resoW={resoWidth} resoH={resoHeight}");
     }
 
@@ -871,7 +885,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _screenTopRow = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
+        if (window is -1 or -2) { _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
     }
@@ -884,6 +898,95 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < newEnd && (e.Col + e.Text.Length) > col);
         _window1TextHistory.Add((row, col, chunk, style, fg, bg));
         if (_window1TextHistory.Count > 64) _window1TextHistory.RemoveAt(0);
+        if (_canvas != null)
+        {
+            var sc = IoTrace.SafeCursorLeft(); var sr = IoTrace.SafeCursorTop();
+            WriteStyledOnCanvas(row, col, chunk, style, fg, bg);
+            try { Console.SetCursorPosition(sc, sr); } catch { }
+        }
+    }
+
+    // ── Sixel-Canvas: logische Pixel aller gerenderten Sixel-Bilder, damit Fenster-1-Text
+    //    (Statuszeile) den Banner-Hintergrund pro Zelle uebernimmt statt einer grauen Box ──
+    private byte[]? _canvas;
+    private int _canvasCols;
+    private const int CanvasRows = 60;
+
+    private void CanvasPaint(Skald.Sound.PngDecoder.PngImage im, int col, int row)
+    {
+        var cols = Math.Max(1, Console.WindowWidth);
+        if (_canvas == null || _canvasCols != cols)
+        {
+            _canvasCols = cols;
+            _canvas = new byte[cols * FontPixelWidth * CanvasRows * FontPixelHeight * 4];
+        }
+        int cw = _canvasCols * FontPixelWidth, chh = CanvasRows * FontPixelHeight;
+        int x0 = col * FontPixelWidth, y0 = row * FontPixelHeight;
+        for (var y = 0; y < im.Height; y++)
+        {
+            var dy = y0 + y; if (dy < 0 || dy >= chh) continue;
+            for (var x = 0; x < im.Width; x++)
+            {
+                var dx = x0 + x; if (dx < 0 || dx >= cw) continue;
+                var (r, g, b, a) = im.GetPixel(x, y);
+                if (a < 128) continue;
+                var o = (dy * cw + dx) * 4;
+                _canvas[o] = r; _canvas[o + 1] = g; _canvas[o + 2] = b; _canvas[o + 3] = 255;
+            }
+        }
+    }
+
+    private ZColor? SampleCanvasBg(int row, int col)
+    {
+        if (_canvas == null || row < 0 || row >= CanvasRows || col < 0 || col >= _canvasCols) return null;
+        int cw = _canvasCols * FontPixelWidth;
+        long sr = 0, sg = 0, sb = 0; var n = 0;
+        for (var y = 0; y < FontPixelHeight; y++)
+        for (var x = 0; x < FontPixelWidth; x++)
+        {
+            var o = ((row * FontPixelHeight + y) * cw + col * FontPixelWidth + x) * 4;
+            if (_canvas[o + 3] == 0) continue;
+            sr += _canvas[o]; sg += _canvas[o + 1]; sb += _canvas[o + 2]; n++;
+        }
+        if (n < FontPixelWidth * FontPixelHeight / 2) return null;
+        return ZColor.FromHex($"#{sr / n:X2}{sg / n:X2}{sb / n:X2}");
+    }
+
+    /// <summary>Schreibt Text mit dem Canvas-Hintergrund der jeweiligen Zelle (falls Bild darunter) als rohe
+    /// 24-Bit-ANSI-Sequenz (Spectre-Markup ist hier unzuverlaessig: FASTPATH/NoColors).</summary>
+    private void WriteStyledOnCanvas(int row, int col, string text, TextStyle style, ZColor fg, ZColor bg)
+    {
+        static string Rgb(string hex, out int r, out int g, out int b)
+        {
+            hex = hex.TrimStart('#');
+            r = Convert.ToInt32(hex.Substring(0, 2), 16); g = Convert.ToInt32(hex.Substring(2, 2), 16); b = Convert.ToInt32(hex.Substring(4, 2), 16);
+            return hex;
+        }
+        var (defFg, defBg) = GetEffectiveThemeColors();
+        var fgHex = (fg.Index > 1 || fg.Hex != null) ? fg.ToCss() : defFg;
+        Rgb(fgHex, out var fr, out var fgc, out var fb);
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"\x1b[{row + 1};{col + 1}H");
+        if ((style & TextStyle.Bold) != 0) sb.Append("\x1b[1m");
+        sb.Append($"\x1b[38;2;{fr};{fgc};{fb}m");
+        for (var i = 0; i < text.Length; i++)
+        {
+            var cb = SampleCanvasBg(row, col + i);
+            if (cb.HasValue)
+            {
+                Rgb(cb.Value.Hex!, out var br, out var bgg, out var bb2);
+                sb.Append($"\x1b[48;2;{br};{bgg};{bb2}m");
+            }
+            else
+            {
+                var bgHex = (bg.Index > 1 || bg.Hex != null) && bg.Index != 1 ? bg.ToCss() : defBg;
+                Rgb(bgHex, out var br, out var bgg, out var bb2); sb.Append($"\x1b[48;2;{br};{bgg};{bb2}m");
+            }
+            sb.Append(text[i]);
+        }
+        Rgb(defFg, out var dfr, out var dfg, out var dfb); Rgb(defBg, out var dbr, out var dbg, out var dbb);
+        sb.Append($"\x1b[22m\x1b[38;2;{dfr};{dfg};{dfb}m\x1b[48;2;{dbr};{dbg};{dbb}m");
+        Console.Out.Write(sb.ToString());
     }
 
     /// <summary>
@@ -901,7 +1004,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var savedCol = IoTrace.SafeCursorLeft();
         var savedRow = IoTrace.SafeCursorTop();
         foreach (var e in _window1TextHistory)
-            WriteStyledAt(e.Row, e.Col, e.Text, e.Style, e.Fg, e.Bg);
+            WriteStyledOnCanvas(e.Row, e.Col, e.Text, e.Style, e.Fg, e.Bg);
         try { Console.SetCursorPosition(savedCol, savedRow); } catch { }
         Console.Out.Flush();
         if (IoTrace.Enabled) IoTrace.Log($"RedrawWindow1Text count={_window1TextHistory.Count}");
@@ -1344,6 +1447,32 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private const int STD_OUTPUT_HANDLE = -11;
     private static (double col, double row)? _cachedRealFontPx;
 
+    private static (double col, double row)? QueryCellSizeViaXtwinops()
+    {
+        try
+        {
+            if (Console.IsOutputRedirected || Console.IsInputRedirected) return null;
+            Console.Out.Write("\x1b[16t"); Console.Out.Flush();
+            var sb = new System.Text.StringBuilder();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 500)
+            {
+                if (Console.KeyAvailable)
+                {
+                    var ch = Console.ReadKey(true).KeyChar;
+                    sb.Append(ch);
+                    if (ch == 't') break;
+                }
+                else Thread.Sleep(5);
+            }
+            var m = System.Text.RegularExpressions.Regex.Match(sb.ToString(), @"\x1b\[6;(\d+);(\d+)t");
+            if (m.Success && int.Parse(m.Groups[1].Value) > 0 && int.Parse(m.Groups[2].Value) > 0)
+                return (int.Parse(m.Groups[2].Value), int.Parse(m.Groups[1].Value));
+        }
+        catch { }
+        return null;
+    }
+
     /// <summary>
     /// Bug #72: the REAL pixel size of one console character cell, queried
     /// directly from Windows via GetCurrentConsoleFontEx instead of guessed.
@@ -1380,6 +1509,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         catch (Exception ex)
         {
             if (IoTrace.Enabled) IoTrace.Log($"GetRealFontPixelSize: GetCurrentConsoleFontEx threw {ex.GetType().Name}, using fallback 9x19");
+        }
+        // Windows Terminal (ConPTY): GetCurrentConsoleFontEx liefert nichts -> XTWINOPS 16 t
+        // (Zellgroesse in px) abfragen. Verifiziert: WT antwortet ESC[6;20;10t (Hoehe;Breite).
+        var xt = QueryCellSizeViaXtwinops();
+        if (xt.HasValue)
+        {
+            _cachedRealFontPx = xt.Value;
+            if (IoTrace.Enabled) IoTrace.Log($"GetRealFontPixelSize: cell = {xt.Value.col}x{xt.Value.row}px (queried via CSI 16 t)");
+            return _cachedRealFontPx.Value;
         }
         _cachedRealFontPx = (9.0, 19.0);
         return _cachedRealFontPx.Value;
@@ -1569,6 +1707,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             (img.Height + maxPxHeight - 1) / maxPxHeight));
 
         var src = scale > 1 ? Downscale(img, scale) : img;
+        CanvasPaint(src, startCol, startRow);
 
         // Bug #71 (R2-3/R2-5, WinFrotz-Vergleich Runde 2): `src` above is only
         // scaled against the LOGICAL FontPixelHeight=8 convention everything

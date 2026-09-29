@@ -976,8 +976,9 @@ public sealed class ExecutionLoop
         // get_cursor array: writes row(2B) + col(2B) to array
         // We don't track cursor position yet — write (1,1) as safe default
         var arr = ops[0];
-        _mem.WriteWord(arr,     1);
-        _mem.WriteWord(arr + 2, 1);
+        var pos = (_io as Skald.IO.IGraphicIO)?.GetCursorPixels();
+        _mem.WriteWord(arr,     (ushort)(pos?.y ?? 1));
+        _mem.WriteWord(arr + 2, (ushort)(pos?.x ?? 1));
         return Continue();
     }
 
@@ -1265,6 +1266,16 @@ public sealed class ExecutionLoop
     // EXT 0x13 — get_wind_prop window property -> result
     private Result<bool> Op_GetWindProp(ushort[] ops)
     {
+        // Cursor-Properties (4=Y, 5=X) des AKTIVEN Fensters live vom IO holen: Textausgabe aktualisiert
+        // die gespeicherten Werte nie, das Spiel misst damit aber, wie viele Zeilen es nach einem Icon
+        // noch auffuellen muss.
+        if (Windows is not null && ops.Length > 1 && (ops[1] == 4 || ops[1] == 5)
+            && (int)(short)ops[0] == Windows.Active
+            && (_io as Skald.IO.IGraphicIO)?.GetCursorPixels() is { } cur)
+        {
+            Store((ushort)(ops[1] == 4 ? cur.y : cur.x));
+            return Continue();
+        }
         Store((ushort)(Windows?.Get((int)ops[0], (int)ops[1]) ?? 0));
         return Continue();
     }

@@ -46,6 +46,9 @@ public interface IGraphicIO : IZMachineIO
     /// </summary>
     void SetPictureReference(int resoWidth, int resoHeight) { }
 
+    /// <summary>Aktuelle Cursorposition im aktiven Fenster in Pixel-Einheiten (1-basiert, y/x) fuer get_cursor; null = unbekannt.</summary>
+    (int y, int x)? GetCursorPixels() => null;
+
     /// <summary>
     /// The real pixel size of one character cell on this host's rendering
     /// surface (e.g. 8x16 for a typical monospace terminal font). GraphicMachine

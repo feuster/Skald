@@ -117,6 +117,8 @@ public sealed class WindowManager
 
     // ── Active window ─────────────────────────────────────────────────────
 
+    public int Active => _active;
+
     public void SetActive(int window)
     {
         if ((uint)window < WindowCount) _active = window;
