@@ -1,4 +1,4 @@
-using Skald.IO;
+﻿using Skald.IO;
 
 namespace Skald.Graphics;
 
@@ -223,5 +223,12 @@ public sealed class WindowManager
                 Active:      i == _active);
         }
         return result;
+    }
+
+    /// <summary>Frotz countdown(): every newline in a window (explicit or wrapped) decrements P_INTERRUPT; the interrupt routine (P_NL_ROUTINE) is not executed, our side-flow emulation resets margins itself.</summary>
+    public void CountNewline(int window)
+    {
+        if (window < 0 || window >= WindowCount) return;
+        if (_props[window][P_INTERRUPT] > 0) _props[window][P_INTERRUPT]--;
     }
 }

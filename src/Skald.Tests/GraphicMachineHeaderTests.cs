@@ -1,4 +1,4 @@
-using Skald.Graphic;
+﻿using Skald.Graphic;
 using Xunit;
 
 namespace Skald.Tests;
@@ -46,8 +46,8 @@ public class GraphicMachineHeaderTests
         Assert.Equal(80, mem[0x21]);                          // screen width (chars) — unchanged, char-based
         Assert.Equal(80 * 8,  (mem[0x22] << 8) | mem[0x23]);  // screen width in units (px) — 640, NOT 80
         Assert.Equal(24 * 16, (mem[0x24] << 8) | mem[0x25]);  // screen height in units (px) — 384, NOT 24
-        Assert.Equal(8,  mem[0x26]);                          // font width in units — real pixels, NOT 1
-        Assert.Equal(16, mem[0x27]);                          // font height in units — real pixels, NOT 1
+        Assert.Equal(16, mem[0x26]);                          // v6: byte 0x26 = font HEIGHT (Frotz H_FONT_HEIGHT)
+        Assert.Equal(8,  mem[0x27]);                          // v6: byte 0x27 = font WIDTH (Frotz H_FONT_WIDTH)
     }
 
     [Fact]

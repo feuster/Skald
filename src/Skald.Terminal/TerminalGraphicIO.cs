@@ -1,4 +1,4 @@
-using Skald.Config;
+﻿using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -130,8 +130,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// <summary>See TerminalIO.AfterLineBreak. Re-indents the just-started row to
     /// the right of the active side-flow picture if still within its row span;
     /// clears the side-flow state once the cursor has moved past it.</summary>
+    public Action<int>? NewlineObserver { get; set; }
+
     protected override void AfterLineBreak()
     {
+        NewlineObserver?.Invoke(_activeWindow);
         if (_activeWindow != 0) return;
         _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop());
         var row = IoTrace.SafeCursorTop();
@@ -446,8 +449,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private (double x, double y) PicPixelScale()
     {
         if (_resoW <= 0 || _resoH <= 0) return (1.0, 1.0);
-        return ((Math.Max(1, Console.WindowWidth)  * (double)FontPixelWidth)  / _resoW,
-                (Math.Max(1, Console.WindowHeight) * (double)FontPixelHeight) / _resoH);
+        // WinFrotz CalcScalingERF: ONE uniform factor = min(erfx, erfy), aspect preserved.
+        var e = Math.Min((Math.Max(1, Console.WindowWidth)  * (double)FontPixelWidth)  / _resoW,
+                         (Math.Max(1, Console.WindowHeight) * (double)FontPixelHeight) / _resoH);
+        return (e, e);
     }
 
     /// <summary>Bug #63: see IGraphicIO.ScalePictureSize -- picture_data must report the
@@ -473,7 +478,19 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// same constants, so the whole pipeline shares ONE assumption instead of
     /// two independent ones drifting apart.
     /// </summary>
-    public int FontPixelWidth  => 8;
+    /// <summary>WinFrotz-Fenster hat exakt Reso-Seitenverhaeltnis (erf = min(erfx,erfy)): Spielbreite auf resoW*erf begrenzen.</summary>
+    public override int ScreenWidth
+    {
+        get
+        {
+            var full = base.ScreenWidth;
+            if (_resoW <= 0 || _resoH <= 0) return full;
+            var e = PicPixelScale().x;
+            return Math.Max(1, Math.Min(full, (int)Math.Round(_resoW * e / FontPixelWidth)));
+        }
+    }
+
+    public int FontPixelWidth  => Math.Max(1, (int)Math.Round(GetRealFontPixelSize().col));
     // Bug #61: ZorkZero's own status-line layout routine positions its two
     // header text lines exactly 8 raw units apart (SKALD_IO_TRACE confirmed
     // set_cursor row=1 then row=9 for window 1's two lines), matching the
@@ -488,7 +505,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // overwritten by the room/kingdom name printed right after them. With
     // 8, the two raw rows resolve to DIFFERENT cells (1 and 2), matching
     // WinFrotz's two-line header.
-    public int FontPixelHeight => 8;
+    public int FontPixelHeight => Math.Max(1, (int)Math.Round(GetRealFontPixelSize().row));
 
     /// <summary>
     /// Clamps a (col,row) pair into the console's actual buffer bounds.
@@ -893,6 +910,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
     protected override void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg)
     {
+        if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }
         if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
         var newEnd = col + chunk.Length;
         _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < newEnd && (e.Col + e.Text.Length) > col);
@@ -1078,6 +1096,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (img is not null)
             {
                 img = RemapEgaKeyColours(img);
+                img = ApplyWinFrotzGamma(img);
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
@@ -1662,8 +1681,54 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// (approximated from the character-cell window size, assuming a
     /// roughly 8×16px monospace font).
     /// </summary>
+    private static readonly byte[] GammaLut = BuildGammaLut(0.822);
+
+    private static byte[] BuildGammaLut(double g)
+    {
+        var l = new byte[256];
+        for (var i = 0; i < 256; i++) l[i] = (byte)Math.Clamp((int)Math.Round(255.0 * Math.Pow(i / 255.0, g)), 0, 255);
+        return l;
+    }
+
+    /// <summary>WinFrotz-Referenz hellt die Blorb-Palette per Gamma ~0,82 auf (102,34,0 -> 120,49,0; per Pixelvergleich belegt).</summary>
+    private static Skald.Sound.PngDecoder.PngImage ApplyWinFrotzGamma(Skald.Sound.PngDecoder.PngImage im)
+    {
+        var p = (byte[])im.Pixels.Clone();
+        for (var i = 0; i + 3 < p.Length; i += 4) { p[i] = GammaLut[p[i]]; p[i + 1] = GammaLut[p[i + 1]]; p[i + 2] = GammaLut[p[i + 2]]; }
+        return new Skald.Sound.PngDecoder.PngImage(im.Width, im.Height, p);
+    }
+
+    private string? _outsideFilledHex;
+    private string? _win0BgHex;
+
+    /// <summary>Fuellt den Konsolenbereich rechts der Spielbreite mit der Spiel-Hintergrundfarbe (WinFrotz hat keine Restflaeche).</summary>
+    private void FillOutsideGameArea()
+    {
+        var hex = _win0BgHex ?? GetEffectiveThemeColors().bg;
+        if (Console.IsOutputRedirected || string.IsNullOrEmpty(hex) || hex == _outsideFilledHex) return;
+        var from = ScreenWidth; var total = Console.WindowWidth;
+        if (from >= total || hex.Length < 7) return;
+        try
+        {
+            var rgb = Convert.ToInt32(hex.TrimStart('#'), 16);
+            var (sc, sr) = (Console.CursorLeft, Console.CursorTop);
+            var sgr = $"\x1b[48;2;{(rgb >> 16) & 255};{(rgb >> 8) & 255};{rgb & 255}m";
+            var top = Console.WindowTop;
+            for (var row = 0; row < Console.WindowHeight; row++)
+            {
+                var w = total - from - (row == Console.WindowHeight - 1 ? 1 : 0);
+                Console.SetCursorPosition(from, top + row);
+                Console.Write(sgr + new string(' ', w) + "\x1b[0m");
+            }
+            Console.SetCursorPosition(sc, sr);
+            _outsideFilledHex = hex;
+        }
+        catch { }
+    }
+
     private void RenderSixel(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
+        FillOutsideGameArea();
         // R2-1 (WinFrotz-Vergleich Runde 2, Bug #69): this used to reserve an
         // extra 2 columns/rows of "safety margin" below the console's real
         // size before computing the downscale budget. Zork Zero's window-7

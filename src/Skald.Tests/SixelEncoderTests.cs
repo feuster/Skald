@@ -56,7 +56,7 @@ public sealed class SixelEncoderTests
     public void Encode_BlackPixel_ProducesExpectedPaletteRegister()
     {
         var img = SolidImage(1, 1, 0, 0, 0);
-        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6);
+        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6, exactPalette: false);
 
         // level 0 of 6 -> representative 8% per channel (see LevelToPercent).
         Assert.Contains("#0;2;8;8;8", sixel);
@@ -66,7 +66,7 @@ public sealed class SixelEncoderTests
     public void Encode_WhitePixel_ProducesExpectedPaletteRegister()
     {
         var img = SolidImage(1, 1, 255, 255, 255);
-        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6);
+        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6, exactPalette: false);
 
         // level 5 of 6 -> representative 92% per channel (see LevelToPercent).
         Assert.Contains("#0;2;92;92;92", sixel);
@@ -119,7 +119,7 @@ public sealed class SixelEncoderTests
         SetPixel(1, 12);
         var img = new PngDecoder.PngImage(2, 1, pixels);
 
-        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6);
+        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6, exactPalette: false);
 
         Assert.Contains("#0;2;", sixel);
         Assert.DoesNotContain("#1;2;", sixel);
@@ -133,7 +133,7 @@ public sealed class SixelEncoderTests
         pixels[4] = 255; pixels[5] = 255; pixels[6] = 255; pixels[7] = 255;
         var img = new PngDecoder.PngImage(2, 1, pixels);
 
-        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6);
+        var sixel = SixelEncoder.Encode(img, levelsPerChannel: 6, exactPalette: false);
 
         Assert.Contains("#0;2;", sixel);
         Assert.Contains("#1;2;", sixel);
@@ -183,5 +183,13 @@ public sealed class SixelEncoderTests
         var img = SolidImage(1, 1, 10, 20, 30);
         var ex = Record.Exception(() => SixelEncoder.Encode(img, levels));
         Assert.Null(ex);
+    }
+
+    [Fact]
+    public void Encode_FewColours_UsesExactPalette()
+    {
+        var img = SolidImage(1, 1, 181, 181, 181);
+        var sixel = SixelEncoder.Encode(img);
+        Assert.Contains("#0;2;71;71;71", sixel);
     }
 }

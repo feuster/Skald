@@ -1,4 +1,4 @@
-namespace Skald.IO;
+﻿namespace Skald.IO;
 
 /// <summary>
 /// Extended IO interface for Z-Machine v6 pixel-based graphics.
@@ -45,6 +45,9 @@ public interface IGraphicIO : IZMachineIO
     /// the real display. Not called if the Blorb has no Reso chunk.
     /// </summary>
     void SetPictureReference(int resoWidth, int resoHeight) { }
+
+    /// <summary>Called with the active window for every line break (explicit or word-wrap), like Frotz countdown().</summary>
+    Action<int>? NewlineObserver { get => null; set { } }
 
     /// <summary>Aktuelle Cursorposition im aktiven Fenster in Pixel-Einheiten (1-basiert, y/x) fuer get_cursor; null = unbekannt.</summary>
     (int y, int x)? GetCursorPixels() => null;

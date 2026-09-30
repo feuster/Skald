@@ -1,4 +1,4 @@
-using Skald.CPU;
+﻿using Skald.CPU;
 using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
@@ -96,6 +96,7 @@ public sealed class GraphicMachine : MachinePluginBase
             return Result.Fail(
                 $"Story file is version {_mem.Header.Version}, expected 6.");
 
+        if (_io is IGraphicIO gEarly && _blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0) gEarly.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
         WriteInterpreterHeader(_mem);
 
         _stack      = new ZStack();
@@ -129,6 +130,7 @@ public sealed class GraphicMachine : MachinePluginBase
             _windows.Initialise(_io.ScreenWidth * fpw, _io.ScreenHeight * fph, fpw, fph);
         }
         _loop.Windows = _windows;
+        if (_io is IGraphicIO gNl) gNl.NewlineObserver = w => _windows?.CountNewline(w);
         if (_io is IGraphicIO g0) g0.ApplyWindowLayout(_windows.Snapshot());
 
         // ── Blorb picture callbacks ────────────────────────────────────
@@ -237,6 +239,7 @@ public sealed class GraphicMachine : MachinePluginBase
 
         _mem.Reset();
         _stack.Reset();
+        if (_io is IGraphicIO gEarly && _blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0) gEarly.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
         WriteInterpreterHeader(_mem);
         _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
         {
@@ -320,8 +323,8 @@ public sealed class GraphicMachine : MachinePluginBase
         mem.WriteByteUnchecked(0x21, (byte)Math.Min(255, screenW));    // screen width (chars)
         mem.WriteWordUnchecked(0x22, (ushort)Math.Min(65535, screenPxW));  // screen width in units (px)
         mem.WriteWordUnchecked(0x24, (ushort)Math.Min(65535, screenPxH));  // screen height in units (px)
-        mem.WriteByteUnchecked(0x26, (byte)Math.Min(255, fontPxW));    // font width in units
-        mem.WriteByteUnchecked(0x27, (byte)Math.Min(255, fontPxH));    // font height in units
+        mem.WriteByteUnchecked(0x26, (byte)Math.Min(255, fontPxH));    // v6 (Frotz H_FONT_HEIGHT=0x26): font HEIGHT
+        mem.WriteByteUnchecked(0x27, (byte)Math.Min(255, fontPxW));    // v6 (Frotz H_FONT_WIDTH=0x27): font WIDTH
 
         // Flags1: advertise colour/sound/style/timed-input support (mirrors
         // ClassicMachine's v>=4 branch — v6 games gate features on these bits).

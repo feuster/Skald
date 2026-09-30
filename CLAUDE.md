@@ -132,112 +132,39 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Zuletzt gepusht:** Commit `044ec0f` (s.u.), davor `cb54ebf` (Bug #83). **329/329 Tests gruen.**
-`config.json` `"theme"` bleibt DAUERHAFT auf `"default"` (Wunsch Alexander, nicht zuruecksetzen).
+**Tests: 330/330 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: `044ec0f`;
+Arbeit der Sitzung 2026-09-30 (Bugs #87-#92) ist ggf. noch UNCOMMITTED -> zuerst `git status`.
 
-**Diese Sitzung (WinFrotz-Pixelvergleich, Schwerpunkt Schrift/Umbruch) — drei Bugs gefixt (#84-86):**
-- **#84:** `GetCurrentConsoleFontEx` liefert unter Windows Terminal/ConPTY nichts Brauchbares (Fallback
-  9x19 war falsch — echte Zelle 10x20px). Neue `QueryCellSizeViaXtwinops()` fragt per `CSI 16 t`
-  ab (WT antwortet `ESC[6;20;10t`), gecacht in `GetRealFontPixelSize()`. Banner/Saeulen fuellen
-  jetzt exakt die Fensterbreite, Text laeuft nicht mehr unter die rechte Saeule.
-- **#85:** Fenster-1-Statuszeilentext ("Moves:"/"Score:"/Raumname) hatte grauen Kasten-Hintergrund
-  statt Bannerfarbe, da `WriteStyledAt` immer die feste Theme-/Spielfarbe nutzte. Neuer Pixel-Canvas
-  (`_canvas`, gefuellt in `CanvasPaint` bei jedem `RenderSixel`) + `WriteStyledOnCanvas` sampelt die
-  Bannerfarbe pro Zelle und schreibt sie roh per ANSI (Spectre-Markup unzuverlaessig im FASTPATH).
-- **#86:** `get_cursor` lieferte immer `(1,1)`; `get_wind_prop` Prop 4/5 (CursorY/X) gaben nur
-  gespeicherte, nie aktualisierte Werte zurueck. Neu: `IGraphicIO.GetCursorPixels()` (Implementierung
-  in `TerminalGraphicIO`), von `Op_GetCursor` und `Op_GetWindProp` (nur fuer das AKTIVE Fenster)
-  live abgefragt.
-- Alle drei live gegen `winfrotz-reference-banquethall.png` verifiziert, keine Regression (329/329,
-  identischer Screenshot vor/nach Cleanup).
+**Bugs #87-#92 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
+- **#87 Header 0x26/0x27 vertauscht:** v6: 0x26 = Font-HOEHE, 0x27 = Font-BREITE (Frotz `H_FONT_HEIGHT=38`).
+  Fiel nicht auf, solange beide 8 waren. Behebt rechtsbuendige Statuszeile ("Score:", "Flatheadia").
+- **#88 Echte Fontgroesse + uniforme Bildskalierung:** `FontPixelWidth/Height` = `GetRealFontPixelSize()`
+  (10x20). `PicPixelScale` = `min(erfx,erfy)` wie WinFrotz `CalcScalingERF`. `ScreenWidth` (TerminalGraphicIO)
+  auf `resoW*erf/FontW` begrenzt (96 statt 120 Spalten); `SetPictureReference` wird VOR
+  `WriteInterpreterHeader` aufgerufen (Boot/Restart), sonst falsche Header-Breite.
+- **#89 Newline-Countdown (Frotz `countdown()`):** Fensterprop 9 (`P_INTERRUPT`) wird bei JEDEM Zeilenumbruch
+  (explizit + Wortumbruch) dekrementiert (`IGraphicIO.NewlineObserver` -> `WindowManager.CountNewline`, Hook
+  in `AfterLineBreak`). Spiel-Routine r0552 gibt Leerzeilen = Prop 9 aus; vorher 6-11 Leerzeilen nach dem
+  Icon-Absatz, jetzt 1 (WinFrotz 1-2). Interrupt-Routine (Prop 8) wird NICHT ausgefuehrt.
+- **#90 Sixel-Exaktpalette:** `SixelEncoder.Encode(..., exactPalette=true)`: Bilder mit <=200 Farben behalten
+  echte Farben (Quantisierung machte Grau 181 -> 204).
+- **#91 Gamma 0,822 auf Bilder** (`ApplyWinFrotzGamma`): WinFrotz hellt Blorb-Palette auf ((102,34,0) ->
+  (120,49,0)); Banner-Farben jetzt +-1 zur Referenz.
+- **#92 Restflaeche rechts der Spielbreite** (`FillOutsideGameArea`): mit Fenster-0-Hintergrund gefuellt
+  (182,182,182), keine hellere Flaeche mehr.
 
-**OFFEN — jetzt mit exakter Ursache aus dem WinFrotz-Quellcode belegt, noch nicht implementiert:**
-Nach dem Icon-Absatz (`pic=2`) zeigt Skald 6 Leerzeilen bis "Banquet Hall", WinFrotz nur ca. 2-3.
-Seit dieser Sitzung liegt der Original-Quellcode unter `C:\AI\Skald\WindowsFrotz\Source\` vor
-(WinFrotz 1.29, s. Abschnitt 0.6) — per direktem Quellstudium (nicht mehr spekulativ) zwei
-konkrete Abweichungen von Skald gefunden:
+**Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
+(`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden
+`Skald`-Prozess beenden (DLL-Sperre). NIE ffmpeg beenden.
 
-1. **`h_font_width`/`h_font_height` (Header 0x26/0x27) sind bei WinFrotz die ECHTEN Win32-Font-
-   Pixelmasse** (`FrotzCore.cpp:401-402`: `h_font_width = theWnd->GetCharWidth('0')`,
-   `h_font_height = theWnd->GetFontHeight()`), NICHT ein fixer Wert. Skald setzt dagegen
-   `FontPixelWidth`/`FontPixelHeight` in `TerminalGraphicIO.cs` konstant auf `8`/`8` (siehe
-   `IGraphicIO.FontPixelWidth => 8` bzw. `=> 8`) — unabhaengig von der seit Bug #84 bekannten
-   ECHTEN Zellgroesse (`GetRealFontPixelSize()`, per `CSI 16 t`, aktuell 10x20px). Diese `8` wird
-   in `PicPixelScale`/`ScalePictureSize`/`SetCursor`/`PositionCursor`/`GetWindowOrigin` UND im
-   Header ALS Divisor fuer Zeilenzahl-Berechnungen des Spiels verwendet.
-2. **WinFrotz skaliert Bilder UNIFORM (seitenverhaeltnistreu), nicht pro Achse unabhaengig:**
-   `FrotzWnd.cpp:972` `CalcScalingERF()`: `erfx = m_wndSize.cx / res->px; erfy = m_wndSize.cy /
-   res->py; return min(erfx, erfy);` — EIN Faktor `erf`, angewandt auf Breite UND Hoehe gleich
-   (`GetGraphicSize` = `gfx->GetSize(erf)`, `FrotzWnd.cpp:663-668`). Skald berechnet in
-   `PicPixelScale()` (`TerminalGraphicIO.cs`) STATTDESSEN zwei UNABHAENGIGE Faktoren
-   `sx = WindowWidth*FontPixelWidth/_resoW`, `sy = WindowHeight*FontPixelHeight/_resoH` (aktuell
-   3,0 vs. 1,2 fuer die Testkonsole 120x30 — Bilder werden dadurch ca. 2,5x zu breit relativ zur
-   Hoehe verzerrt UND das gemeldete `picture_data`-Hoehen/Breiten-Verhaeltnis stimmt nicht mit dem
-   von WinFrotz ueberein).
+**OFFEN (Abweichungen zu WinFrotz):** Raumueberschrift nicht fett; Text Monospace statt proportional
+(Terminal-Limit); kleine Farbkaestchen hinter Statuszeilentext (Canvas-Sampling pro Zelle); Spielbereich
+960px breit, Rest ist Fensterfarbe. Nur bei 120x30 getestet — andere Groessen pruefen.
 
-**Empfohlener Fix fuer die naechste Sitzung (zusammenhaengend, nicht einzeln, um Bug #35-83-
-Regressionen zu vermeiden — s. vorherige R2-3/R2-5-Warnung):**
-   a) `FontPixelWidth`/`FontPixelHeight` in `TerminalGraphicIO.cs` auf `GetRealFontPixelSize()`
-      umstellen (gerundet), inkl. `WriteInterpreterHeader` in `GraphicMachine.cs` (0x26/0x27).
-   b) `PicPixelScale()` auf `erf = Math.Min(sx, sy)` (WinFrotz-Formel) umstellen, fuer Breite UND
-      Hoehe gleichermassen anwenden.
-   c) Nach JEDER Teilaenderung erneut per `Windows-MCP:PowerShell` bauen, starten, Screenshot gegen
-      `ClaudeTools\winfrotz-reference-banquethall.png` vergleichen UND `dotnet test` (329 Tests)
-      pruefen — nicht beide Aenderungen ungetestet kombinieren.
-   d) Pruefen, ob (a) allein bereits genuegt (da Ratio picture_height/font_height bei (a)-only
-      RECHNERISCH GLEICH bleibt, s. Analyse dieser Sitzung — vermutlich ist (b) der eigentlich
-      wirksame Teil; (a) ist trotzdem fuer Konsistenz mit dem echten Header sinnvoll).
-
-### 0.5.1 Zuverlaessiges Vorgehen fuer breite/grosse Testfenster (NEU, kostete diese Sitzung viel Zeit)
-
-**`ShowWindow`/`MoveWindow` per P/Invoke, `wt.exe --maximized`, `win+up` sind auf dieser Maschine
-ALLE UNZUVERLAESSIG** fuer ein per `Start-Process wt.exe` gestartetes Fenster — melden oft
-faelschlich Erfolg, ohne die sichtbare Fenstergroesse tatsaechlich zu aendern (verifiziert:
-mehrfach `True` zurueckbekommen, Fenster blieb bei ca. 1129x635px). **Einzig zuverlaessig:**
-```
-Windows-MCP:App mode=resize name="<Fenstertitel>" window_loc=[0,0] window_size=[<B>,<H>]
-```
-IMMER per `Windows-MCP:Snapshot` verifizieren (Status "Maximized"/Groesse in der Fensterliste),
-nicht auf den Rueckgabewert von `ShowWindow` vertrauen.
-
-**Nach dem Resize NICHT nachtraeglich Befehle in die bereits offene Shell tippen** (SendKeys/Type
-an ein bereits laufendes `pwsh`-Fenster senden) — das schlug in dieser Sitzung wiederholt still
-fehl (Fenstertitel aendert sich dynamisch je nach laufendem Befehl/Verzeichnis, wodurch
-`AppActivate("alter Titel")` ins Leere greift; das Fenster zeigte dann ein eingefrorenes altes
-Bild weiter an — erkennbar an einer NICHT live aktualisierenden Uhrzeit im Prompt, ein guter
-schneller Check: `Get-Date` gegen die im Screenshot sichtbare Uhrzeit vergleichen). **Zuverlaessiges
-Muster:** ein `.ps1`-Skript schreiben, das cd + Env-Vars + `dotnet run` bereits enthaelt, DANN
-per `Start-Process wt.exe -ArgumentList '-w','-1','-p','Windows PowerShell','powershell','-NoExit','-File',<pfad>`
-frisch starten (das "pwsh in admin"-Titel-Problem betraf offenbar nur die Titel-Anzeige, nicht
-das Skript selbst) UND SOFORT (bevor irgendein weiterer Befehl reingetippt wird) per
-`Windows-MCP:App resize` auf Zielgroesse bringen, dann per `Test-NetConnection
--Port 5199` (Automation-Socket) auf Bereitschaft warten — NICHT auf einen Screenshot warten,
-der faelschlich ein eingefrorenes altes Bild zeigen kann.
-
-**Windows Frotz** (`C:\AI\Skald\WindowsFrotz\Frotz.exe`) hat KEIN CLI/Automation-Socket —
-navigiert wird per `Windows-MCP:Type`/`Click` direkt ins GUI-Fenster, IMMER mit
-`Windows-MCP:Snapshot` vor jedem Tippen verifizieren, dass "Focused Window" tatsaechlich Frotz
-ist (nicht z.B. das Claude-Desktop-Fenster — das ist in dieser Sitzung einmal passiert, s.
-unten). Fuer einen Fenstergroessen-Vergleich mit Skald dieselbe `Windows-MCP:App resize`-Technik
-anwenden.
-
-**Vorsicht bei parallelem Zugriff:** Alexander nutzt diese Maschine teils PARALLEL (u.a.
-JDownloader/Firefox/Captcha-Dialoge beobachtet) — Bildschirmaufloesung und Fensterliste koennen
-sich dadurch MITTEN in einer Sitzung aendern, ohne dass Claude etwas getan hat. Bei
-unerwarteten Fokus-/Groessenproblemen zuerst `Windows-MCP:Snapshot`s "Opened Windows"-Liste
-komplett neu pruefen, nicht auf zuvor gemerkte Handles/Koordinaten verlassen.
-
-**Sehr wichtiger Fallstrick, bereits einmal passiert:** Ein Klick zum "Maximieren" eines
-falsch anvisierten Fensters kann versehentlich das CLAUDE-DESKTOP-FENSTER (diese Unterhaltung
-selbst!) in den Vordergrund holen; ein nachfolgender `Type`-Aufruf landet dann als QUEUED
-MESSAGE im eigenen Chat-Eingabefeld (erkennbar an einem "Jetzt senden"/"Warteschlange
-verwerfen"-Button in einem `Windows-MCP:Snapshot`). Sofort per Klick auf "Nachricht in der
-Warteschlange verwerfen" beheben (Koordinaten NEU per Snapshot holen, nicht die alten
-verwenden — der Inhalt verschiebt sich durch die eigene, gerade laufende Antwort).
-
-**Praktischer Hinweis von Alexander:** Bei einem Navigations-Lock (Tod + wiederholtes "Would you
-like to start over..."-Prompt, da Folgeeingaben nicht RESTART/RESTORE/UNDO/QUIT/HINT matchen)
-mit `restart` neu anfangen statt zu versuchen, das Prompt anders zu umschiffen.
+### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
+Fenster-Resize NUR per `Windows-MCP:App mode=resize` (ShowWindow/wt --maximized unzuverlaessig). Kein Tippen in
+bereits offene Shells: `.ps1` (cd+Env+`dotnet run`) per `Start-Process wt.exe` frisch starten, auf Port 5199
+warten. Windows Frotz hat keinen Automation-Socket. Bei Navigations-Lock `restart`.
 
 ---
 

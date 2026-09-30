@@ -1,4 +1,4 @@
-using Skald.Classic;
+﻿using Skald.Classic;
 using Skald.Config;
 using Skald.CPU;
 using Skald.Graphic;
@@ -544,7 +544,7 @@ public class TerminalIO : IZMachineIO
 
     private TextStyle _currentStyle = TextStyle.Roman;
     private ZColor    _currentFg    = ZColor.Default;
-    private ZColor    _currentBg    = ZColor.Default;
+    protected ZColor    _currentBg    = ZColor.Default;
 
     private TextWriter?  _transcript;
     private TextWriter?  _commandRecord;
@@ -598,7 +598,7 @@ public class TerminalIO : IZMachineIO
     /// </summary>
     protected virtual void BeforeBlockingRead() { }
 
-    public int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
+    public virtual int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
     public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;
     public bool SupportsColor  => AnsiConsole.Profile.Capabilities.ColorSystem != ColorSystem.NoColors;
     public bool GameOwnsColors { get; set; }

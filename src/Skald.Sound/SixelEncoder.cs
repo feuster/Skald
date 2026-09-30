@@ -27,6 +27,9 @@ public static class SixelEncoder
     /// <summary>Pixels with alpha below this value are treated as transparent.</summary>
     public const byte AlphaThreshold = 128;
 
+    /// <summary>Up to this many distinct colours the image is encoded with its exact palette.</summary>
+    public const int MaxExactColours = 200;
+
     /// <summary>Default number of quantisation levels per RGB channel (6×6×6 = 216 colours).</summary>
     public const int DefaultLevelsPerChannel = 6;
 
@@ -34,7 +37,7 @@ public static class SixelEncoder
     /// Encodes <paramref name="img"/> as a complete Sixel escape sequence
     /// (DCS introducer ... raster attributes ... palette ... pixel data ... ST).
     /// </summary>
-    public static string Encode(PngDecoder.PngImage img, int levelsPerChannel = DefaultLevelsPerChannel)
+    public static string Encode(PngDecoder.PngImage img, int levelsPerChannel = DefaultLevelsPerChannel, bool exactPalette = true)
     {
         if (img is null) throw new ArgumentNullException(nameof(img));
         levelsPerChannel = Math.Clamp(levelsPerChannel, 2, 16);
@@ -47,6 +50,16 @@ public static class SixelEncoder
         var registerOf  = new Dictionary<int, int>();   // cube index -> register number
         var usedCubes   = new List<int>();              // in first-seen order
 
+        // Exact-palette mode: few distinct colours (EGA-style Blorb art) keep true colours (no cube banding).
+        var exact = new HashSet<int>();
+        for (var y0 = 0; y0 < height && exact.Count <= MaxExactColours; y0++)
+            for (var x0 = 0; x0 < width && exact.Count <= MaxExactColours; x0++)
+            {
+                var (r0, g0, b0, a0) = img.GetPixel(x0, y0);
+                if (a0 >= AlphaThreshold) exact.Add((r0 << 16) | (g0 << 8) | b0);
+            }
+        var useExact = exactPalette && exact.Count <= MaxExactColours;
+
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -55,7 +68,7 @@ public static class SixelEncoder
                 var (r, g, b, a) = img.GetPixel(x, y);
                 if (a < AlphaThreshold) { cubeIndex[i] = -1; continue; }
 
-                var cube = ToCubeIndex(r, g, b, levelsPerChannel);
+                var cube = useExact ? ((r << 16) | (g << 8) | b) : ToCubeIndex(r, g, b, levelsPerChannel);
                 cubeIndex[i] = cube;
                 if (!registerOf.ContainsKey(cube))
                 {
@@ -81,10 +94,20 @@ public static class SixelEncoder
         // 2. Palette definitions (only colours actually used by the image).
         foreach (var cube in usedCubes)
         {
-            var (rl, gl, bl) = FromCubeIndex(cube, levelsPerChannel);
-            var rPct = LevelToPercent(rl, levelsPerChannel);
-            var gPct = LevelToPercent(gl, levelsPerChannel);
-            var bPct = LevelToPercent(bl, levelsPerChannel);
+            int rPct, gPct, bPct;
+            if (useExact)
+            {
+                rPct = (int)Math.Round(((cube >> 16) & 255) * 100.0 / 255.0);
+                gPct = (int)Math.Round(((cube >> 8) & 255) * 100.0 / 255.0);
+                bPct = (int)Math.Round((cube & 255) * 100.0 / 255.0);
+            }
+            else
+            {
+                var (rl, gl, bl) = FromCubeIndex(cube, levelsPerChannel);
+                rPct = LevelToPercent(rl, levelsPerChannel);
+                gPct = LevelToPercent(gl, levelsPerChannel);
+                bPct = LevelToPercent(bl, levelsPerChannel);
+            }
             sb.Append($"#{registerOf[cube]};2;{rPct};{gPct};{bPct}");
         }
 
