@@ -135,7 +135,7 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 **Tests: 330/330 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: `044ec0f`;
 Arbeit der Sitzung 2026-09-30 (Bugs #87-#92) ist ggf. noch UNCOMMITTED -> zuerst `git status`.
 
-**Bugs #87-#92 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
+**Bugs #87-#93 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
 - **#87 Header 0x26/0x27 vertauscht:** v6: 0x26 = Font-HOEHE, 0x27 = Font-BREITE (Frotz `H_FONT_HEIGHT=38`).
   Fiel nicht auf, solange beide 8 waren. Behebt rechtsbuendige Statuszeile ("Score:", "Flatheadia").
 - **#88 Echte Fontgroesse + uniforme Bildskalierung:** `FontPixelWidth/Height` = `GetRealFontPixelSize()`
@@ -152,6 +152,7 @@ Arbeit der Sitzung 2026-09-30 (Bugs #87-#92) ist ggf. noch UNCOMMITTED -> zuerst
   (120,49,0)); Banner-Farben jetzt +-1 zur Referenz.
 - **#92 Restflaeche rechts der Spielbreite** (`FillOutsideGameArea`): mit Fenster-0-Hintergrund gefuellt
   (182,182,182), keine hellere Flaeche mehr.
+- **#93 Zeilenumbruch-Breite aus echter Zeilenstart-Spalte:** `GetEffectiveWidth` (TerminalGraphicIO) nutzt `SafeCursorLeft()-_column` als Basis statt der Row-Span-Pruefung (veraltet nach Scroll) -> erste Zeile neben dem Seitenfluss-Icon laeuft nicht mehr unter die rechte Saeule. Commit `b3263a4`-Nachfolger.
 
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden

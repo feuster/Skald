@@ -106,9 +106,12 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // finding. Must stay consistent with the column AfterLineBreak actually
         // repositions to, or text would be allowed to run past the right pillar
         // by exactly the window''s raw origin offset (16 cells, confirmed).
-        return sideFlowWidth < rightAdjusted
-            ? sideFlowWidth
-            : Math.Max(1, rightAdjusted - GetWindowOrigin(0).col);
+        // Bug #93: row-span check goes stale once the screen scrolls (cursor row clamps),
+        // so the first line beside a side-flow picture ran to the full window width and
+        // under the right pillar. Derive the real start column of the current line.
+        var baseCol = Math.Max(GetWindowOrigin(0).col, IoTrace.SafeCursorLeft() - _column);
+        var byBase = Math.Max(1, rightAdjusted - baseCol);
+        return Math.Min(byBase, sideFlowWidth < rightAdjusted ? sideFlowWidth : byBase);
     }
 
     /// <summary>
