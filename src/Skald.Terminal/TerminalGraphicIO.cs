@@ -69,6 +69,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // currently-ACTIVE side-flow region, which clears itself once text moves
     // past it) lets DrawPicture refuse to target any row already written to.
     private int _maxWin0Row = -1;
+    // Bug #94: real top row / row count of the last Sixel, after terminal scroll at the buffer bottom.
+    private int _lastPicTopRow = -1, _lastPicRows = 0;
+    // Bug #94: side-flow lines still to indent (row indices go stale once the screen scrolls).
+    private int _sideFlowLinesLeft = 0;
 
     /// <summary>See TerminalIO.GetEffectiveWidth. Narrows the wrap width to the
     /// space right of an active window-0 side-flow picture for as long as the
@@ -111,7 +115,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // under the right pillar. Derive the real start column of the current line.
         var baseCol = Math.Max(GetWindowOrigin(0).col, IoTrace.SafeCursorLeft() - _column);
         var byBase = Math.Max(1, rightAdjusted - baseCol);
-        return Math.Min(byBase, sideFlowWidth < rightAdjusted ? sideFlowWidth : byBase);
+        return byBase;
     }
 
     /// <summary>
@@ -143,8 +147,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var row = IoTrace.SafeCursorTop();
         if (_sideFlowColStart >= 0)
         {
-            if (ShouldClearSideFlow(_sideFlowRowEnd, row)) { _sideFlowColStart = -1; }
-            else if (ShouldReindentForSideFlow(_sideFlowRowStart, row))
+            if (--_sideFlowLinesLeft <= 0) { _sideFlowColStart = -1; }
+            else
             {
                 try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
                 PaintWindow0Rows(row, row, _sideFlowColStart);
@@ -1146,8 +1150,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 {
                     var cellWidth   = Math.Max(1, (composed.Width + FontPixelWidth - 1) / FontPixelWidth);
                     var rowAfter    = IoTrace.SafeCursorTop();
-                    var rowsOccupied = Math.Max(1, rowAfter - row);
-                    _maxWin0Row = Math.Max(_maxWin0Row, rowAfter - 1);
+                    var useSixelRows = ShouldUseSixel() && _lastPicRows > 0;
+                    var rowsOccupied = useSixelRows ? _lastPicRows : Math.Max(1, rowAfter - row);
+                    if (useSixelRows) row = _lastPicTopRow; // Bug #94: row after scroll
+                    _maxWin0Row = Math.Max(_maxWin0Row, useSixelRows ? row + rowsOccupied - 1 : rowAfter - 1);
                     // Bug #77 (last gap): PositionCursor already painted the
                     // picture''s FIRST row left of it before the picture was
                     // rendered -- but a multi-row picture (e.g. pic=216, the
@@ -1160,7 +1166,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     // col..edge (this picture''s own columns), never touching
                     // startCol..col where the picture pixels actually sit.
                     if (rowsOccupied > 1)
-                        PaintWindow0Rows(row + 1, rowAfter - 1, GetWindowRawOriginCol(0), col);
+                        PaintWindow0Rows(row + 1, row + rowsOccupied - 1, GetWindowRawOriginCol(0), col);
                     var sideFlowCol = col + cellWidth;
                     // Only flow text beside the picture if that leaves a reasonably
                     // usable column count -- a near-full-width banner/title image
@@ -1170,8 +1176,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     {
                         _sideFlowColStart = sideFlowCol;
                         _sideFlowRowStart = row;
-                        _sideFlowRowEnd   = rowAfter - 1;
-                        Console.Write($"\x1b[{rowsOccupied}A\x1b[{sideFlowCol}C");
+                        _sideFlowRowEnd   = row + rowsOccupied - 1;
+                        _sideFlowLinesLeft = rowsOccupied;
+                        Console.Write($"\x1b[{row + 1};{sideFlowCol + 1}H");
                         Console.Out.Flush();
                         try { Console.SetCursorPosition(sideFlowCol, row); } catch { }
                         _column = 0;
@@ -1865,6 +1872,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // the terminal placed it after the Sixel; we need to move BELOW the
         // image so subsequent text output doesn't overwrite it.
         var (c, r) = ClampToBuffer(0, startRow + rowsOccupied);
+        _lastPicRows = rowsOccupied;
+        _lastPicTopRow = startRow + rowsOccupied > r ? Math.Max(0, r - rowsOccupied + 1) : startRow;
         Console.Write($"\x1b[{r + 1};{c + 1}H");
         Console.Out.Flush();
         // Sync the Win32 cursor so that IoTrace.SafeCursorTop() and any
