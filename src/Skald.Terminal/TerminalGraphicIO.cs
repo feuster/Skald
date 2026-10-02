@@ -532,7 +532,21 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     public TerminalGraphicIO(InterpreterConfig? config = null)
-        : base(config) { }
+        : base(config)
+    {
+        // Bug #96: cells exposed by a scroll come back in the terminal's own default
+        // background (204 grey). Set the terminal default bg (OSC 11) to the game bg so
+        // they match (WinFrotz: uniform 181); restored on exit (OSC 111).
+        if (!Console.IsOutputRedirected)
+        {
+            var hex = GetEffectiveThemeColors().bg.TrimStart('#');
+            if (hex.Length == 6)
+            {
+                Console.Write($"\x1b]11;rgb:{hex[..2]}/{hex[2..4]}/{hex[4..]}\x1b\\");
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => Console.Write("\x1b]111\x1b\\");
+            }
+        }
+    }
 
     /// <summary>
     /// Bug #67: WinFrotz (and every other real v6 interpreter) renders Zork
@@ -551,7 +565,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// colour against the new light background.
     /// </summary>
     protected override (string fg, string bg) GetEffectiveThemeColors() =>
-        _config.Theme == "default" ? ("#1A1A1A", "#B6B6B6") : base.GetEffectiveThemeColors();
+        _config.Theme == "default" ? ("#1A1A1A", "#B5B5B5") : base.GetEffectiveThemeColors();
 
     /// <summary>
     /// Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5): DECSTBM (see
@@ -610,6 +624,14 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override void BeforeBlockingRead()
     {
         if (_window7History.Count == 0) return;
+        // Bug #96: strips left/right of window 0 (under the pillars' transparent pixels) keep
+        // the terminal's default bg after scrolls -> repaint with the game bg before the replay.
+        if (_scrollRegionTopRow is int sTop && GetWindowDeclaredRightEdgeCol(0) is int rEdge)
+        {
+            var lastRow = Math.Max(sTop, Console.WindowTop + Console.WindowHeight - 1);
+            PaintWindow0Rows(sTop, lastRow, 0, GetWindowRawOriginCol(0));
+            PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
+        }
         var savedActiveWindow = _activeWindow;
         var savedColumn = _column;
         var (savedRealCol, savedRealRow) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
@@ -2042,12 +2064,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     public void ScrollWindowPixels(int window, int pixels)
     {
-        // Approximate upward scroll: positive pixels → scroll up
-        if (pixels > 0)
-        {
-            var lines = Math.Max(1, pixels / 16);
-            for (var i = 0; i < lines; i++)
-                Console.WriteLine();
-        }
+        // Bug #97: scroll the window's content up by whole text lines (SU honours the DECSTBM
+        // scroll region = window 0) regardless of where the cursor is; the old code wrote
+        // newlines at the cursor (no scroll unless on the last row) with a wrong /16 divisor.
+        if (pixels <= 0 || Console.IsOutputRedirected) return;
+        var lines = Math.Max(1, (int)Math.Round(pixels / (double)FontPixelHeight));
+        var (cc, cr) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
+        Console.Write($"\x1b[{lines}S\x1b[{cr + 1};{cc + 1}H");
+        if (_maxWin0Row >= 0) _maxWin0Row = Math.Max(-1, _maxWin0Row - lines);
+        if (IoTrace.Enabled) IoTrace.Log($"ScrollWindowPixels win={window} pixels={pixels} lines={lines}");
+        var bottom = Console.WindowTop + Console.WindowHeight - 1;
+        PaintWindow0Rows(Math.Max(0, bottom - lines + 1), bottom - 1, GetWindowRawOriginCol(0));
     }
 }
