@@ -1042,7 +1042,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         _layout = windows;
         if (IoTrace.Enabled)
             foreach (var w in windows)
-                IoTrace.Log($"ApplyWindowLayout win={w.Window} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width} (cells: row={(w.Y - 1) / FontPixelHeight} col={(w.X - 1) / FontPixelWidth} rows={Math.Max(1, w.Height / FontPixelHeight)} cols={Math.Max(1, w.Width / FontPixelWidth)})");
+                IoTrace.Log($"ApplyWindowLayout win={w.Window} LM={w.LeftMargin} RM={w.RightMargin} Y={w.Y} X={w.X} Height={w.Height} Width={w.Width} (cells: row={(w.Y - 1) / FontPixelHeight} col={(w.X - 1) / FontPixelWidth} rows={Math.Max(1, w.Height / FontPixelHeight)} cols={Math.Max(1, w.Width / FontPixelWidth)})");
 
         // Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5) -- EXPERIMENT, not yet
         // confirmed safe to keep: window 7's banner/pillar decoration and

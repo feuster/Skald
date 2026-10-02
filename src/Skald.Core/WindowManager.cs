@@ -225,10 +225,12 @@ public sealed class WindowManager
         return result;
     }
 
-    /// <summary>Frotz countdown(): every newline in a window (explicit or wrapped) decrements P_INTERRUPT; the interrupt routine (P_NL_ROUTINE) is not executed, our side-flow emulation resets margins itself.</summary>
-    public void CountNewline(int window)
+    /// <summary>Frotz countdown(): every newline in a window (explicit or wrapped) decrements P_INTERRUPT; returns the packed newline-interrupt routine (P_NL_ROUTINE) when the counter hits zero, else 0.</summary>
+    public int CountNewline(int window)
     {
-        if (window < 0 || window >= WindowCount) return;
-        if (_props[window][P_INTERRUPT] > 0) _props[window][P_INTERRUPT]--;
+        if (window < 0 || window >= WindowCount) return 0;
+        if (_props[window][P_INTERRUPT] != 0 && --_props[window][P_INTERRUPT] == 0)
+            return _props[window][P_NL_ROUTINE];
+        return 0;
     }
 }

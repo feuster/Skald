@@ -1,4 +1,4 @@
-using Skald.IO;
+﻿using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -1431,6 +1431,24 @@ public sealed class ExecutionLoop
     }
 
     private static Result<bool> Continue() => Result<bool>.Ok(true);
+
+    private bool _inInterrupt;
+
+    /// <summary>Frotz direct_call: runs a packed routine to completion from host code (newline interrupt), then restores PC.</summary>
+    public void CallInterrupt(int packed)
+    {
+        if (packed == 0 || _inInterrupt) return;
+        _inInterrupt = true;
+        try
+        {
+            var depth = _stack.FrameDepth; var savedPC = PC;
+            EnterRoutine(_mem.ResolveRoutineAddress((ushort)packed), Array.Empty<ushort>(), 0xFF);
+            for (var guard = 0; _stack.FrameDepth > depth && guard < 1_000_000; guard++)
+            { var r = Step(); if (!r.IsOk || !r.Value) break; }
+            PC = savedPC;
+        }
+        finally { _inInterrupt = false; }
+    }
 
     private Result<bool> EnterRoutine(int addr, ushort[] args, byte storeVar)
     {

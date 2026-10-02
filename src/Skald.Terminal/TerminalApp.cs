@@ -812,6 +812,7 @@ public class TerminalIO : IZMachineIO
         if (!_config.AllowGameColors) return;
         _currentFg     = foreground;
         _currentBg     = background;
+        if (IoTrace.Enabled) IoTrace.Log($"SetColor win={_activeWindow} fg={foreground.Hex ?? foreground.Index.ToString()} bg={background.Hex ?? background.Index.ToString()}");
         GameOwnsColors = true;
     }
 
