@@ -939,6 +939,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (window is -1 or -2) { _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
+        if (window is -1 or -2) { _outsideFilledHex = null; FillOutsideGameArea(); } // Bug #100: Rest-Flaeche nach Vollbild-Clear (Restart) neu fuellen
     }
 
     /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
