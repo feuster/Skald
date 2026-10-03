@@ -777,6 +777,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             // Per spec: in V6, row=-1 turns the cursor off; row=-2 (column
             // usually 0) turns it back on. Neither is a position request.
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor RAW row={row} col={column} fpw={FontPixelWidth} fph={FontPixelHeight}");
             if (row == -1) { Console.CursorVisible = false; return; }
             if (row == -2) { Console.CursorVisible = true; return; }
 
@@ -794,7 +795,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // the game now sends e.g. row=9 col=129, which previously (unconverted)
             // resolved to target=(119,8) — eight rows deep into window 0's text
             // instead of the status line.
-            row = (row - 1) / FontPixelHeight + 1;
+            // Bug #101: Fenster-1-Text (Statuszeile) rundet auf die naechste Zelle statt abzuschneiden (y=15/36 -> Zeile 1/2 statt 0/1), WinFrotz-Position
+            row = _activeWindow == 1 ? (int)Math.Round((row - 1) / (double)FontPixelHeight, MidpointRounding.AwayFromZero) + 1 : (row - 1) / FontPixelHeight + 1;
             // Bug #62: determine the RIGHT-EDGE convention from the sign of the
             // RAW column value, before dividing by FontPixelWidth. Truncating
             // integer division rounds any negative magnitude smaller than
