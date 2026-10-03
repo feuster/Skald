@@ -622,7 +622,7 @@ public class TerminalIO : IZMachineIO
     {
         FlushWordBuffer();
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
-        Console.Write('\n');
+        _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
         _transcript?.WriteLine();
@@ -645,7 +645,7 @@ public class TerminalIO : IZMachineIO
             var width = Math.Max(1, GetEffectiveWidth());
             if (text[i] == '\n')
             {
-                Console.Write('\n');
+                _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
                 _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
                 i++;
@@ -662,7 +662,7 @@ public class TerminalIO : IZMachineIO
             if (_column > 0 && _column + (wordEnd - i) > width)
             {
                 if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked WRAP col={_column} width={width} real={IoTrace.Cursor()}");
-                Console.Write('\n');
+                _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
                 _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
                 width = Math.Max(1, GetEffectiveWidth());
@@ -679,7 +679,7 @@ public class TerminalIO : IZMachineIO
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width) { Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
+            if (_column >= width) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
             i = spaceEnd;
         }
     }
@@ -701,6 +701,7 @@ public class TerminalIO : IZMachineIO
     /// for as long as the new row is still within that picture''s row span.
     /// </summary>
     protected int _prevLineCol;
+    protected int _rowBeforeBreak = -1;
     protected virtual void AfterLineBreak() { }
 
     /// <summary>

@@ -143,8 +143,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         NewlineObserver?.Invoke(_activeWindow);
         if (_activeWindow != 0) return;
+        // Bug #99: cursor did not advance => terminal scrolled 1 line, shifting used rows up
+        if (_rowBeforeBreak >= 0 && IoTrace.SafeCursorTop() == _rowBeforeBreak && _maxWin0Row >= 0) _maxWin0Row--;
         // Bug #98: after a line break the cursor row is still EMPTY; last used row is one above.
-        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0));
+        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0)); if (IoTrace.Enabled) IoTrace.Log($"AfterLineBreak maxRow={_maxWin0Row} cur={IoTrace.SafeCursorTop()} prevCol={_prevLineCol}");
         var row = IoTrace.SafeCursorTop();
         if (_sideFlowColStart >= 0)
         {
@@ -844,7 +846,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var targetCol = Math.Max(0, colOrigin + column - 1);
             var targetRow = Math.Max(0, EffectiveScreenTopRow() + rowOrigin + row - 1);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
-            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={EffectiveScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            if (IoTrace.Enabled) IoTrace.Log($"SetCursor(v6) win={_activeWindow} row={row} col={column} origin=({rowOrigin},{colOrigin}) screenTop={EffectiveScreenTopRow()} -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()} maxRow={_maxWin0Row}");
             // Bug #77: read the row we're jumping FROM before moving, so any
             // window-0 rows this jump skips over (e.g. the gap between an
             // inline picture's last row and the next @set_cursor-positioned
@@ -1314,7 +1316,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (_activeWindow == 0)
                 targetRow = ClampTargetRowPastHighWaterMark(targetRow, _maxWin0Row);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
-            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()}");
+            if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()} maxRow={_maxWin0Row}");
             // Bug #46 root-cause fix: mixing Win32 SetConsoleCursorPosition with
             // VT (Sixel) pipe output creates a race condition in Windows Terminal.
             // Win32 API calls and stdout pipe bytes flow through TWO SEPARATE
