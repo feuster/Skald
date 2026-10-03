@@ -739,6 +739,7 @@ public sealed class ExecutionLoop
     {
         _io.SetWindow(ops[0]);
         Windows?.SetActive(ops[0]);
+        ApplyTextStyle();
         TraceLog?.Invoke($"Op_SetWindow win={ops[0]}");
         return Continue();
     }
@@ -763,7 +764,14 @@ public sealed class ExecutionLoop
         Windows?.SetCursor(row, col);
         return Continue();
     }
-    private Result<bool> Op_SetTextStyle(ushort[] ops) { _io.SetTextStyle((TextStyle)ops[0]); return Continue(); }
+    private ushort _userTextStyle;
+    // Bug #98: Frotz refresh_text_style = set_text_style OR window prop 10 of the active window (bold room heading).
+    private void ApplyTextStyle()
+    {
+        var ws = Windows is null ? 0 : Windows.Get(Windows.Active, Skald.Graphics.WindowManager.P_TEXT_STYLE);
+        _io.SetTextStyle((TextStyle)(_userTextStyle | (ushort)(ws & 0xF)));
+    }
+    private Result<bool> Op_SetTextStyle(ushort[] ops) { _userTextStyle = ops[0]; ApplyTextStyle(); return Continue(); }
     private Result<bool> Op_InputStream(ushort[] ops)
     {
         // input_stream number (§10.3)
@@ -1375,6 +1383,7 @@ public sealed class ExecutionLoop
     private Result<bool> Op_PutWindProp(ushort[] ops)
     {
         Windows?.Set((int)ops[0], (int)ops[1], (int)(short)ops[2]);
+        if (ops[1] == Skald.Graphics.WindowManager.P_TEXT_STYLE) ApplyTextStyle();
         NotifyLayout();
         return Continue();
     }

@@ -623,7 +623,7 @@ public class TerminalIO : IZMachineIO
         FlushWordBuffer();
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
         Console.Write('\n');
-        _column = 0;
+        _prevLineCol = _column; _column = 0;
         AfterLineBreak();
         _transcript?.WriteLine();
     }
@@ -646,7 +646,7 @@ public class TerminalIO : IZMachineIO
             if (text[i] == '\n')
             {
                 Console.Write('\n');
-                _column = 0;
+                _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
                 i++;
                 continue;
@@ -663,7 +663,7 @@ public class TerminalIO : IZMachineIO
             {
                 if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked WRAP col={_column} width={width} real={IoTrace.Cursor()}");
                 Console.Write('\n');
-                _column = 0;
+                _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
                 width = Math.Max(1, GetEffectiveWidth());
             }
@@ -679,7 +679,7 @@ public class TerminalIO : IZMachineIO
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width) { Console.Write('\n'); _column = 0; AfterLineBreak(); }
+            if (_column >= width) { Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
             i = spaceEnd;
         }
     }
@@ -700,6 +700,7 @@ public class TerminalIO : IZMachineIO
     /// reposition the cursor to the right of an active inline picture instead,
     /// for as long as the new row is still within that picture''s row span.
     /// </summary>
+    protected int _prevLineCol;
     protected virtual void AfterLineBreak() { }
 
     /// <summary>
@@ -748,8 +749,8 @@ public class TerminalIO : IZMachineIO
                                && _currentFg.Index == 1
                                && _currentBg.Index == 1))
         {
-            if (IoTrace.Enabled) IoTrace.Log($"WriteStyled FASTPATH len={text.Length}");
-            Console.Write(text);
+            if (IoTrace.Enabled) IoTrace.Log($"WriteStyled FASTPATH len={text.Length} style={_currentStyle} supportsColor={SupportsColor}");
+            if ((_currentStyle & TextStyle.Bold) != 0 && !Console.IsOutputRedirected) Console.Write("\x1b[1m" + text + "\x1b[22m"); else Console.Write(text);
             return;
         }
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyled MARKUPPATH len={text.Length} style={_currentStyle} fgIdx={_currentFg.Index} fgHex={_currentFg.Hex} bgIdx={_currentBg.Index} bgHex={_currentBg.Hex}");
@@ -805,7 +806,7 @@ public class TerminalIO : IZMachineIO
         }
     }
 
-    public void SetTextStyle(TextStyle style) => _currentStyle = style;
+    public void SetTextStyle(TextStyle style) { if (IoTrace.Enabled) IoTrace.Log($"SetTextStyle win={_activeWindow} style={style}"); if (style != _currentStyle) FlushWordBuffer(); _currentStyle = style; }
 
     public void SetColor(ZColor foreground, ZColor background)
     {

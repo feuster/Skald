@@ -1,4 +1,4 @@
-# CLAUDE.md — Skald Z-Machine Interpreter
+﻿# CLAUDE.md — Skald Z-Machine Interpreter
 
 > Vollständige Projektspezifikation, Architekturentscheidungen, Implementierungsdetails,
 > Bug-Historie und Umgebungs-Erkenntnisse des Skald-Projekts.
@@ -133,9 +133,9 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
 **Tests: 330/330 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: `044ec0f`;
-Arbeit der Sitzung 2026-09-30 (Bugs #87-#92) ist ggf. noch UNCOMMITTED -> zuerst `git status`.
+Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 
-**Bugs #87-#97 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
+**Bugs #87-#98 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
 - **#87 Header 0x26/0x27 vertauscht:** v6: 0x26 = Font-HOEHE, 0x27 = Font-BREITE (Frotz `H_FONT_HEIGHT=38`).
   Fiel nicht auf, solange beide 8 waren. Behebt rechtsbuendige Statuszeile ("Score:", "Flatheadia").
 - **#88 Echte Fontgroesse + uniforme Bildskalierung:** `FontPixelWidth/Height` = `GetRealFontPixelSize()`
@@ -157,6 +157,9 @@ Arbeit der Sitzung 2026-09-30 (Bugs #87-#92) ist ggf. noch UNCOMMITTED -> zuerst
 - **#95 Newline-Interrupt:** `ExecutionLoop.CallInterrupt` (Frotz direct_call) fuehrt P_NL_ROUTINE aus, wenn `WindowManager.CountNewline` 0 erreicht -> Spiel setzt `set_margins 0 0` zurueck (linker Rand wie WinFrotz).
 - **#96 Flaechenfarbe:** Spielgrau `#B5B5B5` (=181 wie WinFrotz); OSC 11 setzt Terminal-Default-bg (Ende: OSC 111); Streifen neben Fenster 0 werden vor Pillar-Replay (`BeforeBlockingRead`) neu gefuellt.
 - **#97 scroll_window:** `ScrollWindowPixels` nutzt `ESC[nS` (Zeilen = Pixel/FontPixelHeight), fuehrt `_maxWin0Row` nach. **OFFEN:** nach `>look` bleibt eine Leerzeile hellgrau (204 = 255*0.8) zwischen Echo und Raumueberschrift, 1 Leerzeile zu viel vor dem Icon, Ueberschrift nicht fett (WinFrotz). Trace: Vollbild-Sixel (960x600) wird nach `>` neu gerendert; Verdacht Sixel-Hintergrund/Zeilenhoehe dort.
+
+- **#98 Stil/Flaeche/Leerzeile:** (a) `ExecutionLoop.ApplyTextStyle` = set_text_style OR Fensterprop 10 (Frotz `refresh_text_style`) bei set_window/put_wind_prop -> Raumueberschrift Bold. (b) `TerminalIO.SetTextStyle` leert Wortpuffer vor Stilwechsel; FASTPATH (SupportsColor=false im wt-Testlauf) schreibt Bold per `ESC[1m..ESC[22m`. (c) `BeforeBlockingRead` fuellt Zeilen unter dem Prompt mit Spielgrau (kein 204-Streifen mehr). (d) `_maxWin0Row` in `AfterLineBreak` = Cursorzeile-1 wenn die beendete Zeile Text hatte (`_prevLineCol`) -> Icon direkt unter Ueberschrift (vorher 1 Leerzeile zu viel).
+- **OFFEN (nach #98):** (1) Spiel setzt vor der Ueberschrift 1 Leerzeile weniger als WinFrotz: Icon-Hoehe 117px/19px-Zellen vs. Spielannahme (FontPixelHeight 20) -> evtl. Screenshot-DPI vs. echte Zellgroesse pruefen. (2) Proportionalschrift in WinFrotz, Terminal nur Monospace (nicht behebbar). (3) hellgraue Leerzeile nach `>look` (siehe #97).
 
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden

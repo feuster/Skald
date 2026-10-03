@@ -143,7 +143,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         NewlineObserver?.Invoke(_activeWindow);
         if (_activeWindow != 0) return;
-        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop());
+        // Bug #98: after a line break the cursor row is still EMPTY; last used row is one above.
+        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0));
         var row = IoTrace.SafeCursorTop();
         if (_sideFlowColStart >= 0)
         {
@@ -631,6 +632,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var lastRow = Math.Max(sTop, Console.WindowTop + Console.WindowHeight - 1);
             PaintWindow0Rows(sTop, lastRow, 0, GetWindowRawOriginCol(0));
             PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
+            // Bug #98: rows below the prompt were never written -> terminal default grey (204); paint game bg.
+            PaintWindow0Rows(Math.Max(sTop, IoTrace.SafeCursorTop() + 1), lastRow, GetWindowRawOriginCol(0), rEdge);
         }
         var savedActiveWindow = _activeWindow;
         var savedColumn = _column;
