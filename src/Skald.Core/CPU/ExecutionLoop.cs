@@ -429,7 +429,7 @@ public sealed class ExecutionLoop
     {
         Output(_text.Decode(PC, out var end));
         PC = end;
-        _io.PrintLine();
+        NewLine();
         return DoReturn(1);
     }
 
@@ -535,7 +535,7 @@ public sealed class ExecutionLoop
         return Continue();
     }
 
-    private Result<bool> Op_NewLine()    { _io.PrintLine(); return Continue(); }
+    private Result<bool> Op_NewLine()    { NewLine(); return Continue(); }
     private Result<bool> Op_ShowStatus() { UpdateStatusLine(); return Continue(); }
 
     private Result<bool> Op_Verify()
@@ -1039,7 +1039,7 @@ public sealed class ExecutionLoop
             Output(sb.ToString());
             if (row < height - 1)
             {
-                _io.PrintLine();
+                NewLine();
                 ptr += skip;
             }
         }
@@ -1477,6 +1477,13 @@ public sealed class ExecutionLoop
         for (var i = 0; i < localCount; i++) _stack.SetLocal(i + 1, locals[i]);
         PC = addr;
         return Continue();
+    }
+
+    /// <summary>new_line honouring output streams (3=memory, 1=screen); ZorkZero r0012 hides the echo newline via output_stream -1.</summary>
+    private void NewLine()
+    {
+        if ((_outputStreams & 0x04) != 0 && _stream3.Count > 0) { Output("\n"); return; }
+        if ((_outputStreams & 0x01) != 0) _io.PrintLine();
     }
 
     private void Output(string text)

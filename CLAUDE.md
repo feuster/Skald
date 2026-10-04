@@ -132,40 +132,11 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Tests: 330/330 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: `044ec0f`;
+**Tests: 330/330 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 
-**Bugs #87-#98 (WinFrotz-Pixelvergleich, Referenz `ClaudeTools\winfrotz-reference-banquethall.png`):**
-- **#87 Header 0x26/0x27 vertauscht:** v6: 0x26 = Font-HOEHE, 0x27 = Font-BREITE (Frotz `H_FONT_HEIGHT=38`).
-  Fiel nicht auf, solange beide 8 waren. Behebt rechtsbuendige Statuszeile ("Score:", "Flatheadia").
-- **#88 Echte Fontgroesse + uniforme Bildskalierung:** `FontPixelWidth/Height` = `GetRealFontPixelSize()`
-  (10x20). `PicPixelScale` = `min(erfx,erfy)` wie WinFrotz `CalcScalingERF`. `ScreenWidth` (TerminalGraphicIO)
-  auf `resoW*erf/FontW` begrenzt (96 statt 120 Spalten); `SetPictureReference` wird VOR
-  `WriteInterpreterHeader` aufgerufen (Boot/Restart), sonst falsche Header-Breite.
-- **#89 Newline-Countdown (Frotz `countdown()`):** Fensterprop 9 (`P_INTERRUPT`) wird bei JEDEM Zeilenumbruch
-  (explizit + Wortumbruch) dekrementiert (`IGraphicIO.NewlineObserver` -> `WindowManager.CountNewline`, Hook
-  in `AfterLineBreak`). Spiel-Routine r0552 gibt Leerzeilen = Prop 9 aus; vorher 6-11 Leerzeilen nach dem
-  Icon-Absatz, jetzt 1 (WinFrotz 1-2). Interrupt-Routine (Prop 8) wird NICHT ausgefuehrt.
-- **#90 Sixel-Exaktpalette:** `SixelEncoder.Encode(..., exactPalette=true)`: Bilder mit <=200 Farben behalten
-  echte Farben (Quantisierung machte Grau 181 -> 204).
-- **#91 Gamma 0,822 auf Bilder** (`ApplyWinFrotzGamma`): WinFrotz hellt Blorb-Palette auf ((102,34,0) ->
-  (120,49,0)); Banner-Farben jetzt +-1 zur Referenz.
-- **#92 Restflaeche rechts der Spielbreite** (`FillOutsideGameArea`): mit Fenster-0-Hintergrund gefuellt
-  (182,182,182), keine hellere Flaeche mehr.
-- **#93 Zeilenumbruch-Breite aus echter Zeilenstart-Spalte:** `GetEffectiveWidth` (TerminalGraphicIO) nutzt `SafeCursorLeft()-_column` als Basis statt der Row-Span-Pruefung (veraltet nach Scroll) -> erste Zeile neben dem Seitenfluss-Icon laeuft nicht mehr unter die rechte Saeule. Commit `b3263a4`-Nachfolger.
-- **#94 Seitenfluss nach Terminal-Scroll:** `RenderSixel` merkt echte Icon-Oberkante (`_lastPicTopRow/_lastPicRows`); Einrueckung endet per Zeilenzaehler `_sideFlowLinesLeft` statt veralteter Zeilenindizes.
-- **#95 Newline-Interrupt:** `ExecutionLoop.CallInterrupt` (Frotz direct_call) fuehrt P_NL_ROUTINE aus, wenn `WindowManager.CountNewline` 0 erreicht -> Spiel setzt `set_margins 0 0` zurueck (linker Rand wie WinFrotz).
-- **#96 Flaechenfarbe:** Spielgrau `#B5B5B5` (=181 wie WinFrotz); OSC 11 setzt Terminal-Default-bg (Ende: OSC 111); Streifen neben Fenster 0 werden vor Pillar-Replay (`BeforeBlockingRead`) neu gefuellt.
-- **#97 scroll_window:** `ScrollWindowPixels` nutzt `ESC[nS` (Zeilen = Pixel/FontPixelHeight), fuehrt `_maxWin0Row` nach. **OFFEN:** nach `>look` bleibt eine Leerzeile hellgrau (204 = 255*0.8) zwischen Echo und Raumueberschrift, 1 Leerzeile zu viel vor dem Icon, Ueberschrift nicht fett (WinFrotz). Trace: Vollbild-Sixel (960x600) wird nach `>` neu gerendert; Verdacht Sixel-Hintergrund/Zeilenhoehe dort.
-
-- **#98 Stil/Flaeche/Leerzeile:** (a) `ExecutionLoop.ApplyTextStyle` = set_text_style OR Fensterprop 10 (Frotz `refresh_text_style`) bei set_window/put_wind_prop -> Raumueberschrift Bold. (b) `TerminalIO.SetTextStyle` leert Wortpuffer vor Stilwechsel; FASTPATH (SupportsColor=false im wt-Testlauf) schreibt Bold per `ESC[1m..ESC[22m`. (c) `BeforeBlockingRead` fuellt Zeilen unter dem Prompt mit Spielgrau (kein 204-Streifen mehr). (d) `_maxWin0Row` in `AfterLineBreak` = Cursorzeile-1 wenn die beendete Zeile Text hatte (`_prevLineCol`) -> Icon direkt unter Ueberschrift (vorher 1 Leerzeile zu viel).
-- **#99 Icon direkt unter Ueberschrift:** `_maxWin0Row` (High-Water-Mark Fenster 0) wurde nicht um 1 verringert, wenn ein Zeilenumbruch am unteren Konsolenrand das Terminal scrollt -> `ClampTargetRowPastHighWaterMark` schob das Icon eine Zeile zu tief (Leerzeile zwischen Ueberschrift und Icon). Fix: `TerminalIO._rowBeforeBreak` (vor jedem `Console.Write('\n')` gesetzt); `AfterLineBreak` dekrementiert `_maxWin0Row`, wenn der Cursor nicht weitergerueckt ist. Live gegen WinFrotz-Referenz verifiziert (330/330).
-- **#100 Grauer Streifen rechts neben dem Banner nach Restart:** `_outsideFilledHex`-Cache verhinderte das erneute Fuellen der Restflaeche nach `EraseWindow(-1/-2)`. Fix: Cache zuruecksetzen + `FillOutsideGameArea()` im Clear-Zweig. Live verifiziert (Restart ueber AutomationSocket: `restart`, `y`).
-- **#101 Banner-Text (Moves/Score/Raumname) zu hoch:** Spiel sendet Fenster-1-Pixelzeilen y=15/36 (Font 20px); Integer-Division schnitt auf Zeile 0/1 ab. Fix: fuer Fenster 1 `Math.Round` -> Zeile 1/2. Gemessen gegen WinFrotz-Referenz (Oberkante Versalien rel. Banner: Ref 19/~43 px, Skald 22/42). X: Rechtskante identisch, Linkskante ca. 5px links (Zellraster). `SetCursor RAW`-Trace-Zeile ergaenzt.
-- **#102 Weisser Texthintergrund (WT/pwsh mit Farben):** Spiel setzt fuer Fenster 0 `set_colour bg=9`; WinFrotz zeigt dort den Fensterhintergrund (Grau #B5B5B5), nicht Weiss. Fix: `TerminalApp.IsDefaultBackground(ZColor)` (virtual), in `TerminalGraphicIO` Index 9 -> Theme-Default. Test-Falle: `NO_COLOR=1` in der Claude-Shell -> Spectre ohne Farben, Bug unsichtbar; `launch-zz-verify.ps1` entfernt NO_COLOR, startet per `wt.exe pwsh`.
-- **#103 Rechte Saeule nicht buendig:** Bild-X (`draw_picture` x=850) wurde per Ganzzahldivision abgeschnitten (Spalte 84 statt 85). Fix: `Math.Round` in `PositionCursor` (nur X). Gemessen: Saeulenkante 880 = Bannerkante.
-- **#104 Abstand unter Intro-Icon:** WinFrotz meldet Schrifthoehe 23 (Banner-Zeilenabstand 24 = fontH+1; Skald 20/21), daher landet der Folgetext eine Zeile tiefer. Quelle: Windows-Frotz 1.25 (`Win/FrotzCore.cpp` `os_font_data`, ifarchive `WindowsFrotzSrc125.zip`); Spiel selbst sendet nur 2 Newlines. Heuristik: endet der Side-Flow auf der Leerzeile (`_prevLineCol==0`), eine zusaetzliche Leerzeile (inkl. `PaintWindow0Rows`). Raumicons unveraendert.
-- **Geprueft ohne Befund (Spiel-Schritte NE/S/look/inventory/restart):** Scrollen unter dem Banner, Raumicon-Wechsel, Kompass/Pfeil, Statuszeile links/rechts (Score rechtsbuendig). Offen: Extra-Abstand unter dem Intro-Icon (WinFrotz ca. 0,5 Zeile mehr), Regel unbekannt. (2) Proportionalschrift (WinFrotz): nur im Terminal ein Problem (nur Monospace, nicht behebbar), im Web-Client kein Problem (proportionale Schrift moeglich). (3) #97-Leerzeile nach `>look`: live geprueft 2026-10-03, NICHT mehr vorhanden (Flaeche durchgehend 181).
+**Bugs #87-#105 (WinFrotz-Pixelvergleich, Referenz ClaudeTools\winfrotz-reference-banquethall.png; Details in CLAUDE_HISTORY.md):** #87 Header 0x26/0x27; #88 echte Fontgroesse+uniforme Bildskalierung; #89 Newline-Countdown; #90 Sixel-Exaktpalette; #91 Gamma; #92 Restflaeche; #93-#95 Umbruch/Seitenfluss/Newline-Interrupt; #96 Spielgrau 181; #97 scroll_window; #98 Ueberschrift fett; #99 Icon unter Ueberschrift; #100-#104 Restart-Streifen, Bannertext, bg=9, Saeule, Intro-Abstand.
+- **#105 Leerzeile nach Eingabe-Echo:** Spiel r0012 gibt Echo+new_line mit output_stream -1 (nur Transkript) aus; Skald zeigte new_line/print_ret/print_table trotzdem. Fix: ExecutionLoop.NewLine() beachtet Stream 1/3; ReadLineInline-Enter setzt _column/_prevLineCol und ruft AfterLineBreak. Live gegen WinFrotz (NE/inventory/look) verifiziert.
 
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden

@@ -958,7 +958,8 @@ public class TerminalIO : IZMachineIO
             switch (key.Key)
             {
                 case ConsoleKey.Enter:
-                    Console.WriteLine();
+                    _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.WriteLine();
+                    _prevLineCol = _column; _column = 0; AfterLineBreak();
                     var result = buf.ToString();
                     if (!string.IsNullOrWhiteSpace(result)) _history.Insert(0, result);
                     return result;
