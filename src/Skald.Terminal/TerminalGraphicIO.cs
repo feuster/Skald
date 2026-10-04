@@ -150,7 +150,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var row = IoTrace.SafeCursorTop();
         if (_sideFlowColStart >= 0)
         {
-            if (--_sideFlowLinesLeft <= 0) { _sideFlowColStart = -1; }
+            if (--_sideFlowLinesLeft <= 0)
+            {
+                _sideFlowColStart = -1;
+                // Bug #104: endet das Bild auf der Leerzeile (Absatztrenner), setzt WinFrotz (Schrifthoehe 23 statt 20) den Folgetext erst eine Zeile unter den Bildrand -> eine Zeile Abstand
+                if (_prevLineCol == 0)
+                {
+                    PaintWindow0Rows(row, row, GetWindowRawOriginCol(0));
+                    _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _column = 0;
+                    AfterLineBreak();
+                    return;
+                }
+            }
             else
             {
                 try { Console.SetCursorPosition(_sideFlowColStart, row); } catch { }
@@ -567,6 +578,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// background hex, which happens to be a comfortably dark, readable
     /// colour against the new light background.
     /// </summary>
+    /// <summary>Bug #102: ZorkZero setzt fuer Fenster 0 Hintergrund Index 9 (WinFrotz: Fensterhintergrund, hier Grau #B5B5B5) - nicht echtes Weiss.</summary>
+    protected override bool IsDefaultBackground(ZColor bg) => bg.Hex is null && bg.Index == 9 && _config.Theme == "default";
+
     protected override (string fg, string bg) GetEffectiveThemeColors() =>
         _config.Theme == "default" ? ("#1A1A1A", "#B5B5B5") : base.GetEffectiveThemeColors();
 
@@ -1299,7 +1313,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // Height, not by the Reso ratio) handles both cases correctly, since
             // the hardcoded constants are small enough that either formula lands
             // near column/row 0 anyway.
-            var sxv = x == 0 ? 0 : Math.Max(1, (x - 1) / FontPixelWidth + 1);
+            // Bug #103: Bild-X rundet auf die naechste Zelle (x=850 -> Spalte 85 statt 84): rechte Saeule buendig mit Banner-Aussenkante
+            var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round((x - 1) / (double)FontPixelWidth, MidpointRounding.AwayFromZero) + 1);
             var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
@@ -2053,7 +2068,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var cols  = Math.Max(1, width  / FontPixelWidth);
         var blank = new string(' ', cols);
         var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
-        var sxv = x == 0 ? 0 : Math.Max(1, (x - 1) / FontPixelWidth + 1);
+        // Bug #103: Bild-X rundet auf die naechste Zelle (x=850 -> Spalte 85 statt 84): rechte Saeule buendig mit Banner-Aussenkante
+            var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round((x - 1) / (double)FontPixelWidth, MidpointRounding.AwayFromZero) + 1);
         var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
         var startCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
         var startRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);

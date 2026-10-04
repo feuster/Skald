@@ -600,6 +600,9 @@ public class TerminalIO : IZMachineIO
 
     public virtual int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
     public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;
+    /// <summary>Bug #102: Hook - Hintergrundfarbe, die wie die Theme-Standardfarbe behandelt wird (Grafik-Spiele: Index 9 = Fensterhintergrund).</summary>
+    protected virtual bool IsDefaultBackground(ZColor bg) => false;
+
     public bool SupportsColor  => AnsiConsole.Profile.Capabilities.ColorSystem != ColorSystem.NoColors;
     public bool GameOwnsColors { get; set; }
 
@@ -784,7 +787,7 @@ public class TerminalIO : IZMachineIO
         var (defaultFg, defaultBg) = GetEffectiveThemeColors();
         var fgHex = _currentFg.Index > 1 || _currentFg.Hex != null
             ? _currentFg.ToCss().TrimStart('#') : defaultFg.TrimStart('#');
-        var bgHex = (_currentBg.Index > 1 || _currentBg.Hex != null) && _currentBg.Index != 1
+        var bgHex = (_currentBg.Index > 1 || _currentBg.Hex != null) && _currentBg.Index != 1 && !IsDefaultBackground(_currentBg)
             ? _currentBg.ToCss().TrimStart('#') : defaultBg.TrimStart('#');
 
         var parts = new System.Text.StringBuilder("[");
