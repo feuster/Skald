@@ -1152,6 +1152,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             {
                 img = RemapEgaKeyColours(img);
                 img = ApplyWinFrotzGamma(img);
+                if (_activeWindow == 0 && (_win0BgHex ?? GetEffectiveThemeColors().bg) is { Length: >= 7 } bgHex0) img = FlattenOnBackground(img, bgHex0);   // Bug #109: transparent pixels of inline icons would show the unpainted terminal default (204) under the sixel
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
@@ -1660,17 +1661,31 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         var p = (byte[])img.Pixels.Clone();
         var isMarker = img.Width == 10 && img.Height == 7;
+        var isRoomIcon = img.Width <= 32 && img.Height <= 32 && !isMarker;
         var isCompass = img.Width == 45 && img.Height == 40;   // gray = dark maroon there (petals, letters); icons keep gray
         for (var i = 0; i < p.Length; i += 4)
         {
             if (p[i + 3] == 0) continue;
             byte r = p[i], g = p[i + 1], b = p[i + 2];
-            if (r == 170 && g == 170 && b == 170) { if (isCompass) { p[i] = 68; p[i + 1] = 0; p[i + 2] = 0; } }
+            if (r == 170 && g == 170 && b == 170) { if (isCompass) { p[i] = 68; p[i + 1] = 0; p[i + 2] = 0; } else if (isRoomIcon) p[i + 3] = 0; }   // Bug #109: gray interior of room icons is transparent in WinFrotz (plain game bg)
             else if (r == 170 && g == 0 && b == 0 && isMarker) p[i + 3] = 0;
-            else if ((r == 170 && g == 170 && b == 0) || (r == 170 && g == 0 && b == 170)) { p[i] = 136; p[i + 1] = 68; p[i + 2] = 34; }
+            else if ((r == 170 && g == 170 && b == 0) || (r == 170 && g == 0 && b == 170)) { if (isRoomIcon) { p[i] = 102; p[i + 1] = 34; p[i + 2] = 0; } else { p[i] = 136; p[i + 1] = 68; p[i + 2] = 34; } }   // Bug #109: room icons (21x21) are dark brown 102,34,0 in WinFrotz, not medium brown
             else if (r == 0 && g == 170 && b == 170) { p[i] = 204; p[i + 1] = 136; p[i + 2] = 102; }
         }
         return new Skald.Sound.PngDecoder.PngImage(img.Width, img.Height, p);
+    }
+
+    private static Skald.Sound.PngDecoder.PngImage FlattenOnBackground(Skald.Sound.PngDecoder.PngImage im, string hex)
+    {
+        var rgb = Convert.ToInt32(hex.TrimStart('#'), 16);
+        byte br = (byte)(rgb >> 16), bg = (byte)(rgb >> 8), bb = (byte)rgb;
+        var p = (byte[])im.Pixels.Clone();
+        for (var i = 0; i + 3 < p.Length; i += 4)
+        {
+            if (p[i + 3] >= 128) { p[i + 3] = 255; continue; }
+            p[i] = br; p[i + 1] = bg; p[i + 2] = bb; p[i + 3] = 255;
+        }
+        return new Skald.Sound.PngDecoder.PngImage(im.Width, im.Height, p);
     }
 
     private static Skald.Sound.PngDecoder.PngImage ResizeBilinear(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)

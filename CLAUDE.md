@@ -142,6 +142,8 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 
 - **#108 Dunkler Fleck hinter Status-Text bei 100x25:** `SampleCanvasBg` mittelte die Zellfarbe (Banner-Kante/Schatten -> dunkler); jetzt dominante Farbe. 100x25 und 180x50 geprueft (Rest: duenne dunkle Linie unter "Moves:" = Banner-Schattenkante, kosmetisch).
 
+- **#109 Raum-Icons (21x21) vs. WinFrotz:** Quellfarbe Olive (170,170,0) wurde mittelbraun (136,68,34) statt dunkelbraun (102,34,0 -> Gamma 120,49,0) gemappt (`RemapEgaKeyColours`, `isRoomIcon`); Grau in Icons transparent. Transparente Icon-Pixel in Fenster 0 werden auf den Spielhintergrund abgeflacht (`FlattenOnBackground`), sonst schien das unbemalte Terminal-Standardgrau (204) durch das Sixel (obere Iconhaelfte heller). Pixelvergleich Banquet Hall (Referenz) + Kitchen: Farbe 120,48,0 vs 120,49,0, Fuellung 181. Hinweis: aktuelle lokale WinFrotz-Instanz rendert ohne Gamma (102,34,0) - massgeblich bleibt `winfrotz-reference-banquethall.png`.
+
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden
 `Skald`-Prozess beenden (DLL-Sperre). NIE ffmpeg beenden.
