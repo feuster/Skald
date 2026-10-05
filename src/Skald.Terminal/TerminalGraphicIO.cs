@@ -1009,16 +1009,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         if (_canvas == null || row < 0 || row >= CanvasRows || col < 0 || col >= _canvasCols) return null;
         int cw = _canvasCols * FontPixelWidth;
-        long sr = 0, sg = 0, sb = 0; var n = 0;
+        // Bug #108: dominant colour instead of the mean -- averaging a cell that straddles a banner edge/shadow
+        // gave a visibly darker box behind erased/overwritten status text (seen at 100x25).
+        var counts = new Dictionary<int, int>(); var n = 0;
         for (var y = 0; y < FontPixelHeight; y++)
         for (var x = 0; x < FontPixelWidth; x++)
         {
             var o = ((row * FontPixelHeight + y) * cw + col * FontPixelWidth + x) * 4;
             if (_canvas[o + 3] == 0) continue;
-            sr += _canvas[o]; sg += _canvas[o + 1]; sb += _canvas[o + 2]; n++;
+            var key = (_canvas[o] << 16) | (_canvas[o + 1] << 8) | _canvas[o + 2];
+            counts[key] = counts.GetValueOrDefault(key) + 1; n++;
         }
         if (n < FontPixelWidth * FontPixelHeight / 2) return null;
-        return ZColor.FromHex($"#{sr / n:X2}{sg / n:X2}{sb / n:X2}");
+        var best = counts.MaxBy(kv => kv.Value).Key;
+        return ZColor.FromHex($"#{best:X6}");
     }
 
     /// <summary>Schreibt Text mit dem Canvas-Hintergrund der jeweiligen Zelle (falls Bild darunter) als rohe

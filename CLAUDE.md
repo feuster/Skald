@@ -140,6 +140,8 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 
 - **#106 Saeulen fehlten bei 150x40:** Replay-Filter `startRow < top` verwarf Saeulen (Startzeile 6, Window-0-Top 7 wegen Rundung bei 4x-Skalierung) -> Toleranz 1 Zeile. **#107 Prompt/Eingabe-Drift (Scroll um 1 Zeile pro Render):** Sixel-Bild mit Hoehe 800px (nicht durch 6 teilbar) am Viewport-Boden wird vom Terminal aufgerundet -> scrollt; Bild jetzt auf Vielfaches von 6 gekuerzt. Beide bei 150x40 gegen 120x30 verifiziert (Test: `wt.exe --size 150,40 pwsh ...`; `App resize` greift nicht).
 
+- **#108 Dunkler Fleck hinter Status-Text bei 100x25:** `SampleCanvasBg` mittelte die Zellfarbe (Banner-Kante/Schatten -> dunkler); jetzt dominante Farbe. 100x25 und 180x50 geprueft (Rest: duenne dunkle Linie unter "Moves:" = Banner-Schattenkante, kosmetisch).
+
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden
 `Skald`-Prozess beenden (DLL-Sperre). NIE ffmpeg beenden.
