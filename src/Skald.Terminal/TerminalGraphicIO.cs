@@ -1667,7 +1667,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             if (p[i + 3] == 0) continue;
             byte r = p[i], g = p[i + 1], b = p[i + 2];
-            if (r == 170 && g == 170 && b == 170) { if (isCompass) { p[i] = 68; p[i + 1] = 0; p[i + 2] = 0; } else if (isRoomIcon) p[i + 3] = 0; }   // Bug #109: gray interior of room icons is transparent in WinFrotz (plain game bg)
+            if (r == 170 && g == 170 && b == 170) { if (isCompass || isMarker) { p[i] = 68; p[i + 1] = 0; p[i + 2] = 0; } else if (isRoomIcon) p[i + 3] = 0; }   // Bug #109: gray interior of room icons is transparent in WinFrotz (plain game bg)
             else if (r == 170 && g == 0 && b == 0 && isMarker) p[i + 3] = 0;
             else if ((r == 170 && g == 170 && b == 0) || (r == 170 && g == 0 && b == 170)) { if (isRoomIcon) { p[i] = 102; p[i + 1] = 34; p[i + 2] = 0; } else { p[i] = 136; p[i + 1] = 68; p[i + 2] = 34; } }   // Bug #109: room icons (21x21) are dark brown 102,34,0 in WinFrotz, not medium brown
             else if (r == 0 && g == 170 && b == 170) { p[i] = 204; p[i + 1] = 136; p[i + 2] = 102; }
@@ -1686,6 +1686,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             p[i] = br; p[i + 1] = bg; p[i + 2] = bb; p[i + 3] = 255;
         }
         return new Skald.Sound.PngDecoder.PngImage(im.Width, im.Height, p);
+    }
+
+    private static bool HasFewColours(Skald.Sound.PngDecoder.PngImage im, int max)
+    {
+        var set = new HashSet<int>(); var p = im.Pixels;
+        for (var i = 0; i + 3 < p.Length; i += 4) { if (p[i + 3] == 0) continue; set.Add((p[i] << 16) | (p[i + 1] << 8) | p[i + 2]); if (set.Count > max) return false; }
+        return true;
     }
 
     private static Skald.Sound.PngDecoder.PngImage ResizeBilinear(Skald.Sound.PngDecoder.PngImage img, int newW, int newH)
@@ -1895,7 +1902,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #81: bilinear, not point-sampling nearest-neighbour, for this
         // specific stretch -- see ResizeBilinear's own doc comment for the
         // full finding (ordered-dither Blorb art aliasing into visible bands).
-        if (targetW != src.Width || targetH != src.Height) renderImg = ResizeBilinear(src, targetW, targetH);
+        // Bug #110: small few-colour art (icons, drop caps) must keep its exact palette: bilinear blends create >200 colours,
+        // the Sixel encoder then falls back to the coarse cube and colours drift away from WinFrotz (e.g. 120,49,0 -> 107,64,20).
+        if (targetW != src.Width || targetH != src.Height)
+            renderImg = (src.Width <= 400 && src.Height <= 400 && HasFewColours(src, 16)) ? Resize(src, targetW, targetH) : ResizeBilinear(src, targetW, targetH);
 
         // Bug #107: Sixel bands are 6px high; an image reaching the viewport bottom whose height is not a multiple of 6
         // (e.g. 800px) is rounded UP by the terminal and scrolls the screen by one row per render (prompt/echo drift).
