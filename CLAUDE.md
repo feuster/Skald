@@ -138,6 +138,8 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Bugs #87-#105 (WinFrotz-Pixelvergleich, Referenz ClaudeTools\winfrotz-reference-banquethall.png; Details in CLAUDE_HISTORY.md):** #87 Header 0x26/0x27; #88 echte Fontgroesse+uniforme Bildskalierung; #89 Newline-Countdown; #90 Sixel-Exaktpalette; #91 Gamma; #92 Restflaeche; #93-#95 Umbruch/Seitenfluss/Newline-Interrupt; #96 Spielgrau 181; #97 scroll_window; #98 Ueberschrift fett; #99 Icon unter Ueberschrift; #100-#104 Restart-Streifen, Bannertext, bg=9, Saeule, Intro-Abstand.
 - **#105 Leerzeile nach Eingabe-Echo:** Spiel r0012 gibt Echo+new_line mit output_stream -1 (nur Transkript) aus; Skald zeigte new_line/print_ret/print_table trotzdem. Fix: ExecutionLoop.NewLine() beachtet Stream 1/3; ReadLineInline-Enter setzt _column/_prevLineCol und ruft AfterLineBreak. Live gegen WinFrotz (NE/inventory/look) verifiziert.
 
+- **#106 Saeulen fehlten bei 150x40:** Replay-Filter `startRow < top` verwarf Saeulen (Startzeile 6, Window-0-Top 7 wegen Rundung bei 4x-Skalierung) -> Toleranz 1 Zeile. **#107 Prompt/Eingabe-Drift (Scroll um 1 Zeile pro Render):** Sixel-Bild mit Hoehe 800px (nicht durch 6 teilbar) am Viewport-Boden wird vom Terminal aufgerundet -> scrollt; Bild jetzt auf Vielfaches von 6 gekuerzt. Beide bei 150x40 gegen 120x30 verifiziert (Test: `wt.exe --size 150,40 pwsh ...`; `App resize` greift nicht).
+
 **Test-Regel:** Layout IMMER auch NACH Eingaben (Scroll) pruefen: `look`/`wait` per AutomationSocket senden
 (`SKALD_AUTOMATION_PORT=5199`, Zeile Text -> "OK"), dann Screenshot. Vor `dotnet build` laufenden
 `Skald`-Prozess beenden (DLL-Sperre). NIE ffmpeg beenden.

@@ -671,7 +671,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // putting it back. Checking the START row rather than the
                 // picture's full extent sidesteps that 1-row edge case.
                 var (_, startRow) = PositionCursor(x, y);
-                if (_scrollRegionTopRow is int top && startRow < top) continue;
+                if (_scrollRegionTopRow is int top && startRow + 1 < top) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
                 DrawPicture(picNum, pngData, x, y);
             }
         }
@@ -1878,6 +1878,12 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // full finding (ordered-dither Blorb art aliasing into visible bands).
         if (targetW != src.Width || targetH != src.Height) renderImg = ResizeBilinear(src, targetW, targetH);
 
+        // Bug #107: Sixel bands are 6px high; an image reaching the viewport bottom whose height is not a multiple of 6
+        // (e.g. 800px) is rounded UP by the terminal and scrolls the screen by one row per render (prompt/echo drift).
+        // Crop to the largest multiple of 6 that still fits the visible rows.
+        var fitPx = Math.Max(6, (int)((Math.Max(1, Console.WindowHeight) - startRow) * realRowPx) / 6 * 6);
+        if (renderImg.Height > fitPx && startRow + rowsOccupied >= Console.WindowHeight)
+            renderImg = new Skald.Sound.PngDecoder.PngImage(renderImg.Width, fitPx, renderImg.Pixels[..(renderImg.Width * fitPx * 4)]);
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
 
         // The terminal positions sixel pixel data starting at the cursor's
