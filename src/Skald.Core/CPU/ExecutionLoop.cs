@@ -492,8 +492,8 @@ public sealed class ExecutionLoop
         {
             var storeVar = _mem.ReadByte(PC++).OrDefault(0);
             var ok       = OnRestore?.Invoke() ?? false;
-            // 2 = restored ok, 0 = failed; if ok, PC was already replaced by snapshot
-            _decoder.WriteVariable(storeVar, ok ? (ushort)2 : (ushort)0);
+            // 2 = restored ok (stored in @save's result variable at PC-1, Bug #111), 0 = failed (own variable)
+            _decoder.WriteVariable(ok ? _mem.ReadByte(PC - 1).OrDefault(0) : storeVar, ok ? (ushort)2 : (ushort)0);
             return Continue();
         }
     }
@@ -1144,8 +1144,11 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_SaveUndo()
     {
+        // Bug #111: read the store byte BEFORE the snapshot so the saved PC lies after the complete
+        // instruction; @restore_undo then finds the store variable at PC-1 (see Op_RestoreUndo).
+        var storeVar = _mem.ReadByte(PC++).OrDefault(0);
         var ok = OnSaveUndo?.Invoke() ?? false;
-        Store(ok ? (ushort)1 : (ushort)0);
+        _decoder.WriteVariable(storeVar, ok ? (ushort)1 : (ushort)0);
         return Continue();
     }
 
@@ -1158,7 +1161,9 @@ public sealed class ExecutionLoop
         var storeVar = _mem.ReadByte(PC++).OrDefault(0);
         var ok = OnRestoreUndo?.Invoke() ?? false;
         if (!ok) { _decoder.WriteVariable(storeVar, 0); return Continue(); }
-        _decoder.WriteVariable(storeVar, 2);
+        // Bug #111: success -> continue after @save_undo, whose result variable (byte at PC-1) receives 2
+        // (not restore_undo's own variable, which belongs to the discarded future).
+        _decoder.WriteVariable(_mem.ReadByte(PC - 1).OrDefault(0), 2);
         return Continue();
     }
 

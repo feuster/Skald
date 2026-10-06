@@ -208,5 +208,9 @@ public sealed class ClassicMachineIntegrationTests
         machine.Step();  // restore_undo → global 0 should be back to 10
 
         Assert.Equal(10, mem.ReadWord(GlobalsAddr).OrDefault(0));
+        // Bug #111: save_undo's result variable (global 1) must now hold 2; PC resumes after save_undo
+        Assert.Equal(2, mem.ReadWord(GlobalsAddr + 2).OrDefault(0));
+        machine.Step();  // add 10+10 again (not a garbage opcode)
+        Assert.Equal(20, mem.ReadWord(GlobalsAddr).OrDefault(0));
     }
 }

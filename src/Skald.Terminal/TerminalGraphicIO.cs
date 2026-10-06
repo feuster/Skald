@@ -923,7 +923,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var (win0OriginRow, _) = GetWindowOrigin(0);
             var minRow    = ScreenTopRow() + win0OriginRow;
             var targetRow = _savedWin0Row >= minRow ? _savedWin0Row : minRow;
-            var targetCol = _savedWin0Row >= minRow ? _savedWin0Col : 0;
+            var targetCol = _savedWin0Row >= minRow ? _savedWin0Col : GetWindowRawOriginCol(0); // Bug #112: Fensterursprung statt Spalte 0 (z.B. nach UNDO/Restart ohne set_cursor)
             // Use ANSI CUP (VT channel) rather than Console.SetCursorPosition
             // (Win32 channel): ConPTY does NOT propagate Win32 SetCursorPosition
             // back to the VT cursor, so text output would still start from the
@@ -952,7 +952,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
+        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
         if (window is -1 or -2) { _outsideFilledHex = null; FillOutsideGameArea(); } // Bug #100: Rest-Flaeche nach Vollbild-Clear (Restart) neu fuellen

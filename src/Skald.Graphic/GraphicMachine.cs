@@ -22,6 +22,9 @@ public sealed class GraphicMachine : MachinePluginBase
     private ZsciiEncoder?     _text;
     private DictionaryParser? _dict;
     private ExecutionLoop?    _loop;
+    private readonly List<MachineSnapshot> _undoStack = new();
+    private int _undoSlots = 50;
+    public void SetUndoSlots(int slots) => _undoSlots = slots;
     private Skald.Graphics.WindowManager?  _windows;
     private Skald.Sound.BlorbResourceMap?  _blorb;
 
@@ -107,6 +110,23 @@ public sealed class GraphicMachine : MachinePluginBase
         _loop       = new ExecutionLoop(_mem, _stack, _dispatcher, _objects,
                                         _text, _dict, _io, _sound);
         _loop.TraceLog = _traceLog;
+        _undoStack.Clear();
+        _loop.OnSaveUndo = () =>
+        {
+            if (_undoSlots <= 0) return false;
+            var s = CaptureSnapshot();
+            if (!s.IsOk) return false;
+            _undoStack.Add(s.Value!);
+            while (_undoStack.Count > _undoSlots) _undoStack.RemoveAt(0);
+            return true;
+        };
+        _loop.OnRestoreUndo = () =>
+        {
+            if (_undoStack.Count == 0) return false;
+            var s = _undoStack[^1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            return RestoreSnapshot(s).IsOk;
+        };
         // v6: InitialPC in the header is a PACKED routine address, not a byte
         // address (Z-Machine Standard 1.1 §5.2). Must be resolved before use.
         // ResolveRoutineAddress() yields the routine's HEADER address (the
@@ -234,6 +254,7 @@ public sealed class GraphicMachine : MachinePluginBase
 
     public override Result Restart()
     {
+        _undoStack.Clear();
         if (_mem is null || _stack is null || _loop is null)
             return Result.Fail("GraphicMachine not booted.");
 
