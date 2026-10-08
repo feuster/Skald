@@ -2037,6 +2037,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // order, with no Win32 channel interference (see Bug #46 fix). This
         // CUP is authoritative for THIS render call regardless of whatever
         // PositionCursor wrote earlier in the same unflushed buffer.
+        // Bug #119: with real-size icons the unused cell remainder was never written to and showed the terminal default bg (204) instead of the game bg; paint it first (sixel is transparent, P2=1)
+        if (smallIcon)
+        {
+            try
+            {
+                var (_, bgH) = GetEffectiveThemeColors(); var hx = bgH.TrimStart('#');
+                var cw = (renderImg.Width + FontPixelWidth - 1) / FontPixelWidth;
+                var pad = new string(' ', Math.Max(0, Math.Min(cw, Console.BufferWidth - startCol)));
+                var pb = new System.Text.StringBuilder($"\x1b[48;2;{Convert.ToInt32(hx[..2], 16)};{Convert.ToInt32(hx[2..4], 16)};{Convert.ToInt32(hx[4..6], 16)}m");
+                for (var pr = 0; pr < rowsOccupied; pr++) pb.Append($"\x1b[{startRow + pr + 1};{startCol + 1}H").Append(pad);
+                Console.Write(pb.ToString());
+            }
+            catch { }
+        }
         Console.Write($"\x1b[{startRow + 1};{startCol + 1}H");
         Console.Write(sixel);
         // Post-Sixel repositioning: also use CUP (not Win32) so this too goes
