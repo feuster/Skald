@@ -1,4 +1,4 @@
-using Skald.Config;
+﻿using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -1994,7 +1994,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // full finding (ordered-dither Blorb art aliasing into visible bands).
         // Bug #110: small few-colour art (icons, drop caps) must keep its exact palette: bilinear blends create >200 colours,
         // the Sixel encoder then falls back to the coarse cube and colours drift away from WinFrotz (e.g. 120,49,0 -> 107,64,20).
-        if (targetW != src.Width || targetH != src.Height)
+        // Bug #118: small few-colour icons keep real pixel size (square, no cell-rounding stretch to 70x80); the remainder becomes the gap to side-flow text like WinFrotz
+        var smallIcon = src.Width <= 400 && src.Height <= 400 && HasFewColours(src, 16);
+        if (!smallIcon && (targetW != src.Width || targetH != src.Height))
             renderImg = (src.Width <= 400 && src.Height <= 400 && HasFewColours(src, 16)) ? Resize(src, targetW, targetH) : ResizeBilinear(src, targetW, targetH);
 
         // Bug #107: Sixel bands are 6px high; an image reaching the viewport bottom whose height is not a multiple of 6
