@@ -1,4 +1,4 @@
-﻿using Skald.Config;
+using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -376,6 +376,34 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // turns.
     private readonly List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)> _window1TextHistory = new();
     private bool _isReplayingWindow7;
+    // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
+    // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
+    private WindowPictureBuffer? _pendingWin7Wb;
+
+    private void FlushPendingWin7()
+    {
+        if (_pendingWin7Wb is null) return;
+        var wb = _pendingWin7Wb;
+        _pendingWin7Wb = null;
+        var savedWindow = _activeWindow;
+        var savedColumn = _column;
+        var (rc, rr) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
+        try
+        {
+            _activeWindow = 7;
+            var (composed, col, row) = ComposeAndRender(7, wb);
+            if (IoTrace.Enabled) IoTrace.Log("FlushPendingWin7");
+            if (ShouldUseSixel()) RenderSixel(composed, col, row);
+            else RenderHalfBlock(composed, col, row);
+            RedrawWindow1Text();
+        }
+        finally
+        {
+            _activeWindow = savedWindow;
+            _column = savedColumn;
+            try { Console.SetCursorPosition(rc, rr); } catch { }
+        }
+    }
     private long _drawSeq;
 
     private int ScreenTopRow()
@@ -640,6 +668,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     protected override void BeforeBlockingRead()
     {
+        FlushPendingWin7();
         if (_window7History.Count == 0) return;
         // Bug #96: strips left/right of window 0 (under the pillars' transparent pixels) keep
         // the terminal's default bg after scrolls -> repaint with the game bg before the replay.
@@ -674,6 +703,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 if (_scrollRegionTopRow is int top && startRow + 1 < top) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
                 DrawPicture(picNum, pngData, x, y);
             }
+            FlushPendingWin7();
         }
         finally
         {
@@ -905,6 +935,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
         FlushWordBuffer();
+        if (_activeWindow == 7 && window != 7) FlushPendingWin7();
 
         // Save window 0 cursor whenever we leave window 0
         if (_activeWindow == 0 && window != 0)
@@ -1150,7 +1181,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             var img = Skald.Sound.PngDecoder.Decode(pngData);
             if (img is not null)
             {
-                img = RemapEgaKeyColours(img);
+                img = ApplyAdaptivePalette(img, picNum) ?? RemapEgaKeyColours(img);
                 img = ApplyWinFrotzGamma(img);
                 if (_activeWindow == 0 && (_win0BgHex ?? GetEffectiveThemeColors().bg) is { Length: >= 7 } bgHex0) img = FlattenOnBackground(img, bgHex0);   // Bug #109: transparent pixels of inline icons would show the unpainted terminal default (204) under the sixel
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
@@ -1166,9 +1197,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // SPECIFIC region just touched (a window can hold several),
                 // which ComposeAndRender needs to pick the right trigger.
                 var wb = UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
-                var (composed, col, row) = ComposeAndRender(_activeWindow, wb);
-                if (ShouldUseSixel()) RenderSixel(composed, col, row);
-                else RenderHalfBlock(composed, col, row);
+                var composed = img; var col = targetCol; var row = targetRow;
+                if (_activeWindow == 7)
+                {
+                    _pendingWin7Wb = wb;
+                }
+                else
+                {
+                    _pendingWin7Wb = null;
+                    (composed, col, row) = ComposeAndRender(_activeWindow, wb);
+                    if (ShouldUseSixel()) RenderSixel(composed, col, row);
+                    else RenderHalfBlock(composed, col, row);
+                }
                 // Bug #82: a picture composite is fully opaque pixel content
                 // and always visually wins over text characters previously
                 // written to the same screen cells -- redraw any tracked
@@ -1197,12 +1237,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // overlapping on one physical line.
                 if (_activeWindow == 0)
                 {
-                    var cellWidth   = Math.Max(1, (composed.Width + FontPixelWidth - 1) / FontPixelWidth);
+                    // Bug #113: icon merged with window-7 frame layers -> composed is a union (e.g. 960x600); use the icon's own size/position
+                    var isUnion = composed.Width > scaled.Width || composed.Height > scaled.Height;
+                    var cellWidth   = Math.Max(1, ((isUnion ? scaled.Width : composed.Width) + FontPixelWidth - 1) / FontPixelWidth);
                     var rowAfter    = IoTrace.SafeCursorTop();
-                    var useSixelRows = ShouldUseSixel() && _lastPicRows > 0;
-                    var rowsOccupied = useSixelRows ? _lastPicRows : Math.Max(1, rowAfter - row);
+                    var useSixelRows = !isUnion && ShouldUseSixel() && _lastPicRows > 0;
+                    var rowsOccupied = useSixelRows ? _lastPicRows : isUnion ? Math.Max(1, (scaled.Height + FontPixelHeight - 1) / FontPixelHeight) : Math.Max(1, rowAfter - row);
                     if (useSixelRows) row = _lastPicTopRow; // Bug #94: row after scroll
-                    _maxWin0Row = Math.Max(_maxWin0Row, useSixelRows ? row + rowsOccupied - 1 : rowAfter - 1);
+                    else if (isUnion) { row = targetRow; col = targetCol; }
+                    _maxWin0Row = Math.Max(_maxWin0Row, (useSixelRows || isUnion) ? row + rowsOccupied - 1 : rowAfter - 1);
                     // Bug #77 (last gap): PositionCursor already painted the
                     // picture''s FIRST row left of it before the picture was
                     // rendered -- but a multi-row picture (e.g. pic=216, the
@@ -1230,6 +1273,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                         Console.Write($"\x1b[{row + 1};{sideFlowCol + 1}H");
                         Console.Out.Flush();
                         try { Console.SetCursorPosition(sideFlowCol, row); } catch { }
+                        if (IoTrace.Enabled) IoTrace.Log($"SideFlow set row={row} sideCol={sideFlowCol} rowsOcc={rowsOccupied} realNow={IoTrace.Cursor()} lastPicTop={_lastPicTopRow} lastPicRows={_lastPicRows}");
                         _column = 0;
                     }
                     else
@@ -1657,6 +1701,43 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// tan; the tiny red 10x7 pic=481 marker is not visible at all. Exact-match only, so images
     /// without these EGA colours (banner, pillars, crest) are unaffected.
     /// </summary>
+    private readonly uint[] _screenPalette = new uint[16];
+    private IReadOnlySet<int> _adaptive = new HashSet<int>();
+
+    public void SetAdaptivePictures(IReadOnlySet<int> pictures)
+    {
+        _adaptive = pictures;
+        Array.Clear(_screenPalette);
+        if (IoTrace.Enabled) IoTrace.Log($"SetAdaptivePictures count={pictures.Count}");
+    }
+
+    /// <summary>
+    /// WinFrotz (FrotzGfx): indexed pictures write their palette into one shared 16-entry screen palette
+    /// when drawn; APal-listed ("adaptive") pictures have no palette of their own and are painted with
+    /// that shared palette. Returns null when not applicable (no APal / not an indexed PNG).
+    /// </summary>
+    private Skald.Sound.PngDecoder.PngImage? ApplyAdaptivePalette(Skald.Sound.PngDecoder.PngImage img, int picNum)
+    {
+        if (_adaptive.Count == 0 || img.Indices is null || img.Palette is null) return null;
+        if (!_adaptive.Contains(picNum))
+        {
+            var n = Math.Min(16, img.Palette.Length / 3);
+            for (var i = 0; i < n; i++)
+                _screenPalette[i] = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+            if (IoTrace.Enabled) IoTrace.Log($"ScreenPalette set by pic={picNum} idx6={_screenPalette[6]:X6} idx7={_screenPalette[7]:X6}");
+            return img;
+        }
+        var p = new byte[img.Pixels.Length];
+        for (var i = 0; i < img.Indices.Length; i++)
+        {
+            if (img.Pixels[i * 4 + 3] == 0) continue;
+            var c = _screenPalette[img.Indices[i] & 15];
+            p[i * 4] = (byte)(c >> 16); p[i * 4 + 1] = (byte)(c >> 8); p[i * 4 + 2] = (byte)c; p[i * 4 + 3] = 255;
+        }
+        if (IoTrace.Enabled) IoTrace.Log($"AdaptivePicture pic={picNum} idx6={_screenPalette[6]:X6}");
+        return new Skald.Sound.PngDecoder.PngImage(img.Width, img.Height, p);
+    }
+
     private static Skald.Sound.PngDecoder.PngImage RemapEgaKeyColours(Skald.Sound.PngDecoder.PngImage img)
     {
         var p = (byte[])img.Pixels.Clone();

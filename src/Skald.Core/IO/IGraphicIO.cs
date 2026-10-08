@@ -1,4 +1,4 @@
-﻿namespace Skald.IO;
+namespace Skald.IO;
 
 /// <summary>
 /// Extended IO interface for Z-Machine v6 pixel-based graphics.
@@ -45,6 +45,8 @@ public interface IGraphicIO : IZMachineIO
     /// the real display. Not called if the Blorb has no Reso chunk.
     /// </summary>
     void SetPictureReference(int resoWidth, int resoHeight) { }
+    /// <summary>Blorb APal chunk: picture numbers that have no palette of their own and are painted with the shared 16-colour screen palette (WinFrotz behaviour).</summary>
+    void SetAdaptivePictures(IReadOnlySet<int> pictures) { }
 
     /// <summary>Called with the active window for every line break (explicit or word-wrap), like Frotz countdown().</summary>
     Action<int>? NewlineObserver { get => null; set { } }

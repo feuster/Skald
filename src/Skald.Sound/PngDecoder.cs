@@ -18,6 +18,10 @@ public static class PngDecoder
         public int    Height   { get; }
         /// <summary>RGBA8888 pixels, row-major, top-to-bottom.</summary>
         public byte[] Pixels   { get; }
+        /// <summary>Palette index per pixel (colour type 3 only), else null.</summary>
+        public byte[]? Indices { get; init; }
+        /// <summary>RGB palette triples (colour type 3 only), else null.</summary>
+        public byte[]? Palette { get; init; }
 
         public PngImage(int w, int h, byte[] pixels)
         { Width = w; Height = h; Pixels = pixels; }
@@ -115,6 +119,7 @@ public static class PngDecoder
 
         // Convert to RGBA
         var pixels = new byte[width * height * 4];
+        var idxArr = (colourType == 3 && palette != null) ? new byte[width * height] : null;
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -126,10 +131,11 @@ public static class PngDecoder
                 pixels[dst + 1] = g;
                 pixels[dst + 2] = b;
                 pixels[dst + 3] = a;
+                if (idxArr != null) idxArr[y * width + x] = (byte)GetSample(scanlines, y, x, 0, width, bitDepth, 1);
             }
         }
 
-        return new PngImage(width, height, pixels);
+        return new PngImage(width, height, pixels) { Indices = idxArr, Palette = idxArr != null ? palette : null };
     }
 
     // ── Scanline reconstruction (PNG filter types 0–4) ────────────────────

@@ -1,4 +1,4 @@
-﻿using Skald.CPU;
+using Skald.CPU;
 using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
@@ -100,6 +100,7 @@ public sealed class GraphicMachine : MachinePluginBase
                 $"Story file is version {_mem.Header.Version}, expected 6.");
 
         if (_io is IGraphicIO gEarly && _blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0) gEarly.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
+        if (_io is IGraphicIO gAd && _blorb is not null) gAd.SetAdaptivePictures(_blorb.AdaptivePictures);
         WriteInterpreterHeader(_mem);
 
         _stack      = new ZStack();
@@ -261,6 +262,7 @@ public sealed class GraphicMachine : MachinePluginBase
         _mem.Reset();
         _stack.Reset();
         if (_io is IGraphicIO gEarly && _blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0) gEarly.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
+        if (_io is IGraphicIO gAd && _blorb is not null) gAd.SetAdaptivePictures(_blorb.AdaptivePictures);
         WriteInterpreterHeader(_mem);
         _loop.PC = _mem.ResolveRoutineAddress((ushort)_mem.Header.InitialPC) + 1;  // skip locals-count byte (see Boot())
         {

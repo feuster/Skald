@@ -20,6 +20,9 @@ public sealed class BlorbResourceMap
     public int ResoWidth  { get; private set; }
     /// <summary>Preferred screen height from Reso chunk (0 = not specified).</summary>
     public int ResoHeight { get; private set; }
+    private readonly HashSet<int> _adaptive = new();
+    /// <summary>Picture numbers listed in the APal chunk (palette-less pictures drawn with the shared screen palette).</summary>
+    public IReadOnlySet<int> AdaptivePictures => _adaptive;
 
     public bool HasSoundResources   => _sounds.Count   > 0;
     public bool HasPictureResources => _pictures.Count > 0;
@@ -181,6 +184,8 @@ public sealed class BlorbResourceMap
 
                 if (id == "Reso" && size >= 8)
                     map.ParseReso(data, body);
+                if (id == "APal")
+                    for (var q = 0; q + 4 <= size; q += 4) map._adaptive.Add(ReadBE32(data, body + q));
 
                 pos += 8 + size;
                 if ((size & 1) != 0) pos++;   // word-align
