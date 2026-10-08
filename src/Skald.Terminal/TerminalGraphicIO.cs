@@ -379,6 +379,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
     // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
     private WindowPictureBuffer? _pendingWin7Wb;
+    // Bug #116: once text was written to window 0 after an icon, that icon belongs to the scrolling text and must not be
+    // merged with / redrawn by later icons or window-7 frame composes (stale icons reappeared at their old screen row).
+    private bool _win0Sealed;
 
     private void FlushPendingWin7()
     {
@@ -992,6 +995,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
     protected override void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg)
     {
+        if (_activeWindow == 0) _win0Sealed = true;
         if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }
         if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
         var newEnd = col + chunk.Length;
@@ -1196,6 +1200,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // Bug #78: UpdateWindowBuffer's return value identifies the
                 // SPECIFIC region just touched (a window can hold several),
                 // which ComposeAndRender needs to pick the right trigger.
+                if (_activeWindow == 0 && _win0Sealed) { _windowBuffers.Remove(0); _win0Sealed = false; }
                 var wb = UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
                 var composed = img; var col = targetCol; var row = targetRow;
                 if (_activeWindow == 7)
@@ -1519,6 +1524,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var layers = new List<Skald.Sound.ImageCompositor.WindowLayer>();
         foreach (var (w, regions) in _windowBuffers)
             foreach (var wb in regions)
+                if (w != 0 || triggerWindow == 0 || !_win0Sealed)
                 layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
 
         var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, trigger.Col, trigger.Row, FontPixelWidth, FontPixelHeight);
