@@ -193,6 +193,25 @@ public sealed class PngDecoderTests
         Assert.Equal(255, img.GetPixel(2, 0).a);
     }
 
+    [Fact]
+    public void Decode_IndexedPng_ExposesIndicesAndPalette()
+    {
+        // 4-bit indexed 3x1 image using indices 0, 6, 7 of a 16-entry palette
+        // (the adaptive-picture case: pixel index selects the shared screen palette).
+        var palette = new (byte, byte, byte)[16];
+        palette[6] = (102, 34, 0);
+        palette[7] = (68, 0, 0);
+        var png = BuildIndexedPng(3, 1, bitDepth: 4, new byte[] { 0, 6, 7 }, palette, new byte[] { 0 });
+
+        var img = PngDecoder.Decode(png);
+
+        Assert.NotNull(img);
+        Assert.Equal(new byte[] { 0, 6, 7 }, img!.Indices);
+        Assert.Equal(16 * 3, img.Palette!.Length);
+        Assert.Equal(102, img.Palette[6 * 3]);
+        Assert.Equal(0, img.GetPixel(0, 0).a);
+        Assert.Equal(255, img.GetPixel(1, 0).a);
+    }
     private static (int r, int g, int b, int a) Tuple((byte r, byte g, byte b, byte a) p) =>
         (p.r, p.g, p.b, p.a);
 }

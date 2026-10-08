@@ -379,6 +379,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
     // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
     private WindowPictureBuffer? _pendingWin7Wb;
+    private int _pendingWin;
     // Bug #116: once text was written to window 0 after an icon, that icon belongs to the scrolling text and must not be
     // merged with / redrawn by later icons or window-7 frame composes (stale icons reappeared at their old screen row).
     private bool _win0Sealed;
@@ -393,8 +394,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var (rc, rr) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
         try
         {
-            _activeWindow = 7;
-            var (composed, col, row) = ComposeAndRender(7, wb);
+            _activeWindow = _pendingWin;
+            var (composed, col, row) = ComposeAndRender(_pendingWin, wb);
             if (IoTrace.Enabled) IoTrace.Log("FlushPendingWin7");
             if (ShouldUseSixel()) RenderSixel(composed, col, row);
             else RenderHalfBlock(composed, col, row);
@@ -938,7 +939,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
         FlushWordBuffer();
-        if (_activeWindow == 7 && window != 7) FlushPendingWin7();
+        if (_activeWindow is 1 or 7 && window != _activeWindow) FlushPendingWin7();
 
         // Save window 0 cursor whenever we leave window 0
         if (_activeWindow == 0 && window != 0)
@@ -1203,8 +1204,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 if (_activeWindow == 0 && _win0Sealed) { _windowBuffers.Remove(0); _win0Sealed = false; }
                 var wb = UpdateWindowBuffer(_activeWindow, targetCol, targetRow, img, scaled);
                 var composed = img; var col = targetCol; var row = targetRow;
-                if (_activeWindow == 7)
+                if (_activeWindow is 1 or 7)
                 {
+                    if (_pendingWin7Wb is not null && _pendingWin != _activeWindow) FlushPendingWin7();
+                    _pendingWin = _activeWindow;
                     _pendingWin7Wb = wb;
                 }
                 else
