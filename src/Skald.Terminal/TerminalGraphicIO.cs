@@ -735,7 +735,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return ((w.Y - 1) / FontPixelHeight, (w.X - 1) / FontPixelWidth + GetWindowLeftMarginCells(window));
+                    return ((w.Y - 1) / FontPixelHeight, (w.X - 1 + FontPixelWidth - 1) / FontPixelWidth + GetWindowLeftMarginCells(window)); // Bug #122: round the origin column UP so text never starts inside a wider pillar (X=130 -> col 13, not 12)
         return (0, 0);
     }
 
@@ -761,7 +761,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return (w.X - 1) / FontPixelWidth;
+                    return (w.X - 1 + FontPixelWidth - 1) / FontPixelWidth; // Bug #122: ceil, see GetWindowOrigin
         return 0;
     }
 
@@ -1542,7 +1542,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         foreach (var (w, regions) in _windowBuffers)
             foreach (var wb in regions)
                 if (w != 0 || triggerWindow == 0 || !_win0Sealed)
-                layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
+                    layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
 
         var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, trigger.Col, trigger.Row, FontPixelWidth, FontPixelHeight);
         if (IoTrace.Enabled && layers.Count > 1)
