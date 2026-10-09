@@ -1194,6 +1194,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
+                // Bug #121: frame pieces (windows 1/7) keep their sub-cell pixel position: x/y were floored to whole cells (pillar y=118 -> row 5 = 100px, 17px too high vs WinFrotz). Pad transparent px top/left instead.
+                if (_activeWindow is 1 or 7 && x > 0 && y > 0) scaled = PadTopLeft(scaled, Math.Max(0, (x - 1) - targetCol * FontPixelWidth), Math.Max(0, (y - 1) - targetRow * FontPixelHeight));
                 // Bug #52: update THIS window's own persistent buffer, then
                 // ask ComposeAndRender whether any OTHER region currently
                 // overlaps it on screen -- if so, the two (or more) get
@@ -1466,6 +1468,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// exact same reasoning _window7History's own doc comment gives for not
     /// covering window 0 either.
     /// </summary>
+    private static Skald.Sound.PngDecoder.PngImage PadTopLeft(Skald.Sound.PngDecoder.PngImage src, int offX, int offY)
+    {
+        if (offX <= 0 && offY <= 0) return src;
+        var w = src.Width + offX; var h = src.Height + offY;
+        var px = new byte[w * h * 4];
+        for (var yy = 0; yy < src.Height; yy++)
+            Buffer.BlockCopy(src.Pixels, yy * src.Width * 4, px, ((yy + offY) * w + offX) * 4, src.Width * 4);
+        return new Skald.Sound.PngDecoder.PngImage(w, h, px);
+    }
+
     private WindowPictureBuffer UpdateWindowBuffer(
         int window, int col, int row,
         Skald.Sound.PngDecoder.PngImage nativeLayer, Skald.Sound.PngDecoder.PngImage scaledLayer)
