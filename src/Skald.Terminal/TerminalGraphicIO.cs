@@ -1179,6 +1179,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // away. Not applied to other windows -- this is the one window
         // known to need it, and replaying window 0's history would be both
         // wrong (it's meant to scroll) and unbounded in size.
+        // Bug #120: a window-7 draw at (1,1) starts a NEW frame (banner). Drop the previous frame's history/buffers, otherwise stale pieces of the old theme (e.g. brown right pillar at another key) are replayed under the new one and its foot sticks out.
+        if (_activeWindow == 7 && !_isReplayingWindow7 && x == 1 && y == 1) { _window7History.Clear(); _windowBuffers.Remove(7); }
         if (_activeWindow == 7 && pngData is not null && !_isReplayingWindow7)
             _window7History.Add((picNum, pngData, x, y));
         if (pngData is not null)
