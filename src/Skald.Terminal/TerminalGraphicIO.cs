@@ -1,4 +1,4 @@
-﻿using Skald.Config;
+using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -766,6 +766,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <summary>Width (in character cells) of the given window from the latest layout snapshot, converted from the real pixel width WindowManager stores (see Bug #48), MINUS left+right margins (Bug #60 follow-up -- see CLAUDE.md: ZorkZero calls set_margins on window 0 to inset text from the decorative pillar graphics, e.g. left=64px; this was tracked in WindowManager/WindowLayout but never actually applied by the terminal renderer). Falls back to the full screen width.</summary>
+    /// <summary>v6 games right-align status text assuming PROPORTIONAL glyph widths; with monospace cells it overflows and wraps onto the next line, overwriting game text. Shift it left so it ends at the line end.</summary>
+    protected override int RightAlignShift(string text, int width)
+    {
+        if (_activeWindow == 0 || text.Contains('\n')) return 0;
+        var len  = text.TrimEnd().Length;
+        var over = _column + len - width;
+        return over > 0 && over <= _column ? over : 0;
+    }
+
     private int GetWindowWidth(int window)
     {
         if (_layout is not null)
@@ -1195,7 +1204,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
                 // Bug #121: frame pieces (windows 1/7) keep their sub-cell pixel position: x/y were floored to whole cells (pillar y=118 -> row 5 = 100px, 17px too high vs WinFrotz). Pad transparent px top/left instead.
-                if (_activeWindow is 1 or 7 && x > 0 && y > 0) scaled = PadTopLeft(scaled, Math.Max(0, (x - 1) - targetCol * FontPixelWidth), Math.Max(0, (y - 1) - targetRow * FontPixelHeight));
+                // Bug #123: windows 2-7 were quantised to whole cells INDEPENDENTLY (banner hole vs room picture, up to 1 cell off each way -> grey gap left of the Arthur room picture). Use the absolute device-pixel position (window origin + x/y), floor to a cell and pad the remainder as transparent px so relative placement is pixel-exact.
+                if (_activeWindow is >= 2 and <= 7 && x > 0 && y > 0 && _layout is not null && Array.Find(_layout, w => w.Window == _activeWindow) is { } lw)
+                {
+                    int ax = (lw.X - 1) + (x - 1), ay = (lw.Y - 1) + (y - 1);
+                    var (c2, r2) = ClampToBuffer(ax / FontPixelWidth, EffectiveScreenTopRow() + ay / FontPixelHeight);
+                    scaled = PadTopLeft(scaled, Math.Max(0, ax - c2 * FontPixelWidth), Math.Max(0, ay - (r2 - EffectiveScreenTopRow()) * FontPixelHeight));
+                    targetCol = c2; targetRow = r2;
+                }
+                else if (_activeWindow is 1 && x > 0 && y > 0) scaled = PadTopLeft(scaled, Math.Max(0, (x - 1) - targetCol * FontPixelWidth), Math.Max(0, (y - 1) - targetRow * FontPixelHeight));
                 // Bug #52: update THIS window's own persistent buffer, then
                 // ask ComposeAndRender whether any OTHER region currently
                 // overlaps it on screen -- if so, the two (or more) get

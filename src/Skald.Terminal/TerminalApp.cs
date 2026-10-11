@@ -1,4 +1,4 @@
-﻿using Skald.Classic;
+using Skald.Classic;
 using Skald.Config;
 using Skald.CPU;
 using Skald.Graphic;
@@ -639,10 +639,19 @@ public class TerminalIO : IZMachineIO
         WriteStyledTracked(text);
     }
 
+    /// <summary>Cells to shift a single-line print LEFT so it fits instead of wrapping (right-aligned status text; 0 = none).</summary>
+    protected virtual int RightAlignShift(string text, int width) => 0;
+
     private void WriteStyledTracked(string text)
     {
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')} consoleWidth={Console.WindowWidth} spectreWidth={AnsiConsole.Profile.Width} spectreOut={AnsiConsole.Profile.Out.IsTerminal}");
         var i = 0;
+        var rShift = RightAlignShift(text, Math.Max(1, GetEffectiveWidth()));
+        if (rShift > 0)
+        {
+            try { Console.CursorLeft = Math.Max(0, Console.CursorLeft - rShift); } catch { }
+            _column = Math.Max(0, _column - rShift);
+        }
         while (i < text.Length)
         {
             var width = Math.Max(1, GetEffectiveWidth());

@@ -22,6 +22,7 @@ namespace Skald.Terminal;
 ///
 /// Protocol (line-based, UTF-8, localhost only):
 ///   Client sends a line of text  -> injected as keystrokes + Enter, server replies "OK".
+///   Client sends "KEY:<chars>"   -> injected as raw keystrokes WITHOUT Enter ("KEY: " = space).
 ///   Client sends "SCREENDUMP"    -> server replies with the current screen buffer as
 ///                                   text (one line per console row), terminated by a
 ///                                   single 0x04 (EOT) byte followed by '\n'.
@@ -174,6 +175,13 @@ internal static class AutomationSocket
                         await writer.WriteAsync(dump);
                         await writer.WriteAsync('\u0004');
                         await writer.WriteAsync('\n');
+                    }
+                    else if (line.StartsWith("KEY:"))
+                    {
+                        // Raw keys WITHOUT Enter (title screens, char-mode prompts). "KEY: " = space.
+                        var h = GetStdHandle(STD_INPUT_HANDLE);
+                        foreach (var kc in line.Substring(4)) SendChar(h, kc);
+                        await writer.WriteLineAsync("OK");
                     }
                     else
                     {

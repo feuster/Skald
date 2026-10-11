@@ -1,4 +1,4 @@
-﻿using Skald.IO;
+using Skald.IO;
 
 namespace Skald.Graphics;
 
@@ -103,14 +103,20 @@ public sealed class WindowManager
 
     // ── Property access ───────────────────────────────────────────────────
 
+    // Z-spec v6: window -3 (0xFFFD) means "the current window" (Frotz: cwin). Arthur centres its
+    // title pictures with get_wind_prop -3 <width/height>; returning 0 put them off-screen.
+    private int Resolve(int window) => (window == -3 || window == 0xFFFD) ? _active : window;
+
     public int Get(int window, int prop)
     {
+        window = Resolve(window);
         if ((uint)window >= WindowCount || (uint)prop >= PropertyCount) return 0;
         return _props[window][prop];
     }
 
     public void Set(int window, int prop, int value)
     {
+        window = Resolve(window);
         if ((uint)window >= WindowCount || (uint)prop >= PropertyCount) return;
         _props[window][prop] = value;
     }

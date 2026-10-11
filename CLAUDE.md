@@ -9,6 +9,12 @@
 
 ## 0. Sofort lesen: Kritische Umgebungs-Erkenntnis
 
+### 0.0 Arthur.z6 vs. WinFrotz (Okt 2026)
+- Start: `ClaudeTools\launch-arthur.ps1` (Trace + Automation-Port 5199). Neu: Socket-Befehl `KEY:<zeichen>` sendet Tasten OHNE Enter (`KEY: ` = Leertaste); erstes Zeichen nach Start wird oft verschluckt, ggf. wiederholen. Ablauf: Restore-Prompt `n`, dann Titelbilder per Leertaste.
+- WinFrotz-Eingabe: nur `PostMessage(hwnd, WM_CHAR=0x0102, zeichen, 1)` an `(Get-Process Frotz).MainWindowHandle` funktioniert; SendKeys/Klick nicht. Frotz.exe vorher `Unblock-File`.
+- **Bug #123 gefixt:** (a) `WindowManager` loest Fenster `-3`/0xFFFD auf das aktive Fenster auf (Arthur zentriert Titelbilder per `get_wind_prop -3`; vorher 0 -> negative x/y, Bild unsichtbar). (b) Bilder in Fenstern 2-7 werden aus absoluter Pixelposition (Fenster-Ursprung + x/y) auf Zelle abgerundet und mit transparentem Rest-Padding gesetzt (Banner-Loch vs. Raumbild waren je bis 1 Zelle versetzt -> grauer Spalt). Live verifiziert (Churchyard).
+- Offen: Walkthrough durchspielen (Save/Restore nutzen), Text-Ueberschreibung durch Grafik pruefen, grauer Fleck neben "are" im Intro, Unit-Test fuer -3.
+
 **Es existieren MEHRERE Build-Artefakte auf der Festplatte, die NICHT automatisch mit dem
 Quellcode synchron sind.** Wenn der Benutzer (Tester) meldet, dass Fixes "nicht wirken",
 obwohl Build und Tests grün sind, ist die wahrscheinlichste Ursache, dass ein **veraltetes

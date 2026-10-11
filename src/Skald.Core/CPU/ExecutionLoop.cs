@@ -1,4 +1,4 @@
-﻿using Skald.IO;
+using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -1283,7 +1283,7 @@ public sealed class ExecutionLoop
         // die gespeicherten Werte nie, das Spiel misst damit aber, wie viele Zeilen es nach einem Icon
         // noch auffuellen muss.
         if (Windows is not null && ops.Length > 1 && (ops[1] == 4 || ops[1] == 5)
-            && (int)(short)ops[0] == Windows.Active
+            && ((int)(short)ops[0] == Windows.Active || (short)ops[0] == -3)
             && (_io as Skald.IO.IGraphicIO)?.GetCursorPixels() is { } cur)
         {
             Store((ushort)(ops[1] == 4 ? cur.y : cur.x));
