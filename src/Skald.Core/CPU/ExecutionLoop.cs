@@ -90,7 +90,8 @@ public sealed class ExecutionLoop
     // error messages to make PC-desync bugs (a preceding instruction that
     // consumed the wrong number of operand/store/branch bytes) diagnosable
     // without external tooling.
-    private const int TraceSize = 12;
+    private const int TraceSize = 300;
+    private int _win3Countdown;
     private readonly (int pc, OpcodeClass cls, int op, ushort[] ops)[] _trace = new (int, OpcodeClass, int, ushort[])[TraceSize];
     private int _traceIdx;
 
@@ -108,7 +109,7 @@ public sealed class ExecutionLoop
     }
 
     // Output stream 3 stack (memory output, max 16 — Spec §7.1.2.1)
-    private readonly record struct Stream3Slot(int BaseAddr, int WritePtr);
+    private readonly record struct Stream3Slot(int BaseAddr, int WritePtr, int Width = 0);
     private readonly Stack<Stream3Slot> _stream3       = new();
     private          int                _outputStreams  = 0x01;
 
@@ -143,6 +144,7 @@ public sealed class ExecutionLoop
         {
             var instr = _decoder.Decode(ref PC);
             _trace[_traceIdx] = (pcBefore, instr.Class, instr.Opcode, instr.Operands);
+        if (_win3Countdown > 0 && --_win3Countdown == 0) { try { System.IO.File.WriteAllText(@"C:\AI\Skald\trace-win3b.txt", DumpTrace()); } catch { } }
             _traceIdx = (_traceIdx + 1) % TraceSize;
             return Execute(instr);
         }
@@ -739,6 +741,7 @@ public sealed class ExecutionLoop
     {
         _io.SetWindow(ops[0]);
         Windows?.SetActive(ops[0]);
+        if (ops[0] == 3 && Environment.GetEnvironmentVariable("SKALD_TRACE_WIN3") == "1") { _win3Countdown = 70; try { System.IO.File.WriteAllText(@"C:\AI\Skald\trace-win3.txt", DumpTrace()); } catch { } }
         ApplyTextStyle();
         TraceLog?.Invoke($"Op_SetWindow win={ops[0]}");
         return Continue();
@@ -811,7 +814,7 @@ public sealed class ExecutionLoop
                 {
                     var addr = ops[1];
                     _mem.WriteWord(addr, 0);
-                    _stream3.Push(new Stream3Slot(addr, addr + 2));
+                    _stream3.Push(new Stream3Slot(addr, addr + 2, ops.Length > 2 ? 1 : 0));   // any 3-operand (v6 table) form -> zero-terminated
                     _outputStreams |= 0x04;
                 }
                 break;
@@ -1394,9 +1397,20 @@ public sealed class ExecutionLoop
     }
 
     // EXT 0x1A — print_form table (formatted table; simplified: print as Z-string)
+    // EXT 0x1A print_form (v6): table of lines, each [len word][ZSCII bytes], terminated by a zero-length line (the format output_stream 3 produces). NOT a Z-string (Bug #127: decoding it as one printed 448 chars of garbage in Arthur's window 3).
     private Result<bool> Op_PrintForm(ushort[] ops)
     {
-        Output(_text.Decode(ops[0]));
+        int addr = ops[0];
+        for (var guard = 0; guard < 256; guard++)
+        {
+            int len = _mem.ReadWord(addr).OrDefault(0);
+            addr += 2;
+            if (len == 0) break;
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < len; i++) sb.Append(ZsciiEncoder.ZsciiToChar(_mem.ReadByte(addr++).OrDefault(0)));
+            Output(sb.ToString());
+            NewLine();
+        }
         return Continue();
     }
 
@@ -1504,6 +1518,8 @@ public sealed class ExecutionLoop
                 if (zscii >= 0) _mem.WriteByte(ptr++, (byte)zscii);
             }
             _mem.WriteWord(slot.BaseAddr, (ushort)(ptr - slot.BaseAddr - 2));
+            // v6 width-table form (3 operands): table = [len][text...] lines closed by a 0 word (Arthur scans for it; without it the scan ran into stale memory -> 448 chars of garbage in window 3).
+            if (slot.Width != 0) _mem.WriteWord(ptr, 0);
             _stream3.Push(slot with { WritePtr = ptr });
             return;
         }

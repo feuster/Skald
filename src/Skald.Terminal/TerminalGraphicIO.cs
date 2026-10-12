@@ -376,6 +376,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // turns.
     private readonly List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)> _window1TextHistory = new();
     private bool _isReplayingWindow7;
+    private bool _paletteDirty;
     // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
     // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
     private WindowPictureBuffer? _pendingWin7Wb;
@@ -704,10 +705,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // putting it back. Checking the START row rather than the
                 // picture's full extent sidesteps that 1-row edge case.
                 var (_, startRow) = PositionCursor(x, y);
-                if (_scrollRegionTopRow is int top && startRow + 1 < top) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
+                if (!_paletteDirty && _scrollRegionTopRow is int top && startRow + 1 < top) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
                 DrawPicture(picNum, pngData, x, y);
             }
             FlushPendingWin7();
+            _paletteDirty = false;
         }
         finally
         {
@@ -720,6 +722,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // terminal's own raw keystroke echo of the player's next command)
             // will actually land; only this does.
             try { Console.SetCursorPosition(savedRealCol, savedRealRow); } catch { }
+            // Bug #126: RenderSixel/FillOutsideGameArea end with SGR reset (ESC[0m) -> the player's typed input was echoed in the terminal default fg (204 grey on grey bg = unreadable). Re-assert game colours.
+            if (!Console.IsOutputRedirected) { var (efg, ebg) = GetEffectiveThemeColors(); ebg = _win0BgHex ?? ebg; Console.Write(SgrFor(efg, ebg)); }
         }
     }
 
@@ -1158,11 +1162,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (win0 is not null)
             {
                 var win0TopRow = (win0.Y - 1) / FontPixelHeight;
-                if (win0TopRow != _scrollRegionTopRow)
+                // Bug #128 (Arthur): window 3 is a one-line message bar BELOW window 0; keep it out of the scroll region so the prompt/echo cannot overwrite it. Only when window 3 lies below window 0 -- other games (ZorkZero) are unaffected.
+                var win3 = Array.Find(windows, w => w.Window == 3 && w.Height > 0 && w.Y > win0.Y);
+                var bottomLimit = Console.WindowHeight;   // Bug #128 (window-3 message bar excluded from the scroll region) REVERTED: it broke window-0 text in Arthur; open
+                if (win0TopRow != _scrollRegionTopRow || bottomLimit != _scrollRegionBottomRow)
                 {
                     _scrollRegionTopRow = win0TopRow;
-                    var bottom = Math.Max(win0TopRow + 1, Console.WindowHeight);
-                    if (win0TopRow > 0)
+                    _scrollRegionBottomRow = bottomLimit;
+                    var bottom = Math.Max(win0TopRow + 1, bottomLimit);
+                    if (win0TopRow > 0 || bottom < Console.WindowHeight)
                         Console.Write($"\x1b[{win0TopRow + 1};{bottom}r");
                     else
                         Console.Write("\x1b[r");   // no reserved area above window 0 -- release any prior region
@@ -1172,7 +1180,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         }
     }
 
+    private static string SgrFor(string fgHex, string bgHex)
+    {
+        static (int r, int g, int b) P(string h) { h = h.TrimStart('#'); return (Convert.ToInt32(h.Substring(0, 2), 16), Convert.ToInt32(h.Substring(2, 2), 16), Convert.ToInt32(h.Substring(4, 2), 16)); }
+        var (fr, fg, fb) = P(fgHex); var (br, bg, bb) = P(bgHex);
+        return $"\x1b[38;2;{fr};{fg};{fb}m\x1b[48;2;{br};{bg};{bb}m";
+    }
+
     private int? _scrollRegionTopRow;
+    private int? _scrollRegionBottomRow;
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
@@ -1763,7 +1779,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             var n = Math.Min(16, img.Palette.Length / 3);
             for (var i = 0; i < n; i++)
-                _screenPalette[i] = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+            {
+                var nc = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+                if (_screenPalette[i] != nc && _window7History.Count is > 0 and <= 4) _paletteDirty = true;   // Bug #124: WinFrotz repaints adaptive pictures (banner) when the shared palette changes
+                _screenPalette[i] = nc;
+            }
             if (IoTrace.Enabled) IoTrace.Log($"ScreenPalette set by pic={picNum} idx6={_screenPalette[6]:X6} idx7={_screenPalette[7]:X6}");
             return img;
         }
@@ -1931,6 +1951,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private void RenderSixel(Skald.Sound.PngDecoder.PngImage img, int startCol, int startRow)
     {
         FillOutsideGameArea();
+        // Bug #125: transparent pixels (banner corners, sub-cell padding) showed the terminal default grey (204) instead of the game background (WinFrotz: theme bg).
+        if (img.Height * 10 < Console.WindowHeight * FontPixelHeight * 6 && (_win0BgHex ?? GetEffectiveThemeColors().bg) is { Length: >= 7 } sbg) img = FlattenOnBackground(img, sbg);   // not for near-full-screen overlays (ZorkZero pillars sit OVER the text and must stay transparent)
         // R2-1 (WinFrotz-Vergleich Runde 2, Bug #69): this used to reserve an
         // extra 2 columns/rows of "safety margin" below the console's real
         // size before computing the downscale budget. Zork Zero's window-7
