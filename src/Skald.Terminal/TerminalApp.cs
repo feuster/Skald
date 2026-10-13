@@ -625,11 +625,15 @@ public class TerminalIO : IZMachineIO
     {
         FlushWordBuffer();
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
+        if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
         _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
         _transcript?.WriteLine();
     }
+
+    /// <summary>True when a line break must not be emitted (Arthur's last-row message bar, window 3).</summary>
+    protected virtual bool SuppressLineBreak => false;
 
     protected void FlushWordBuffer()
     {

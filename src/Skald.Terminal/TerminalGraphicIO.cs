@@ -680,6 +680,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_scrollRegionTopRow is int sTop && GetWindowDeclaredRightEdgeCol(0) is int rEdge)
         {
             var lastRow = Math.Max(sTop, Console.WindowTop + Console.WindowHeight - 1);
+            // Arthur: keep the window-3 message bar row (below the scroll region) untouched.
+            if (_scrollRegionBottomRow is int sBot && sBot < Console.WindowHeight) lastRow = Math.Max(sTop, sBot - 1);
             PaintWindow0Rows(sTop, lastRow, 0, GetWindowRawOriginCol(0));
             PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
             // Bug #98: rows below the prompt were never written -> terminal default grey (204); paint game bg.
@@ -920,6 +922,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // the cursor first reached them).
             var jumpFromRow = _activeWindow == 0 ? IoTrace.SafeCursorTop() : -1;
             Console.SetCursorPosition(targetCol, targetRow);
+            // Arthur window-3 bar: also position via VT (CUP) so the text bytes cannot land at the stale VT cursor (ConPTY channel ordering, Bug #46).
+            if (_activeWindow == 3 && !Console.IsOutputRedirected) Console.Write($"\x1b[{targetRow + 1};{targetCol + 1}H");
             // See Bug #38: keep the shared word-wrap column tracker in sync with
             // the real cursor position so the next Print() doesn't insert a
             // spurious wrap newline based on stale state from a different window.
@@ -1164,16 +1168,29 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var win0TopRow = (win0.Y - 1) / FontPixelHeight;
                 // Bug #128 (Arthur): window 3 is a one-line message bar BELOW window 0; keep it out of the scroll region so the prompt/echo cannot overwrite it. Only when window 3 lies below window 0 -- other games (ZorkZero) are unaffected.
                 var win3 = Array.Find(windows, w => w.Window == 3 && w.Height > 0 && w.Y > win0.Y);
-                var bottomLimit = Console.WindowHeight;   // Bug #128 (window-3 message bar excluded from the scroll region) REVERTED: it broke window-0 text in Arthur; open
+                var bottomLimit = win3 is not null ? Math.Min(Console.WindowHeight, (win3.Y - 1) / FontPixelHeight) : Console.WindowHeight;
                 if (win0TopRow != _scrollRegionTopRow || bottomLimit != _scrollRegionBottomRow)
                 {
                     _scrollRegionTopRow = win0TopRow;
                     _scrollRegionBottomRow = bottomLimit;
                     var bottom = Math.Max(win0TopRow + 1, bottomLimit);
+                    var prevRow = IoTrace.SafeCursorTop(); var prevCol = IoTrace.SafeCursorLeft();
                     if (win0TopRow > 0 || bottom < Console.WindowHeight)
                         Console.Write($"\x1b[{win0TopRow + 1};{bottom}r");
                     else
                         Console.Write("\x1b[r");   // no reserved area above window 0 -- release any prior region
+                    // DECSTBM homes the cursor; restore it, and if it lies below the new region bottom, scroll the region up to make room (Arthur window-3 bar).
+                    if (win3 is not null)
+                    {
+                    var maxRow = bottom - 1;
+                    var newRow = prevRow;
+                    if (prevRow > maxRow && bottom < Console.WindowHeight)
+                    {
+                        Console.Write($"\x1b[{bottom};1H\x1b[{prevRow - maxRow}S");
+                        newRow = maxRow;
+                    }
+                    Console.Write($"\x1b[{newRow + 1};{prevCol + 1}H");
+                    }
                     if (IoTrace.Enabled) IoTrace.Log($"ScrollRegion set top={win0TopRow + 1} bottom={bottom}");
                 }
             }
@@ -1189,6 +1206,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     private int? _scrollRegionTopRow;
     private int? _scrollRegionBottomRow;
+
+    // Arthur: window-3 message bar sits below the scroll region; a newline there would scroll/clip it.
+    protected override bool SuppressLineBreak =>
+        _activeWindow == 3 && _scrollRegionBottomRow is int b && b < Console.WindowHeight;
 
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
