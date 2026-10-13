@@ -674,7 +674,23 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override void BeforeBlockingRead()
     {
         FlushPendingWin7();
-        if (_window7History.Count == 0) return;
+        if (_window7History.Count == 0)
+        {
+            // Arthur text-only pages: cells never written (line remainders, rows below the prompt) keep the
+            // terminal bg (204) instead of the game bg (181) -> fill them. Skipped as soon as any picture is on screen.
+            if (_windowBuffers.Count == 0 && _canvas == null && _activeWindow == 0 && !Console.IsOutputRedirected)
+            {
+                try
+                {
+                    var lines = AutomationSocket.DumpScreen().Split('\n');
+                    var w = Console.WindowWidth; var top = Console.WindowTop;
+                    for (var r = 0; r < Math.Min(lines.Length, Console.WindowHeight); r++)
+                        PaintWindow0Rows(top + r, top + r, Math.Min(w, lines[r].TrimEnd().Length), w);
+                }
+                catch { }
+            }
+            return;
+        }
         // Bug #96: strips left/right of window 0 (under the pillars' transparent pixels) keep
         // the terminal's default bg after scrolls -> repaint with the game bg before the replay.
         if (_scrollRegionTopRow is int sTop && GetWindowDeclaredRightEdgeCol(0) is int rEdge)
