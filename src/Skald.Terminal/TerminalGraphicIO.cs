@@ -1251,7 +1251,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (img is not null)
             {
                 img = ApplyAdaptivePalette(img, picNum) ?? RemapEgaKeyColours(img);
-                img = ApplyWinFrotzGamma(img);
+                img = PictureGamma ? ApplyWinFrotzGamma(img) : img;   // Bug #130: WinFrotz shows Arthur's palette raw (pixel-compared), ZorkZero gamma-brightened
                 if (_activeWindow == 0 && (_win0BgHex ?? GetEffectiveThemeColors().bg) is { Length: >= 7 } bgHex0) img = FlattenOnBackground(img, bgHex0);   // Bug #109: transparent pixels of inline icons would show the unpainted terminal default (204) under the sixel
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
                 var (targetCol, targetRow) = PositionCursor(x, y);
@@ -1957,6 +1957,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         return new Skald.Sound.PngDecoder.PngImage(im.Width, im.Height, p);
     }
 
+    /// <summary>WinFrotz-Gamma (~0,82) auf Bilder anwenden. ZorkZero: ja (pixelbelegt); Arthur: nein (WinFrotz zeigt die Roh-Palette).</summary>
+    public bool PictureGamma { get; set; } = true;
+
     private string? _outsideFilledHex;
     private string? _win0BgHex;
 
@@ -2087,7 +2090,12 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #118: small few-colour icons keep real pixel size (square, no cell-rounding stretch to 70x80); the remainder becomes the gap to side-flow text like WinFrotz
         var smallIcon = src.Width <= 400 && src.Height <= 400 && HasFewColours(src, 16);
         if (!smallIcon && (targetW != src.Width || targetH != src.Height))
-            renderImg = (src.Width <= 400 && src.Height <= 400 && HasFewColours(src, 16)) ? Resize(src, targetW, targetH) : ResizeBilinear(src, targetW, targetH);
+        {
+            // Bug #130: large few-colour art (Arthur title/scene pictures, 14 colours) scaled by only a few percent: bilinear blends
+            // create >200 colours -> coarse cube -> wrong colours. Nearest keeps the exact palette; big scale-ups stay bilinear (#81).
+            var nearScale = targetW <= src.Width * 1.1 && targetH <= src.Height * 1.1 && HasFewColours(src, 16);
+            renderImg = nearScale ? Resize(src, targetW, targetH) : ResizeBilinear(src, targetW, targetH);
+        }
 
         // Bug #107: Sixel bands are 6px high; an image reaching the viewport bottom whose height is not a multiple of 6
         // (e.g. 800px) is rounded UP by the terminal and scrolls the screen by one row per render (prompt/echo drift).
@@ -2096,6 +2104,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (renderImg.Height > fitPx && startRow + rowsOccupied >= Console.WindowHeight)
             renderImg = new Skald.Sound.PngDecoder.PngImage(renderImg.Width, fitPx, renderImg.Pixels[..(renderImg.Width * fitPx * 4)]);
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
+        if (IoTrace.Enabled) IoTrace.Log($"RenderSixel palette={System.Text.RegularExpressions.Regex.Matches(sixel, @"#\d+;2;").Count} levels={_config.Graphics.SixelColorLevels} src={src.Width}x{src.Height} render={renderImg.Width}x{renderImg.Height} fewSrc={HasFewColours(src, 16)}");
 
         // The terminal positions sixel pixel data starting at the cursor's
         // CURRENT pixel row, using its own REAL font pixel height — not our
