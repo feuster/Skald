@@ -1024,6 +1024,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
         if (window is -1 or -2) { _outsideFilledHex = null; FillOutsideGameArea(); } // Bug #100: Rest-Flaeche nach Vollbild-Clear (Restart) neu fuellen
+        if (window is -1 or -2 && !Console.IsOutputRedirected)
+        {
+            // Bug #131: cleared cells keep the terminal's own grey (204) wherever neither text nor a picture lands (banner margins,
+            // strip under the banner) -> paint the whole screen with the game bg first; pictures (transparent) go on top.
+            try
+            {
+                var pr = IoTrace.SafeCursorTop(); var pc = IoTrace.SafeCursorLeft();
+                PaintWindow0Rows(Console.WindowTop, Console.WindowTop + Console.WindowHeight - 1, 0, Console.WindowWidth);
+                Console.Write($"\x1b[{pr + 1};{pc + 1}H");
+            }
+            catch { }
+        }
     }
 
     /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
