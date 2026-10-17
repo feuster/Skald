@@ -707,6 +707,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var savedColumn = _column;
         var (savedRealCol, savedRealRow) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
         _isReplayingWindow7 = true;
+        // Arthur: a sixel ending on the last row of the scroll region scrolls it by one row -> drop the region while replaying
+        var regionActive = _scrollRegionTopRow is int && _scrollRegionBottomRow is int rbChk && rbChk < Console.WindowHeight && !Console.IsOutputRedirected;
+        if (regionActive) Console.Write("\x1b[r");
         try
         {
             _activeWindow = 7;
@@ -723,7 +726,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // putting it back. Checking the START row rather than the
                 // picture's full extent sidesteps that 1-row edge case.
                 var (_, startRow) = PositionCursor(x, y);
-                if (!_paletteDirty && _scrollRegionTopRow is int top && startRow + 1 < top) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
+                // Arthur: tall thin pillars (2x100) start above the scroll region but extend deep into it -> must be replayed after scrolls.
+                var tallIntoRegion = pngData is { Length: > 24 } && ((pngData[20] << 24) | (pngData[21] << 16) | (pngData[22] << 8) | pngData[23]) > ((pngData[16] << 24) | (pngData[17] << 16) | (pngData[18] << 8) | pngData[19]);
+                if (!_paletteDirty && _scrollRegionTopRow is int top && startRow + 1 < top && !tallIntoRegion) continue; // Bug #106: pillar start row is floored (6) while window-0 top rounds up (7) at 4x scale -> 1 row tolerance
                 DrawPicture(picNum, pngData, x, y);
             }
             FlushPendingWin7();
@@ -740,6 +745,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // terminal's own raw keystroke echo of the player's next command)
             // will actually land; only this does.
             try { Console.SetCursorPosition(savedRealCol, savedRealRow); } catch { }
+            if (regionActive) Console.Write($"\x1b[{_scrollRegionTopRow!.Value + 1};{_scrollRegionBottomRow!.Value}r\x1b[{savedRealRow + 1};{savedRealCol + 1}H");
             // Bug #126: RenderSixel/FillOutsideGameArea end with SGR reset (ESC[0m) -> the player's typed input was echoed in the terminal default fg (204 grey on grey bg = unreadable). Re-assert game colours.
             if (!Console.IsOutputRedirected) { var (efg, ebg) = GetEffectiveThemeColors(); ebg = _win0BgHex ?? ebg; Console.Write(SgrFor(efg, ebg)); }
         }
@@ -793,7 +799,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         if (_activeWindow == 0 || text.Contains('\n')) return 0;
         var len  = text.TrimEnd().Length;
-        var over = _column + len - width;
+        var edge = GetWindowDeclaredRightEdgeCol(_activeWindow);   // Arthur: width param is the whole 96-col screen; text must end at the window edge, not under the pillar
+        var over = _column + len - (edge is int ed ? Math.Min(width, ed) : width);
         return over > 0 && over <= _column ? over : 0;
     }
 
@@ -1042,6 +1049,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg)
     {
         if (_activeWindow == 0) _win0Sealed = true;
+        if (_activeWindow == 3 && row >= 0 && col >= 0 && !string.IsNullOrEmpty(chunk) && !Console.IsOutputRedirected) PaintMessageBar(row, col, chunk);
         if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }
         if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
         var newEnd = col + chunk.Length;
@@ -1054,6 +1062,26 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             WriteStyledOnCanvas(row, col, chunk, style, fg, bg);
             try { Console.SetCursorPosition(sc, sr); } catch { }
         }
+    }
+
+    /// <summary>Arthur window 3 (message bar): WinFrotz draws it inverse to the text window over the full window width; do the same with the inverted theme colours.</summary>
+    private void PaintMessageBar(int row, int col, string chunk)
+    {
+        try
+        {
+            var (fgHex, bgHex) = GetEffectiveThemeColors();
+            var (_, col0) = GetWindowOrigin(3);
+            var raw = _layout?.FirstOrDefault(w => w.Window == 3).Width ?? 0;
+            var width = (raw > 0 ? raw / FontPixelWidth : GetWindowWidth(3)) + 1;   // same span as the status bar (measured: bar was 1 cell short)
+            var left = col - col0 <= 1 ? new string(' ', Math.Max(0, col - col0)) : "";
+            var startCol = left.Length > 0 || col - col0 <= 1 ? col0 : col;
+            var text = left + chunk;
+            var room = col0 + width - startCol;
+            text = text.Length >= room ? text.Substring(0, Math.Max(0, room)) : text.PadRight(room);
+            var sc = IoTrace.SafeCursorLeft(); var sr = IoTrace.SafeCursorTop();
+            Console.Write($"\x1b[{row + 1};{startCol + 1}H" + SgrFor(bgHex, fgHex) + text + SgrFor(fgHex, bgHex) + $"\x1b[{sr + 1};{sc + 1}H");
+        }
+        catch { }
     }
 
     // ── Sixel-Canvas: logische Pixel aller gerenderten Sixel-Bilder, damit Fenster-1-Text
@@ -1118,6 +1146,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         }
         var (defFg, defBg) = GetEffectiveThemeColors();
         var fgHex = (fg.Index > 1 || fg.Hex != null) ? fg.ToCss() : defFg;
+        var revSwap = (style & TextStyle.Reverse) != 0;   // Arthur status line (Reverse): inverse bar, ignore canvas
+        var revBg = fgHex;
+        if (revSwap) fgHex = (bg.Index > 1 || bg.Hex != null) && bg.Index != 1 ? bg.ToCss() : defBg;
         Rgb(fgHex, out var fr, out var fgc, out var fb);
         var sb = new System.Text.StringBuilder();
         sb.Append($"\x1b[{row + 1};{col + 1}H");
@@ -1126,7 +1157,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         for (var i = 0; i < text.Length; i++)
         {
             var cb = SampleCanvasBg(row, col + i);
-            if (cb.HasValue)
+            if (revSwap)
+            {
+                Rgb(revBg, out var rr, out var rg, out var rb); sb.Append($"\x1b[48;2;{rr};{rg};{rb}m");
+            }
+            else if (cb.HasValue)
             {
                 Rgb(cb.Value.Hex!, out var br, out var bgg, out var bb2);
                 sb.Append($"\x1b[48;2;{br};{bgg};{bb2}m");
