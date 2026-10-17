@@ -113,4 +113,66 @@ public sealed class WindowManagerTests
         Assert.Equal(4, win0.Y);
         Assert.Equal(21, win0.Height);
     }
+
+    // ── Window -3 (0xFFFD) = "the current window" (Bug #123, Arthur centres title pictures with it) ──
+
+    [Fact]
+    public void Get_MinusThree_ReturnsPropertyOfActiveWindow()
+    {
+        var w = Make(80, 24);
+        w.Set(1, WindowManager.P_WIDTH, 55);
+        w.SetActive(1);
+        Assert.Equal(55, w.Get(-3, WindowManager.P_WIDTH));
+    }
+
+    [Fact]
+    public void Get_MinusThree_FollowsActiveWindowSwitch()
+    {
+        var w = Make(80, 24);
+        w.Set(0, WindowManager.P_HEIGHT, 20);
+        w.Set(3, WindowManager.P_HEIGHT, 1);
+        w.SetActive(0);
+        Assert.Equal(20, w.Get(-3, WindowManager.P_HEIGHT));
+        w.SetActive(3);
+        Assert.Equal(1, w.Get(-3, WindowManager.P_HEIGHT));
+    }
+
+    [Fact]
+    public void Get_0xFFFD_IsSameAsMinusThree()
+    {
+        var w = Make(80, 24);
+        w.Set(2, WindowManager.P_X, 7);
+        w.SetActive(2);
+        Assert.Equal(w.Get(-3, WindowManager.P_X), w.Get(0xFFFD, WindowManager.P_X));
+        Assert.Equal(7, w.Get(0xFFFD, WindowManager.P_X));
+    }
+
+    [Fact]
+    public void Set_MinusThree_WritesActiveWindowOnly()
+    {
+        var w = Make(80, 24);
+        w.SetActive(3);
+        w.Set(-3, WindowManager.P_WIDTH, 42);
+        Assert.Equal(42, w.Get(3, WindowManager.P_WIDTH));
+        Assert.Equal(80, w.Get(0, WindowManager.P_WIDTH));   // other windows untouched
+    }
+
+    [Fact]
+    public void Get_MinusThree_WithWindow0Active_IsNotZero()
+    {
+        // Before the fix -3 fell through to "unknown window" and returned 0, which put Arthur's
+        // centred title picture at a negative x/y (invisible).
+        var w = Make(80, 24);
+        w.SetActive(0);
+        Assert.Equal(80, w.Get(-3, WindowManager.P_WIDTH));
+        Assert.Equal(24, w.Get(-3, WindowManager.P_HEIGHT));
+    }
+
+    [Theory]
+    [InlineData(-1)] [InlineData(-2)] [InlineData(8)] [InlineData(99)]
+    public void Get_OtherInvalidWindows_StillReturnZero(int window)
+    {
+        var w = Make(80, 24);
+        Assert.Equal(0, w.Get(window, WindowManager.P_WIDTH));
+    }
 }
