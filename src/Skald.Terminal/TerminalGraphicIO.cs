@@ -69,6 +69,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // currently-ACTIVE side-flow region, which clears itself once text moves
     // past it) lets DrawPicture refuse to target any row already written to.
     private int _maxWin0Row = -1;
+    /// <summary>Bug #133: true once window-0 TEXT was written after the last window-0 picture. Only then may a new picture be pushed past the high-water mark (#60 side-flow protection); a picture drawn over another picture (Arthur: Merlin on the sword page) keeps its y.</summary>
+    private bool _textSincePicture;
+    /// <summary>Bug #133: the picture currently being drawn lands on another picture (no window-0 text since): no left-gap background paint (it would grey out the picture below).</summary>
+    private bool _overlayDraw;
     // Bug #94: real top row / row count of the last Sixel, after terminal scroll at the buffer bottom.
     private int _lastPicTopRow = -1, _lastPicRows = 0;
     // Bug #94: side-flow lines still to indent (row indices go stale once the screen scrolls).
@@ -146,7 +150,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #99: cursor did not advance => terminal scrolled 1 line, shifting used rows up
         if (_rowBeforeBreak >= 0 && IoTrace.SafeCursorTop() == _rowBeforeBreak && _maxWin0Row >= 0) _maxWin0Row--;
         // Bug #98: after a line break the cursor row is still EMPTY; last used row is one above.
-        _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0)); if (IoTrace.Enabled) IoTrace.Log($"AfterLineBreak maxRow={_maxWin0Row} cur={IoTrace.SafeCursorTop()} prevCol={_prevLineCol}");
+        _textSincePicture = true; _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0)); if (IoTrace.Enabled) IoTrace.Log($"AfterLineBreak maxRow={_maxWin0Row} cur={IoTrace.SafeCursorTop()} prevCol={_prevLineCol}");
         var row = IoTrace.SafeCursorTop();
         if (_sideFlowColStart >= 0)
         {
@@ -1027,7 +1031,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _window1TextHistory.Clear(); }
+        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); }
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
         if (window is -1 or -2) { _outsideFilledHex = null; FillOutsideGameArea(); } // Bug #100: Rest-Flaeche nach Vollbild-Clear (Restart) neu fuellen
@@ -1277,6 +1281,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
         if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} x={x} y={y} win={_activeWindow} pngLen={pngData?.Length ?? -1}");
+        _overlayDraw = _activeWindow == 0 && !_textSincePicture && _lastPicRows > 0;
         // Bug #73: _windowBuffers (see UpdateWindowBuffer/ComposeAndRender)
         // is designed for OVERLAPPING layers at the SAME position within a
         // window (e.g. the compass's 9 stacked PNGs) and only remembers the
@@ -1374,7 +1379,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     var rowsOccupied = useSixelRows ? _lastPicRows : isUnion ? Math.Max(1, (scaled.Height + FontPixelHeight - 1) / FontPixelHeight) : Math.Max(1, rowAfter - row);
                     if (useSixelRows) row = _lastPicTopRow; // Bug #94: row after scroll
                     else if (isUnion) { row = targetRow; col = targetCol; }
-                    _maxWin0Row = Math.Max(_maxWin0Row, (useSixelRows || isUnion) ? row + rowsOccupied - 1 : rowAfter - 1);
+                    _maxWin0Row = Math.Max(_maxWin0Row, (useSixelRows || isUnion) ? row + rowsOccupied - 1 : rowAfter - 1); _textSincePicture = false;
                     // Bug #77 (last gap): PositionCursor already painted the
                     // picture''s FIRST row left of it before the picture was
                     // rendered -- but a multi-row picture (e.g. pic=216, the
@@ -1386,7 +1391,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     // already on screen, is safe as long as it''s bounded to
                     // col..edge (this picture''s own columns), never touching
                     // startCol..col where the picture pixels actually sit.
-                    if (rowsOccupied > 1)
+                    if (rowsOccupied > 1 && !_overlayDraw)
                         PaintWindow0Rows(row + 1, row + rowsOccupied - 1, GetWindowRawOriginCol(0), col);
                     var sideFlowCol = col + cellWidth;
                     // Only flow text beside the picture if that leaves a reasonably
@@ -1509,7 +1514,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // window-0 picture target a row that's still within an ACTIVE
             // side-flow region; advance to just past it instead so a later
             // picture can never stomp on still-relevant side-flow text.
-            if (_activeWindow == 0)
+            if (_activeWindow == 0 && _textSincePicture)
                 targetRow = ClampTargetRowPastHighWaterMark(targetRow, _maxWin0Row);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()} maxRow={_maxWin0Row}");
