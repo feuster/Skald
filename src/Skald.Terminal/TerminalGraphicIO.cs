@@ -1034,6 +1034,17 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); }
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
+        if ((window == 3 || (window == -3 && _activeWindow == 3)) && _scrollRegionBottomRow is int rbar && rbar < Console.WindowHeight && !Console.IsOutputRedirected)
+        {
+            // Arthur message bar (window 3) erased by the game before the next command: WinFrotz shows nothing there afterwards -> clear the bar row(s) to the page bg.
+            try
+            {
+                var pr = IoTrace.SafeCursorTop(); var pc = IoTrace.SafeCursorLeft();
+                PaintWindow0Rows(Console.WindowTop + rbar, Console.WindowTop + Console.WindowHeight - 1, 0, Console.WindowWidth);
+                Console.Write($"\x1b[{pr + 1};{pc + 1}H");
+            }
+            catch { }
+        }
         if (window is -1 or -2) { _outsideFilledHex = null; FillOutsideGameArea(); } // Bug #100: Rest-Flaeche nach Vollbild-Clear (Restart) neu fuellen
         if (window is -1 or -2 && !Console.IsOutputRedirected)
         {
