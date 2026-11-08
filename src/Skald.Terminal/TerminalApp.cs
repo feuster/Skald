@@ -337,6 +337,7 @@ public sealed class TerminalApp
                 gm.TraceLog     = IoTrace.Log;
                 var v6GameId    = Path.GetFileNameWithoutExtension(storyPath);
                 gfxIo.PictureGamma = !v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // Bug #130
+                gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
                 var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
                 if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
                 {
@@ -573,6 +574,15 @@ public class TerminalIO : IZMachineIO
             TerminalApp.ApplyThemeAnsi(fgHex, bgHex);
     }
 
+    /// <summary>Default-Farben neu aus GetEffectiveThemeColors() setzen (nach spaeter Konfiguration einer Unterklasse).</summary>
+    protected void ReapplyDefaultTheme()
+    {
+        var (fgHex, bgHex) = GetEffectiveThemeColors();
+        _currentFg = ZColor.FromHex(fgHex);
+        _currentBg = ZColor.FromHex(bgHex);
+        if (!Console.IsOutputRedirected) TerminalApp.ApplyThemeAnsi(fgHex, bgHex);
+    }
+
     /// <summary>
     /// Resolves the (fg, bg) hex colour pair applied as this session's
     /// starting default. Base (v3-5) behaviour: just look up the configured
@@ -647,6 +657,8 @@ public class TerminalIO : IZMachineIO
     /// <summary>Cells to shift a single-line print LEFT so it fits instead of wrapping (right-aligned status text; 0 = none).</summary>
     protected virtual int RightAlignShift(string text, int width) => 0;
 
+    private readonly Dictionary<int, int> _rightTextStart = new();
+
     private void WriteStyledTracked(string text)
     {
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked ENTER win={_activeWindow} col={_column} real={IoTrace.Cursor()} len={text.Length} newlines={text.Count(c => c == '\n')} consoleWidth={Console.WindowWidth} spectreWidth={AnsiConsole.Profile.Width} spectreOut={AnsiConsole.Profile.Out.IsTerminal}");
@@ -656,6 +668,18 @@ public class TerminalIO : IZMachineIO
         {
             try { Console.CursorLeft = Math.Max(0, Console.CursorLeft - rShift); } catch { }
             _column = Math.Max(0, _column - rShift);
+            // Rechts ausgerichteter Statustext (v6): wechselt die Startspalte zwischen Updates, blieben Reste des alten Texts links davon stehen.
+            try
+            {
+                var rsRow = Console.CursorTop;
+                if (_rightTextStart.TryGetValue(rsRow, out var oldStart) && oldStart < _column)
+                {
+                    Console.CursorLeft = oldStart;
+                    WriteStyled(new string(' ', _column - oldStart));
+                }
+                _rightTextStart[rsRow] = _rightTextStart.TryGetValue(rsRow, out var os2) ? Math.Min(os2, _column) : _column;
+            }
+            catch { }
         }
         while (i < text.Length)
         {

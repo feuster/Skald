@@ -619,7 +619,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override bool IsDefaultBackground(ZColor bg) => bg.Hex is null && bg.Index == 9 && _config.Theme == "default";
 
     protected override (string fg, string bg) GetEffectiveThemeColors() =>
-        _config.Theme == "default" ? ("#1A1A1A", "#B5B5B5") : base.GetEffectiveThemeColors();
+        _config.Theme != "default" ? base.GetEffectiveThemeColors() : (BlackWhiteTheme ? ("#FFFFFF", "#000000") : ("#1A1A1A", "#B5B5B5"));
 
     /// <summary>
     /// Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5): DECSTBM (see
@@ -704,6 +704,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (_scrollRegionBottomRow is int sBot && sBot < Console.WindowHeight) lastRow = Math.Max(sTop, sBot - 1);
             PaintWindow0Rows(sTop, lastRow, 0, GetWindowRawOriginCol(0));
             PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
+            _outsideFilledHex = null; FillOutsideGameArea();   // Randstreifen rechts vom Spielbereich: Scroll nach fettem Text hinterliess einen Streifen in Fremdfarbe
             // Bug #98: rows below the prompt were never written -> terminal default grey (204); paint game bg.
             PaintWindow0Rows(Math.Max(sTop, IoTrace.SafeCursorTop() + 1), lastRow, GetWindowRawOriginCol(0), rEdge);
         }
@@ -1031,7 +1032,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); }
+        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
         if ((window == 3 || (window == -3 && _activeWindow == 3)) && _scrollRegionBottomRow is int rbar && rbar < Console.WindowHeight && !Console.IsOutputRedirected)
@@ -2022,6 +2023,21 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     /// <summary>WinFrotz-Gamma (~0,82) auf Bilder anwenden. ZorkZero: ja (pixelbelegt); Arthur: nein (WinFrotz zeigt die Roh-Palette).</summary>
     public bool PictureGamma { get; set; } = true;
+
+    /// <summary>Arthur: WinFrotz zeigt Textfenster weiss auf schwarz (ZorkZero: Spielgrau).</summary>
+    public bool BlackWhiteTheme
+    {
+        get => _blackWhite;
+        set
+        {
+            if (_blackWhite == value) return;
+            _blackWhite = value;
+            ReapplyDefaultTheme();
+            var hex = GetEffectiveThemeColors().bg.TrimStart('#');
+            if (!Console.IsOutputRedirected && hex.Length == 6) Console.Write($"\x1b]11;rgb:{hex[..2]}/{hex[2..4]}/{hex[4..]}\x1b\\");
+        }
+    }
+    private bool _blackWhite;
 
     private string? _outsideFilledHex;
     private string? _win0BgHex;
