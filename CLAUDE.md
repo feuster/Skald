@@ -9,19 +9,14 @@
 
 ## 0. Sofort lesen: Kritische Umgebungs-Erkenntnis
 
-### 0.0 Arthur.z6 vs. WinFrotz (Okt 2026)
+### 0.0 Arthur.z6 vs. WinFrotz (Okt-Nov 2026)
 - Start: `ClaudeTools\launch-arthur.ps1` (Trace + Automation-Port 5199). Neu: Socket-Befehl `KEY:<zeichen>` sendet Tasten OHNE Enter (`KEY: ` = Leertaste); erstes Zeichen nach Start wird oft verschluckt, ggf. wiederholen. Ablauf: Restore-Prompt `n`, dann Titelbilder per Leertaste.
 - WinFrotz-Eingabe: nur `PostMessage(hwnd, WM_CHAR=0x0102, zeichen, 1)` an `(Get-Process Frotz).MainWindowHandle` funktioniert; SendKeys/Klick nicht. Frotz.exe vorher `Unblock-File`.
-- **Bug #123 gefixt:** (a) `WindowManager` loest Fenster `-3`/0xFFFD auf das aktive Fenster auf (Arthur zentriert Titelbilder per `get_wind_prop -3`; vorher 0 -> negative x/y, Bild unsichtbar). (b) Bilder in Fenstern 2-7 werden aus absoluter Pixelposition (Fenster-Ursprung + x/y) auf Zelle abgerundet und mit transparentem Rest-Padding gesetzt (Banner-Loch vs. Raumbild waren je bis 1 Zelle versetzt -> grauer Spalt). Live verifiziert (Churchyard).
-- **Bugs #124-#127 (ZorkZero-Regression getestet):** #124 Banner-Repaint bei Palettenwechsel (nur wenn Window-7-Historie <= 4 Teile, sonst ZZ-Saeulen weg); #125 Sixel: transparente Pixel auf Spiel-Hintergrund flatten, nur wenn Bild < 60% Konsolenhoehe (sonst verdeckt ZZ-Saeulen-Overlay den Text); #126 SGR (Spielfarben) nach Sixel-Render neu setzen (Eingabe-Echo war hellgrau); #127 print_form (Ext 0x1A) ist Tabelle [len][ZSCII]..0, KEIN Z-String; output_stream 3 mit 3 Operanden schreibt 0-Wort ans Tabellenende. Debug: SKALD_TRACE_WIN3=1 dumpt Instruktions-Trace (ExecutionLoop, TraceSize 300) nach 	race-win3*.txt.
-- **Bug #128 gefixt (Fenster-3-Meldungsbalken, Arthur):** Scroll-Region endet ueber Fenster 3 (`bottomLimit` aus win3.Y); nach DECSTBM Cursor wiederherstellen/Region hochscrollen (DECSTBM homed den Cursor -> Prompt ueberschrieb Text); `SuppressLineBreak` (kein LF in Fenster 3); CUP-VT beim Positionieren in Fenster 3; `BeforeBlockingRead`-Streifenrepaint (#96) endet ueber der Leiste (uebermalte den Balken - eigentliche Ursache). Alles nur aktiv wenn Fenster 3 Hoehe hat -> ZorkZero unberuehrt. 340/340 Tests (+9 `WindowManagerTests` fuer Fenster -3/0xFFFD). **Offen Arthur:** pixel-/farbgenauer WinFrotz-Vergleich (WinFrotz: weisser Balken ganz unten, schwarzer Hintergrund), 2 Leerzeilen zwischen Prompt und Balken pruefen, Walkthrough durchspielen (Save/Restore).
-- **Bug #129 gefixt (grauer Fleck Merlin-Intro):** Auf Arthurs Text-Seiten blieben nie beschriebene Zellen (Zeilenrest, Zeilen unter dem Prompt) im Terminal-Grau 204 statt Spielgrau 181. `BeforeBlockingRead` fuellt sie jetzt (Zeilenende per `DumpScreen` ermittelt, `PaintWindow0Rows`), nur wenn keine Fenster-7-Historie, keine Bilder (`_windowBuffers`/`_canvas`) -> ZorkZero und Bildseiten unberuehrt. Pixeltest: 0 Pixel mit 204. 331/331 Tests.
-- **Bug #130 gefixt (Arthur-Bildfarben):** (a) WinFrotz zeigt Arthurs Palette ROH (Pixelvergleich Szene/Banner gegen Blorb), ZorkZero gamma-aufgehellt -> `TerminalGraphicIO.PictureGamma` (false fuer Story `Arthur*`, in `TerminalApp` gesetzt); Titelbild jetzt farbgleich (+-1 durch 1%-Sixel-Aufloesung). (b) `RenderSixel`: grosse Few-Colour-Bilder mit Skalierung <=1,1 per Nearest statt Bilinear (exakte Palette, Trace `RenderSixel palette=14`). Windows Terminal gibt Sixel-Farben linear exakt wieder (Test). Church-Szene pixelverglichen: Skald +-2 gegen WinFrotz (153,120,84 vs 153,119,85). **Offen:** Titelbild/Sixel war 2x leer (Start: `dotnet run` braucht bis ~70 s, zu fruehe Screenshots; pic=2 einmal leer, nicht reproduzierbar); Arthur-Gamma-Ursache in WinFrotz unklar (gAMA identisch in ZZ/Arthur) -> per-Spiel-Schalter. 331/331 Tests.
-- **Bug #131 gefixt (uneinheitlicher Hintergrund, Nutzerhinweis Screenshot):** Nach Voll-Clear (`EraseWindow -1/-2`) behielten nie beschriebene Zellen (Banner-Raender, Streifen unter dem Banner, obere Leiste) das Terminal-Grau 204 statt Spielgrau 181. `TerminalGraphicIO.EraseWindow` fuellt jetzt den ganzen Schirm per `PaintWindow0Rows` mit dem Spielgrau (Cursor wiederhergestellt); Bilder (transparent) liegen darueber. Church-Screenshot: 0 Pixel mit 204; ZorkZero-Sichtcheck unveraendert, einheitlich grau. 331/331 Tests.
-- **Bug #132 gefixt (Arthur: Balken invertiert, Rahmenlinien, Text ueber Rahmen):** (a) Statuszeile (Fenster 1, Reverse) in `WriteStyledOnCanvas` invertiert gezeichnet (dunkler Balken 26, Schrift 181) statt Canvas-Sampling; Meldungsbalken Fenster 3 per `PaintMessageBar` (Hook `OnTextChunkWritten`) gleich invertiert ueber volle Breite (WinFrotz: weiss auf schwarz = Inverse zum Textfenster). (b) Rahmenlinien (pic 170/171, 2x100 px) fehlten nach Scroll: Replay in `BeforeBlockingRead` ueberspringt Bilder, die oberhalb der Scroll-Region starten (#106); hohe schmale Bilder (Hoehe > Breite) werden jetzt trotzdem replayt; waehrend des Replays wird die Scroll-Region zurueckgesetzt (Sixel am Regionende scrollte sonst um eine Zeile, Eingabe-Echo eine Zeile zu tief) und danach samt Cursor wiederhergestellt. (c) `RightAlignShift` nutzt min(Breite, rechte Fensterkante): Statuszeilentext ragte unter die rechte Saeule. ZorkZero-Sichtcheck (Start, ne, look): unveraendert. 331/331 Tests.
-- **Bug #133 gefixt (Arthur Intro-Bild mit Grafikfehler):** Reproduktion (Nutzer): Start, N, Schwert-Bild, Enter, Intro-Text, Enter -> Seite mit Schwert + Merlin (pic 2, danach pic 3 bei x=121 y=76). Zwei Ursachen: (a) `ClampTargetRowPastHighWaterMark` (#60) schob pic 3 hinter die Text-Obergrenze von Fenster 0, die das 30-Zeilen-Bild pic 2 selbst auf Zeile 29 gesetzt hatte -> Bild auf 18-px-Streifen in Zeile 29 abgeschnitten; (b) die Randstreifen-Fuellung links neben Bildern (#77, `PaintWindow0Rows` in `DrawPicture`) malte Spielgrau ueber das darunterliegende Bild (graues Rechteck). Fix: Feld `_textSincePicture` (nur nach Fenster-0-Text darf ein neues Bild hinter die Marke geschoben werden) und `_overlayDraw` (Bild auf Bild: keine Randfuellung); `EraseWindow -1/-2` setzt `_lastPicRows`/`_textSincePicture` zurueck. Verifiziert per Screenshot (Merlin-Seite vollstaendig), ZorkZero Start + ne unveraendert, 331/331 Tests. Hinweis: `KEY:` + CR wirkt nicht als Enter; Enter per Leerzeile an den AutomationSocket senden.
-- **Bug #134 gefixt (Meldungsbalken blieb stehen):** Arthur loescht Fenster 3 (`EraseWindow 3`) vor dem naechsten Befehl; WinFrotz zeigt danach nichts mehr, Skald liess die alte Meldung (z.B. "Hints have been disallowed ...") stehen. `TerminalGraphicIO.EraseWindow` malt jetzt die Balkenzeile(n) unterhalb der Scroll-Region mit dem Seitengrau neu (Cursor wiederhergestellt). Verifiziert: nach `hints off` Meldung sichtbar, nach `look` Zeile leer. 340/340 Tests.
-- **Savegames/Durchspiel (17.-18.10.2026):** `ClaudeTools\saves\` (ungetrackt) mit `README.md`: 01 graveyard_torque_worn, 02 behind_gravestone_standing, 03 town_square_floyd_thanked, 04 outside_merlins_cave, 05 crystal_cave_bag. Restore: Datei nach `src\Skald.Terminal\bin\Debug\net10.0\win-x64\SAVE\Arthur_autosave.qzl` kopieren, Spiel starten, am Startprompt `y` (funktioniert); `save` im Spiel schreibt immer `Arthur_autosave.qzl` ohne Slot-Abfrage. Befehlsfolge: n, 3-4x Enter (Leerzeile an Socket), get torque, examine torque, examine crystal, hints off, wear torque | east, pray, west, hide behind stone, wait, yes (Frage), get up | out, south, ask idiot about invisible knight, ask idiot about himself, thank floyd | west, west, southwest, northwest, northwest | north, get bag, look into crystal ball. **WinFrotz-Vergleich Skald vs WinFrotz (Churchyard, Church, Behind gravestone, Town square, Meadow, Outside Merlin's cave): Banner, Szenenbilder, Farben, Rahmenlinien und Text stimmen ueberein; Crystal cave in WinFrotz nicht auswertbar (Fenstergroesse geaendert, Bild halb gezeichnet).** Hilfsskripte: `ClaudeTools\wf-send.ps1` (WinFrotz per WM_CHAR), `enter-send.ps1`.
+- **Arthur Bugs #123-#134 gefixt (Volltext: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-11-08").** Kernlehren: Fenster `-3`/0xFFFD = aktives Fenster (#123); Bilder in Fenstern 2-7 aus absoluter Pixelposition + transparentem Padding (#123); Fenster-3-Meldungsbalken ueber Scroll-Region/DECSTBM, Balken nach `EraseWindow 3` neu malen (#128/#134); `PictureGamma` false fuer Arthur (#130); Statuszeile/Meldungsbalken invertiert (#132); Bild auf Bild ohne Randfuellung (#133); ZorkZero-Regressionen #124-#127 (Banner-Repaint, Sixel-Flatten, SGR nach Sixel, print_form). Debug: `SKALD_TRACE_WIN3=1` dumpt Instruktions-Trace nach `trace-win3*.txt` (danach loeschen, nicht committen).
+- **Bugs #135-#139 gefixt (2026-11-08, Commits 51ad002 + 185ae5a):** #135 Arthur nutzt WinFrotz-Farben (Textfenster weiss auf schwarz, Statuszeile/Balken invers): `TerminalGraphicIO.BlackWhiteTheme` (in `TerminalApp` fuer Story `Arthur*` gesetzt; Setter ruft `ReapplyDefaultTheme()` + OSC 11, weil die Startfarben schon im Konstruktor festgelegt werden); ZorkZero bleibt Spielgrau 181. #136 `EraseWindow -1/-2` leert `_window7History` (nach `restart` blieb das alte Banner ueber dem Titelbild). #137 Rechts ausgerichteter Statustext: Reste des Vorgaengertexts links davon (`StSSt John's Day, Terce`) -> `_rightTextStart` pro Zeile in `TerminalApp`, die Luecke wird mit Leerzeichen ueberschrieben. #138 Randstreifen rechts vom Spielbereich in Fremdfarbe (~#1E1E1E) nach fettem Text + Scroll -> `BeforeBlockingRead` fuellt den Aussenbereich per `FillOutsideGameArea()` neu (Ursache nicht gefunden, Symptom behoben). #139 `DrawPicture`: x/y sind 16-Bit mit Vorzeichen (65342 = -194 bei groesseren Fenstern); Werte >= 0x8000 -> 1, vorher `OverflowException` in `PadTopLeft` (w*h*4) und Fatal-Abbruch.
+- **Arthur WinFrotz-Abgleich (Stand 2026-11-08):** Titelbild, Churchyard, Church, Behind gravestone, Town square, Meldungsbalken und Zeitlimit-Ende (Prompt `UNDO, RESTORE, ...`) stimmen mit WinFrotz ueberein; bei vollem Textfenster sitzt der Prompt wie in WinFrotz auf der untersten Textzeile. Titelbild "2x leer" war nicht reproduzierbar (Start-Timing, `dotnet run` bis ~70 s).
+- **Savegames/Durchspiel Arthur:** `save` schreibt immer `Arthur_autosave.qzl` (kein Slot) nach `src\Skald.Terminal\bin\Debug\net10.0\win-x64\SAVE\`; Restore: Spiel starten, am Startprompt `y` (erstes Zeichen wird verschluckt, wiederholen). Befehlsfolge: n, 3-4x Enter (Leerzeile an Socket), get torque, examine torque, examine crystal, hints off, wear torque | east, pray, west, hide behind stone, wait, yes (Frage) | get up, out, south, ask idiot about invisible knight, ask idiot about himself, thank floyd | west, west, southwest, northwest, northwest | north, get bag, look into crystal ball. Save/Restore live verifiziert (Behind gravestone, 2026-11-08). **Auf dieser Maschine fehlen** `ClaudeTools\saves\` (Slots 01-05 + README) sowie `wf-send.ps1`/`enter-send.ps1` — bei Bedarf neu aufbauen (WinFrotz-Eingabe: `PostMessage WM_CHAR`, s. oben).
+- **Test-Werkzeug-Lehren (2026-11-08):** Screenshot: `C:\ai\Skald\ClaudeTools\Screenshot.exe --title "powershell" --onlyfile <png>` mit vollem Pfad (relativ ohne `.\` schlaegt still fehl); `zz-send.ps1 -Shot` findet nur den Titel `pwsh`. Skald sucht `GAME\` relativ zum Build-Ordner (`bin\Debug\net10.0\win-x64\GAME`); fehlt der Ordner, endet das Spiel sofort mit "Keine Story-Dateien" -> Story/Blorb dorthin kopieren. `wt.exe` deutet `;` im Argument als Trenner -> verzoegerten Start ueber eine temporaere `.ps1` (`Start-Sleep 10` + `launch-*.ps1`). Fenstergroesse NUR VOR dem Spielstart aendern (das Spiel liest sie beim Start; Resize mitten im Lauf verschiebt das Layout, stuerzt aber nicht mehr ab): `Windows-MCP:App mode=resize` braucht den Fenstertitel (bei `-Command`-Start `&`), alternativ user32 `MoveWindow`. `Windows-MCP:Scroll` kann 4 min haengen -> meiden. `dotnet build` per `Start-Process -Wait` und Port-Wartezeiten in getrennte Tool-Aufrufe aufteilen (Tool-Timeout).
 
 **Es existieren MEHRERE Build-Artefakte auf der Festplatte, die NICHT automatisch mit dem
 Quellcode synchron sind.** Wenn der Benutzer (Tester) meldet, dass Fixes "nicht wirken",
@@ -146,7 +141,7 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Tests: 331/331 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
+**Tests: 340/340 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 
 **Bugs #87-#122 (v6-Grafik, WinFrotz-Pixelvergleich) alle behoben; Volltext in `CLAUDE_HISTORY.md` ("Ausgelagert 2026-10-10").** Kernlehren:
@@ -163,8 +158,7 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 `Skald`-Prozess beenden (DLL-Sperre). NIE ffmpeg beenden.
 
 **OFFEN (Abweichungen zu WinFrotz):** Raumueberschrift nicht fett; Text Monospace statt proportional
-(Terminal-Limit); kleine Farbkaestchen hinter Statuszeilentext (Canvas-Sampling pro Zelle); Spielbereich
-960px breit, Rest ist Fensterfarbe. Nur bei 120x30 getestet — andere Groessen pruefen.
+(Terminal-Limit); kleine Farbkaestchen hinter Statuszeilentext (Canvas-Sampling pro Zelle); 960px breit, Rest ist Fensterfarbe. Fenstergroessen geprueft (2026-11-08): 120x30, 1700x900, 900x520, 700x420 (Arthur), 900x520 (ZorkZero) — ok; Resize mitten im Lauf verschiebt das Layout (bekannte Einschraenkung, kein Absturz). Arthur-Durchspiel ab Meadow/Merlin's cave nicht neu gegen WinFrotz verglichen.
 
 ### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
 Fenster-Resize NUR per `Windows-MCP:App mode=resize` (ShowWindow/wt --maximized unzuverlaessig). Kein Tippen in
@@ -408,3 +402,69 @@ Vollständige Bug-Tabelle (#1–#44 + Detailhistorie): `CLAUDE_HISTORY.md` Absch
 - **CLAUDE_HISTORY.md existiert** (seit 24./25.08.2026) neben dieser Datei, im selben
   Repo-Root — vollständige Fassungen ausgelagerter Arbeitsnotizen und Bugs #30-58. Bei Bedarf
   fuer tiefere Forensik dort nachschlagen, siehe Hinweise in Abschnitt 0.2/0.3/16.
+
+# CLAUDE.md
+
+Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+
+## 1. Think Before Coding
+
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
+
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
+
+## 2. Simplicity First
+
+**Minimum code that solves the problem. Nothing speculative.**
+
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+
+## 3. Surgical Changes
+
+**Touch only what you must. Clean up only your own mess.**
+
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
+
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
+
+The test: Every changed line should trace directly to the user's request.
+
+## 4. Goal-Driven Execution
+
+**Define success criteria. Loop until verified.**
+
+Transform tasks into verifiable goals:
+- "Add validation" → "Write tests for invalid inputs, then make them pass"
+- "Fix the bug" → "Write a test that reproduces it, then make it pass"
+- "Refactor X" → "Ensure tests pass before and after"
+
+For multi-step tasks, state a brief plan:
+```
+1. [Step] → verify: [check]
+2. [Step] → verify: [check]
+3. [Step] → verify: [check]
+```
+
+Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+---
+
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
