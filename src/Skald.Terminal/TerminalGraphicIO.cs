@@ -1293,6 +1293,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
         if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} x={x} y={y} win={_activeWindow} pngLen={pngData?.Length ?? -1}");
+        // Ursprung als 16-Bit-Wert mit Vorzeichen: bei groesseren Fenstern liefert das Spiel negative Koordinaten (z.B. 65342 = -194);
+        // als positive Zahl gelesen ueberlief PadTopLeft (w*h*4). Negativ = am Fensterrand beginnen (0 bliebe "Cursorposition").
+        if (x >= 0x8000) x = 1;
+        if (y >= 0x8000) y = 1;
         _overlayDraw = _activeWindow == 0 && !_textSincePicture && _lastPicRows > 0;
         // Bug #73: _windowBuffers (see UpdateWindowBuffer/ComposeAndRender)
         // is designed for OVERLAPPING layers at the SAME position within a
