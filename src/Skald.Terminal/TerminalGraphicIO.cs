@@ -119,7 +119,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #93: row-span check goes stale once the screen scrolls (cursor row clamps),
         // so the first line beside a side-flow picture ran to the full window width and
         // under the right pillar. Derive the real start column of the current line.
-        var baseCol = Math.Max(GetWindowOrigin(0).col, IoTrace.SafeCursorLeft() - _column);
+        var curDiff = IoTrace.SafeCursorLeft() - _column;
+        // Shogun: first line after set_cursor tracks _column as an ABSOLUTE column (cursor-_column == 0); do not subtract the origin again.
+        var baseCol = curDiff <= 0 && GetWindowOrigin(1).col > 0 ? 0 : Math.Max(GetWindowOrigin(0).col, curDiff);
         var byBase = Math.Max(1, rightAdjusted - baseCol);
         return byBase;
     }
