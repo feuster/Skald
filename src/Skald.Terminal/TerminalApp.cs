@@ -1067,6 +1067,13 @@ public class TerminalIO : IZMachineIO
         return Result<string>.Ok(input);
     }
 
+    /// <summary>
+    /// Maps a console key to the char handed to read_char. Enter arrives as '\r',
+    /// which has no ZSCII mapping in CharToZscii (-> 0); the Z-Machine expects 13.
+    /// </summary>
+    private static char KeyToReadChar(ConsoleKeyInfo k) =>
+        k.Key == ConsoleKey.Enter ? '\n' : k.KeyChar;
+
     public async Task<Result<char>> ReadCharAsync(
         int timeoutMs = 0, CancellationToken ct = default)
     {
@@ -1077,12 +1084,12 @@ public class TerminalIO : IZMachineIO
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
-            try   { key = await Task.Run(() => Console.ReadKey(intercept: true).KeyChar, cts.Token); }
+            try   { key = await Task.Run(() => KeyToReadChar(Console.ReadKey(intercept: true)), cts.Token); }
             catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
         }
         else
         {
-            key = await Task.Run(() => Console.ReadKey(intercept: true).KeyChar, ct);
+            key = await Task.Run(() => KeyToReadChar(Console.ReadKey(intercept: true)), ct);
         }
         _transcript?.Write(key);
         _commandRecord?.Write(key);

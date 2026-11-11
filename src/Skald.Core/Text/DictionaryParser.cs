@@ -112,6 +112,14 @@ public sealed class DictionaryParser
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
+    /// <summary>Diagnostics: encoded form and lookup result of a word (for the IO trace).</summary>
+    public string DescribeLookup(string word, int dictAddr)
+    {
+        var (sepCount, entryLen, entryCount, firstEntry) = ReadDictHeader(dictAddr);
+        var enc = _encoder.EncodeForDictionary(word, ZCharsPerWord);
+        return $"word='{word}' enc=[{string.Join(",", enc.Select(e => e.ToString("X4")))}] dict=0x{dictAddr:X} sep={sepCount} entLen={entryLen} count={entryCount} zc={ZCharsPerWord} -> 0x{LookupWord(word, dictAddr):X}";
+    }
+
     private (int sepCount, int entryLen, int entryCount, int firstEntry)
         ReadDictHeader(int dictAddr)
     {

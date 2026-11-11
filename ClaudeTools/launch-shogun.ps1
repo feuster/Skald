@@ -1,0 +1,1 @@
+$Host.UI.RawUI.WindowTitle='SkaldShogun'; cd 'C:\ai\Skald\src\Skald.Terminal\bin\Debug\net10.0\win-x64'; $env:SKALD_AUTOMATION_PORT='5199'; $env:SKALD_IO_TRACE='C:\ai\Skald\io-trace-shogun.log'; .\Skald.exe --story Shogun.z6

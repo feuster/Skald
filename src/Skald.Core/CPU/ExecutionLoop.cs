@@ -109,7 +109,7 @@ public sealed class ExecutionLoop
     }
 
     // Output stream 3 stack (memory output, max 16 — Spec §7.1.2.1)
-    private readonly record struct Stream3Slot(int BaseAddr, int WritePtr, int Width = 0);
+    private readonly record struct Stream3Slot(int BaseAddr, int WritePtr, int Width = 0, int PixelWidth = 0);
     private readonly Stack<Stream3Slot> _stream3       = new();
     private          int                _outputStreams  = 0x01;
 
@@ -137,6 +137,11 @@ public sealed class ExecutionLoop
 
     // ── Main step ─────────────────────────────────────────────────────────
 
+    private static readonly int[] _watchVars = (Environment.GetEnvironmentVariable("SKALD_WATCH_VARS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(s => int.Parse(s)).ToArray();
+    private readonly ushort[] _watchLast = new ushort[_watchVars.Length];
+
+    private static readonly bool _opTrace = Environment.GetEnvironmentVariable("SKALD_TRACE_OPS") == "1";
+
     public Result<bool> Step()
     {
         var pcBefore = PC;
@@ -146,7 +151,17 @@ public sealed class ExecutionLoop
             _trace[_traceIdx] = (pcBefore, instr.Class, instr.Opcode, instr.Operands);
         if (_win3Countdown > 0 && --_win3Countdown == 0) { try { System.IO.File.WriteAllText(@"C:\AI\Skald\trace-win3b.txt", DumpTrace()); } catch { } }
             _traceIdx = (_traceIdx + 1) % TraceSize;
-            return Execute(instr);
+            _opTraceNow = _opTrace && TraceLog is not null && Windows is not null && Windows.Active == 1;   // SKALD_TRACE_OPS=1: opcodes while the status window is active
+            if (_opTraceNow)
+                TraceLog!($"OP pc=0x{pcBefore:X} {instr.Class}:{instr.Opcode:X2} [{string.Join(",", instr.Operands)}] types={string.Concat(instr.Types.Select(t => t switch { OperandType.LargeConst => 'L', OperandType.SmallConst => 'S', OperandType.Variable => 'V', _ => '-' }))}");
+            if (_watchVars.Length == 0 || TraceLog is null) return Execute(instr);
+            var res = Execute(instr);
+            for (var wi = 0; wi < _watchVars.Length; wi++)
+            {
+                var cur = _decoder.ReadVariable((ushort)_watchVars[wi]);
+                if (cur != _watchLast[wi]) { TraceLog($"WATCH var=0x{_watchVars[wi]:X2} {(short)_watchLast[wi]} -> {(short)cur} at pc=0x{pcBefore:X} ({instr.Class}:{instr.Opcode:X2} [{string.Join(",", instr.Operands)}])"); _watchLast[wi] = cur; }
+            }
+            return res;
         }
         catch (ZMachineRestartException)
         {
@@ -625,6 +640,9 @@ public sealed class ExecutionLoop
 
         if (parseBuf != 0)
             _dict.Tokenise(input, parseBuf, _mem.Header.DictionaryAddr);
+        if (parseBuf != 0 && TraceLog is not null)
+            foreach (var tw in input.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                TraceLog("Tokenise " + _dict.DescribeLookup(tw.TrimEnd('.', ',', '!', '?'), _mem.Header.DictionaryAddr));
 
         if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
             Console.Error.WriteLine($"[DBG Op_Read] textBuf={textBuf} parseBuf={parseBuf} input='{input}' len={input.Length}");
@@ -639,7 +657,7 @@ public sealed class ExecutionLoop
     private Result<bool> Op_PrintChar(ushort[] ops)
     {
         var ch = ZsciiEncoder.ZsciiToChar(ops[0]);
-        if (ch != '\0') Output(ch.ToString());
+        if (ch != '\0') Output(ops[0] == 11 ? "  " : ch.ToString());   // ZSCII 11 sentence space -> two spaces
         return Continue();
     }
     private Result<bool> Op_PrintNum(ushort[] ops)  { Output(((short)ops[0]).ToString()); return Continue(); }
@@ -819,7 +837,12 @@ public sealed class ExecutionLoop
                 }
                 break;
             case -3:
-                if (_stream3.Count > 0) _stream3.Pop();
+                if (_stream3.Count > 0)
+                {
+                    var closed = _stream3.Pop();
+                    // V6: header word 0x30 (H_LINE_WIDTH) = total pixel width of the text sent to the closed stream 3; Shogun's status line right-aligns Score/Moves with it (WinFrotz: redirect.c memory_close).
+                    if (_mem.Header.Version == 6) _mem.WriteWordUnchecked(0x30, (ushort)closed.PixelWidth);
+                }
                 if (_stream3.Count == 0) _outputStreams &= ~0x04;
                 break;
         }
@@ -893,6 +916,12 @@ public sealed class ExecutionLoop
         }
         if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1")
             Console.Error.WriteLine($"[DBG Op_Tokenise] textBuf={textBuf} parseBuf={parseBuf} dictAddr={dictAddr} flag={flag} scannedLen={sb.Length} text='{sb}'");
+        if (TraceLog is not null)
+        {
+            TraceLog($"Op_Tokenise textBuf={textBuf} parseBuf={parseBuf} dict=0x{dictAddr:X} flag={flag} len={_mem.ReadByte(textBuf + 1).OrDefault(0)} text='{sb}'");
+            foreach (var tw in sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                TraceLog("Tokenise " + _dict.DescribeLookup(tw, dictAddr));
+        }
         _dict.Tokenise(sb.ToString(), parseBuf, dictAddr, flag);
         return Continue();
     }
@@ -1282,6 +1311,7 @@ public sealed class ExecutionLoop
     // EXT 0x13 — get_wind_prop window property -> result
     private Result<bool> Op_GetWindProp(ushort[] ops)
     {
+        TraceLog?.Invoke($"Op_GetWindProp win={(short)ops[0]} prop={(ops.Length > 1 ? ops[1] : -1)} stored={Windows?.Get((int)ops[0], ops.Length > 1 ? (int)ops[1] : 0)}");
         // Cursor-Properties (4=Y, 5=X) des AKTIVEN Fensters live vom IO holen: Textausgabe aktualisiert
         // die gespeicherten Werte nie, das Spiel misst damit aber, wie viele Zeilen es nach einem Icon
         // noch auffuellen muss.
@@ -1431,8 +1461,14 @@ public sealed class ExecutionLoop
 
     // ── Core helpers ──────────────────────────────────────────────────────
 
-    private void Store(ushort value) =>
-        _decoder.WriteVariable(_mem.ReadByte(PC++).OrDefault(0), value);
+    private bool _opTraceNow;
+
+    private void Store(ushort value)
+    {
+        var v = _mem.ReadByte(PC++).OrDefault(0);
+        if (_opTraceNow) TraceLog!($"      store var=0x{v:X2} val={(short)value}");
+        _decoder.WriteVariable(v, value);
+    }
 
     private Result<bool> DoBranch(bool condition)
     {
@@ -1512,8 +1548,10 @@ public sealed class ExecutionLoop
         {
             var slot = _stream3.Pop();
             var ptr  = slot.WritePtr;
+            var cellW = (_io as Skald.IO.IGraphicIO)?.FontPixelWidth ?? 1;
             foreach (var c in text)
             {
+                if (c != '\n') slot = slot with { PixelWidth = slot.PixelWidth + cellW };
                 var zscii = ZsciiEncoder.CharToZscii(c);
                 if (zscii >= 0) _mem.WriteByte(ptr++, (byte)zscii);
             }

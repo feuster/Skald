@@ -27,10 +27,42 @@ public sealed class ZsciiEncoder
     //   index 2–11 = z-chars 8–17 → '0'–'9'
     //   index 12–25 = z-chars 18–31 → . , ! ? _ # ' " / \ - : ( )
     private const string A2 = " \n0123456789.,!?_#'\"/\\-:()";
+
+    // Active alphabets (standard, or custom table from header $34, Spec §3.5.5; v5+).
+    private readonly string _a0 = A0;
+    private readonly string _a1 = A1;
+    private readonly string _a2 = A2;
     public ZsciiEncoder(MemoryManager mem)
     {
         _mem             = mem;
         _abbrevTableAddr = mem.Header.AbbrevTableAddr;
+
+        // Custom alphabet table (header word $34, v5+): 3 x 26 ZSCII bytes (A0, A1, A2).
+        // Entries 0 and 1 of A2 are ignored (z-char 6 = 10-bit escape, 7 = newline).
+        if (mem.Header.Version >= 5)
+        {
+            var alphaAddr = mem.ReadWord(0x34).OrDefault(0);
+            if (alphaAddr != 0)
+            {
+                var tbl = new char[78];
+                var ok  = true;
+                for (var i = 0; i < 78; i++)
+                {
+                    var r = mem.ReadByte(alphaAddr + i);
+                    if (!r.IsOk) { ok = false; break; }
+                    var ch = ZsciiToChar(r.Value);
+                    tbl[i] = ch == '\0' ? ' ' : ch;
+                }
+                if (ok)
+                {
+                    tbl[52] = ' ';   // A2 z-char 6 placeholder (escape)
+                    tbl[53] = '\n';  // A2 z-char 7 newline
+                    _a0 = new string(tbl, 0, 26);
+                    _a1 = new string(tbl, 26, 26);
+                    _a2 = new string(tbl, 52, 26);
+                }
+            }
+        }
 
         // Diagnostic: AbbrevTableAddr = 0 in v2+ games means the story file
         // has no abbreviation table pointer. Strings using z-chars 1-3 will be
@@ -125,7 +157,7 @@ public sealed class ZsciiEncoder
                 {
                     var zscii = (literalHi << 5) | z;
                     var litCh = ZsciiToChar(zscii);
-                    if (litCh != '\0') sb.Append(litCh);
+                    if (litCh != '\0') sb.Append(zscii == 11 ? "  " : litCh.ToString());   // ZSCII 11 = sentence space -> two spaces like WinFrotz
                     litState = 0;
                     alphabet = 0;
                     continue;
@@ -169,9 +201,9 @@ public sealed class ZsciiEncoder
                             {
                                 var alpha = alphabet switch
                                 {
-                                    1 => A1,
-                                    2 => A2,
-                                    _ => A0,
+                                    1 => _a1,
+                                    2 => _a2,
+                                    _ => _a0,
                                 };
                                 if (charIndex < alpha.Length)
                                     sb.Append(alpha[charIndex]);
@@ -204,6 +236,7 @@ public sealed class ZsciiEncoder
     {
         if (zscii == 0)                      return '\0';
         if (zscii == 13)                     return '\n';
+        if (zscii == 11)                     return ' ';    // v6 sentence space (Frotz ZC_GAP prints two spaces, see callers)
         if (zscii >= 32 && zscii <= 126)     return (char)zscii;
 
         var extra = zscii - 155;
@@ -259,10 +292,20 @@ public sealed class ZsciiEncoder
             // because A2[0] is the placeholder for the 10-bit escape.
             if (c == ' ') { zchars.Add(0); continue; }
 
-            var idx = A0.IndexOf(c);
+            var idx = _a0.IndexOf(c);
             if (idx >= 0) { zchars.Add(idx + 6); continue; }
 
-            idx = A2.IndexOf(c);
+            // Custom alphabet table (header 0x34, e.g. Shogun: A1 = "jqvxz..."): lowercase letters can live in A1 (shift 4).
+            idx = _a1.IndexOf(c);
+            if (idx >= 0)
+            {
+                if (zchars.Count + 2 > maxZChars) break;
+                zchars.Add(4);
+                zchars.Add(idx + 6);
+                continue;
+            }
+
+            idx = _a2.IndexOf(c, 2);   // skip escape/newline slots
             if (idx >= 0)
             {
                 if (zchars.Count + 2 > maxZChars) break;

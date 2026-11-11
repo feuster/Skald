@@ -105,7 +105,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // reads that boundary directly; if it''s narrower than the
         // margin-based figure, it wins.
         var rightAdjusted = Math.Max(1, ScreenWidth - GetWindowRightMarginCells(0));
-        if (GetWindowDeclaredRightEdgeCol(0) is int declaredRight)
+        // Shogun (WinFrotz comparison): the right operand of set_margins is relative to the window's own right edge
+        // (X+Width), not the screen width: RM=490 in an 822px window ends the text at px 402, left of the side picture.
+        if (GetWindowTextRightEdgeCol(0) is int declaredRight)
             rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, declaredRight));
         var sideFlowWidth = ComputeEffectiveWidth(rightAdjusted, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
         // Bug #75: subtract the window''s absolute origin column (GetWindowOrigin,
@@ -120,6 +122,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var baseCol = Math.Max(GetWindowOrigin(0).col, IoTrace.SafeCursorLeft() - _column);
         var byBase = Math.Max(1, rightAdjusted - baseCol);
         return byBase;
+    }
+
+    /// <summary>Right edge of the window's TEXT area in cells: (X-1 + Width - RightMargin) / FontPixelWidth. Equals GetWindowDeclaredRightEdgeCol while the right margin is the default 2px.</summary>
+    private int? GetWindowTextRightEdgeCol(int window)
+    {
+        if (_layout is not null)
+            foreach (var w in _layout)
+                if (w.Window == window && w.Width > 0)
+                    return Math.Max(1, (w.X - 1 + w.Width - w.RightMargin) / FontPixelWidth);
+        return null;
     }
 
     /// <summary>
@@ -381,6 +393,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private readonly List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)> _window1TextHistory = new();
     private bool _isReplayingWindow7;
     private bool _paletteDirty;
+    // Shogun: top-anchored window-0 picture in the right text margin (x>0, y=0). BeforeBlockingRead repaints the
+    // margin strip with the game bg, so the picture is replayed after that (like the window-7 frame pieces).
+    private (int PicNum, byte[] Png, int X, int Y)? _marginPicture;
     // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
     // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
     private WindowPictureBuffer? _pendingWin7Wb;
@@ -448,6 +463,70 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private int EffectiveScreenTopRow() => _activeWindow == 0 ? SafeWindowTop() : ScreenTopRow();
 
+    // ── Terminal auto-enlarge (Shogun/WinFrotz comparison) ─────────────────
+    // v6 layouts scale with e = min(cols*cellW/resoW, rows*cellH/resoH). A 120x30 terminal gives e=3, i.e. only ~33
+    // monospace columns beside a window-0 picture -> text overflows and scrolls. Before the game reads the screen size
+    // (WriteInterpreterHeader), grow the terminal window so that e >= TargetPictureScale, capped to the monitor work area.
+    private const double TargetPictureScale = 4.0;
+    private bool _sizeEnsured;
+
+    private void EnsureTerminalSizeForPictures()
+    {
+        if (_sizeEnsured) return;
+        _sizeEnsured = true;
+        try
+        {
+            if (Console.IsOutputRedirected || Environment.GetEnvironmentVariable("SKALD_NO_RESIZE") == "1") return;
+            var (cw, ch) = GetRealFontPixelSize();
+            if (cw <= 0 || ch <= 0 || _resoW <= 0 || _resoH <= 0) return;
+            var needCols = (int)Math.Ceiling(_resoW * TargetPictureScale / cw);
+            var needRows = (int)Math.Ceiling(_resoH * TargetPictureScale / ch);
+            int curCols = Console.WindowWidth, curRows = Console.WindowHeight;
+            var dCols = Math.Max(0, needCols - curCols);
+            var dRows = Math.Max(0, needRows - curRows);
+            if (dCols == 0 && dRows == 0) return;
+
+            var con = GetConsoleWindow();
+            if (con == IntPtr.Zero) return;
+            var hwnd = GetAncestor(con, 3 /* GA_ROOTOWNER */);
+            if (hwnd == IntPtr.Zero) hwnd = con;
+            if (IsZoomed(hwnd) || !GetWindowRect(hwnd, out var r)) return;
+
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            var mon = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+            if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref mi)) return;
+
+            int w = r.Right - r.Left, h = r.Bottom - r.Top;
+            var newW = Math.Min(w + (int)Math.Round(dCols * cw), mi.rcWork.Right - mi.rcWork.Left);
+            var newH = Math.Min(h + (int)Math.Round(dRows * ch), mi.rcWork.Bottom - mi.rcWork.Top);
+            var newX = Math.Max(mi.rcWork.Left, Math.Min(r.Left, mi.rcWork.Right - newW));
+            var newY = Math.Max(mi.rcWork.Top,  Math.Min(r.Top,  mi.rcWork.Bottom - newH));
+            if (IoTrace.Enabled) IoTrace.Log($"EnsureTerminalSize cur={curCols}x{curRows} need={needCols}x{needRows} cell={cw}x{ch} window {w}x{h} -> {newW}x{newH}");
+            SetWindowPos(hwnd, IntPtr.Zero, newX, newY, newW, newH, 0x0004 | 0x0010 /* NOZORDER|NOACTIVATE */);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int lastC = curCols, lastR = curRows, stable = 0;
+            while (sw.ElapsedMilliseconds < 2000 && stable < 4)
+            {
+                Thread.Sleep(50);
+                int c2 = Console.WindowWidth, r2 = Console.WindowHeight;
+                if (c2 != curCols || r2 != curRows) stable = (c2 == lastC && r2 == lastR) ? stable + 1 : 0;
+                lastC = c2; lastR = r2;
+            }
+            if (IoTrace.Enabled) IoTrace.Log($"EnsureTerminalSize result={Console.WindowWidth}x{Console.WindowHeight}");
+        }
+        catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"EnsureTerminalSize failed: {ex.GetType().Name}"); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct WRECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public WRECT rcMonitor; public WRECT rcWork; public uint dwFlags; }
+    [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out WRECT rect);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
     /// <summary>
     /// Blorb "Reso" chunk reference resolution (e.g. 320x200 for Zork Zero) —
     /// see IGraphicIO.SetPictureReference. 0 = not set (no Blorb Reso chunk),
@@ -474,6 +553,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         _resoW = resoWidth;
         _resoH = resoHeight;
         GetRealFontPixelSize();
+        EnsureTerminalSizeForPictures();
         if (IoTrace.Enabled) IoTrace.Log($"SetPictureReference resoW={resoWidth} resoH={resoHeight}");
     }
 
@@ -737,6 +817,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 DrawPicture(picNum, pngData, x, y);
             }
             FlushPendingWin7();
+            if (_marginPicture is { } mp) { _activeWindow = 0; DrawPicture(mp.PicNum, mp.Png, mp.X, mp.Y); }
             _paletteDirty = false;
         }
         finally
@@ -1032,7 +1113,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
+        if (window is -1 or -2) { _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
         base.EraseWindow(window);
         if ((window == 3 || (window == -3 && _activeWindow == 3)) && _scrollRegionBottomRow is int rbar && rbar < Console.WindowHeight && !Console.IsOutputRedirected)
@@ -1322,6 +1403,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 img = PictureGamma ? ApplyWinFrotzGamma(img) : img;   // Bug #130: WinFrotz shows Arthur's palette raw (pixel-compared), ZorkZero gamma-brightened
                 if (_activeWindow == 0 && (_win0BgHex ?? GetEffectiveThemeColors().bg) is { Length: >= 7 } bgHex0) img = FlattenOnBackground(img, bgHex0);   // Bug #109: transparent pixels of inline icons would show the unpainted terminal default (204) under the sixel
                 if (IoTrace.Enabled) IoTrace.Log($"DrawPicture pic={picNum} decoded {img.Width}x{img.Height}px");
+                // Shogun: top-anchored window-0 picture (x>0, y=0) sits beside the text; the sixel leaves the real cursor
+                // at the bottom, so remember where the text cursor was and put it back after rendering.
+                var topAnchoredDraw = _activeWindow == 0 && x > 0 && y == 0;
+                if (topAnchoredDraw && !_isReplayingWindow7) _marginPicture = (picNum, pngData, x, y);
+                var preDrawCur = topAnchoredDraw ? (Left: IoTrace.SafeCursorLeft(), Top: IoTrace.SafeCursorTop()) : (Left: -1, Top: -1);
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
                 // Bug #121: frame pieces (windows 1/7) keep their sub-cell pixel position: x/y were floored to whole cells (pillar y=118 -> row 5 = 100px, 17px too high vs WinFrotz). Pad transparent px top/left instead.
@@ -1366,6 +1452,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // a later-drawn layer (e.g. one of the compass's 9 stacked
                 // PNGs) never silently erases it again.
                 RedrawWindow1Text();
+                if (topAnchoredDraw && preDrawCur.Top >= 0) Console.Write($"\x1b[{preDrawCur.Top + 1};{preDrawCur.Left + 1}H");
                 // Bug #60 (+ follow-up): for window 0 (the scrolling body-text
                 // window) only, set up side-flow so the NEXT text printed lands
                 // beside this picture instead of below it. RenderSixel/
@@ -1407,7 +1494,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     // already on screen, is safe as long as it''s bounded to
                     // col..edge (this picture''s own columns), never touching
                     // startCol..col where the picture pixels actually sit.
-                    if (rowsOccupied > 1 && !_overlayDraw)
+                    if (rowsOccupied > 1 && !_overlayDraw && !_isReplayingWindow7)
                         PaintWindow0Rows(row + 1, row + rowsOccupied - 1, GetWindowRawOriginCol(0), col);
                     var sideFlowCol = col + cellWidth;
                     // Only flow text beside the picture if that leaves a reasonably
@@ -1514,9 +1601,16 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // near column/row 0 anyway.
             // Bug #103: Bild-X rundet auf die naechste Zelle (x=850 -> Spalte 85 statt 84): rechte Saeule buendig mit Banner-Aussenkante
             var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round((x - 1) / (double)FontPixelWidth, MidpointRounding.AwayFromZero) + 1);
-            var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
+            // Shogun: explicit x with y=0 in window 0 (storm picture at x=343) anchors at the window top, as in
+            // WinFrotz -- not at the cursor row (the text printed before it would push the picture off screen).
+            var topAnchored = _activeWindow == 0 && x > 0 && y == 0;
+            var syv = topAnchored ? 1 : y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
+            // Shogun: a top-anchored side picture sits at window X + x in device px; the left margin (text only) and the double ceil/round
+            // in colOrigin + sxv pushed it 1-2 cells right, over the right pillar. Place it from the exact pixel position instead.
+            if (topAnchored && _layout is not null && Array.Find(_layout, lw => lw.Window == _activeWindow) is { } twin)
+                targetCol = Math.Max(0, (int)Math.Round(((twin.X - 1) + (x - 1)) / (double)FontPixelWidth, MidpointRounding.AwayFromZero));
             var targetRow = syv == 0 ? IoTrace.SafeCursorTop()  : Math.Max(0, EffectiveScreenTopRow() + rowOrigin + syv - 1);
             // Bug #60 follow-up: a nonzero y for window 0 targets the LIVE
             // "top of visible screen" (EffectiveScreenTopRow), which stays put
@@ -1530,7 +1624,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // window-0 picture target a row that's still within an ACTIVE
             // side-flow region; advance to just past it instead so a later
             // picture can never stomp on still-relevant side-flow text.
-            if (_activeWindow == 0 && _textSincePicture)
+            if (_activeWindow == 0 && _textSincePicture && !topAnchored)
                 targetRow = ClampTargetRowPastHighWaterMark(targetRow, _maxWin0Row);
             (targetCol, targetRow) = ClampToBuffer(targetCol, targetRow);
             if (IoTrace.Enabled) IoTrace.Log($"PositionCursor win={_activeWindow} x={x} y={y} scaled=({sxv},{syv}) origin=({rowOrigin},{colOrigin}) -> target=({targetCol},{targetRow}) realBefore={IoTrace.Cursor()} maxRow={_maxWin0Row}");
@@ -1567,7 +1661,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // safe -- whatever picture pixels land on top simply overwrite
             // the flat background colour painted here, same as painting the
             // background of a fresh text row before any text is written to it.
-            if (_activeWindow == 0 && syv != 0 && targetRow > jumpFromRow)
+            if (_activeWindow == 0 && syv != 0 && targetRow > jumpFromRow && !topAnchored)   // Shogun: the replay of the top-anchored side picture (cursor then in window 7 at row 0) blanked the first text row (row 2) from the window origin on
                 PaintWindow0Rows(Math.Max(jumpFromRow, EffectiveScreenTopRow() + rowOrigin), targetRow, GetWindowRawOriginCol(0));
             // Do NOT call Console.SetCursorPosition here — see above.
             return (targetCol, targetRow);
@@ -1680,7 +1774,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         foreach (var (w, regions) in _windowBuffers)
             foreach (var wb in regions)
                 if (w != 0 || triggerWindow == 0 || !_win0Sealed)
-                    layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, wb.Seq));
+                    // Shogun: the side picture (window 0, replayed after the text) must lie BELOW the pillars/banner of window 7, otherwise its left/right edge paints over the pillar.
+                    layers.Add(new Skald.Sound.ImageCompositor.WindowLayer(w, wb.Col, wb.Row, wb.Merged, w == 0 && _marginPicture is not null ? wb.Seq - 1_000_000_000L : wb.Seq));
 
         var result = Skald.Sound.ImageCompositor.ComposeOverlapping(layers, triggerWindow, trigger.Col, trigger.Row, FontPixelWidth, FontPixelHeight);
         if (IoTrace.Enabled && layers.Count > 1)
@@ -1879,8 +1974,24 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     private Skald.Sound.PngDecoder.PngImage? ApplyAdaptivePalette(Skald.Sound.PngDecoder.PngImage img, int picNum)
     {
-        if (_adaptive.Count == 0 || img.Indices is null || img.Palette is null) return null;
-        if (!_adaptive.Contains(picNum))
+        if (img.Indices is null || img.Palette is null) return null;
+        // Stories without an APal chunk (Shogun): every indexed picture still writes the shared palette when
+        // drawn; only replays of window-7 frame pieces (border ornaments) are painted with the CURRENT shared
+        // palette (WinFrotz: gold in the menu, blue once the storm picture has loaded its palette).
+        var noApal = _adaptive.Count == 0;
+        if (noApal && !_isReplayingWindow7)
+        {
+            var nw = Math.Min(16, img.Palette.Length / 3);
+            for (var i = 0; i < nw; i++)
+            {
+                var nc = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+                if (_screenPalette[i] != nc && _window7History.Count is > 0 and <= 4) _paletteDirty = true;
+                _screenPalette[i] = nc;
+            }
+            if (IoTrace.Enabled) IoTrace.Log($"ScreenPalette(noApal) set by pic={picNum} idx2={_screenPalette[2]:X6} idx3={_screenPalette[3]:X6}");
+            return null;
+        }
+        if (!noApal && !_adaptive.Contains(picNum))
         {
             var n = Math.Min(16, img.Palette.Length / 3);
             for (var i = 0; i < n; i++)
