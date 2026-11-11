@@ -941,7 +941,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window)
-                    return (int)Math.Ceiling(w.LeftMargin / (double)FontPixelWidth);
+                    return w.LeftMargin * 2 < FontPixelWidth ? 0 : (int)Math.Ceiling(w.LeftMargin / (double)FontPixelWidth);   // Shogun: 2px margin is no indent (WinFrotz: text flush with the status bar)
         return 0;
     }
 
