@@ -1,4 +1,4 @@
-using Skald.Config;
+﻿using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -427,6 +427,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             _column = savedColumn;
             try { Console.SetCursorPosition(rc, rr); } catch { }
         }
+    }
+    // Shogun: disjoint window-7 pieces (left/right pillar) must each be rendered; only overlapping pieces are composed together.
+    private bool PicBuffersOverlap(WindowPictureBuffer a, WindowPictureBuffer b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        int ax = a.Col * FontPixelWidth, ay = a.Row * FontPixelHeight, bx = b.Col * FontPixelWidth, by = b.Row * FontPixelHeight;
+        return ax < bx + b.Merged.Width && bx < ax + a.Merged.Width && ay < by + b.Merged.Height && by < ay + a.Merged.Height;
     }
     private long _drawSeq;
 
@@ -1434,7 +1441,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var composed = img; var col = targetCol; var row = targetRow;
                 if (_activeWindow is 1 or 7)
                 {
-                    if (_pendingWin7Wb is not null && _pendingWin != _activeWindow) FlushPendingWin7();
+                    if (_pendingWin7Wb is not null && (_pendingWin != _activeWindow || !PicBuffersOverlap(_pendingWin7Wb, wb))) FlushPendingWin7();
                     _pendingWin = _activeWindow;
                     _pendingWin7Wb = wb;
                 }
