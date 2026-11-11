@@ -764,6 +764,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// </summary>
     protected override void BeforeBlockingRead()
     {
+        BeforeBlockingReadCore();
+        RedrawStatusBar1();
+    }
+
+    // Shogun: after all repaints (margin strips, picture replay) the inset status bar is drawn last, so nothing overpaints it.
+    private void RedrawStatusBar1()
+    {
+        if (_window1TextHistory.Count == 0 || Console.IsOutputRedirected || GetWindowOrigin(1).col <= 0) return;
+        _bar1Rows.Clear();
+        foreach (var e in _window1TextHistory.OrderBy(x => x.Row).ThenBy(x => x.Col)) PaintStatusBar1(e.Row, e.Col, e.Text);
+    }
+
+    private void BeforeBlockingReadCore()
+    {
         FlushPendingWin7();
         if (_window7History.Count == 0)
         {
@@ -1121,7 +1135,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
         if (window is -1 or -2) { _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
-        else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) _window1TextHistory.Clear(); }
+        else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
         base.EraseWindow(window);
         if ((window == 3 || (window == -3 && _activeWindow == 3)) && _scrollRegionBottomRow is int rbar && rbar < Console.WindowHeight && !Console.IsOutputRedirected)
         {
@@ -1166,6 +1180,29 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             WriteStyledOnCanvas(row, col, chunk, style, fg, bg);
             try { Console.SetCursorPosition(sc, sr); } catch { }
         }
+        if (_activeWindow == 1 && !Console.IsOutputRedirected) PaintStatusBar1(row, col, chunk);
+    }
+
+    // Shogun: window 1 (status line, inset from the pillars) is a full-width inverse bar in WinFrotz; fill the row once, then chunks go on top.
+    private readonly HashSet<int> _bar1Rows = new();
+    private void PaintStatusBar1(int row, int col, string chunk)
+    {
+        try
+        {
+            var (_, col0) = GetWindowOrigin(1);
+            if (col0 <= 0) return;
+            var raw = _layout?.FirstOrDefault(w => w.Window == 1).Width ?? 0;
+            var width = raw > 0 ? raw / FontPixelWidth : GetWindowWidth(1);
+            var (tFg, tBg) = GetEffectiveThemeColors();
+            var (fgHex, bgHex) = ("#FFFFFF", "#000000");   // WinFrotz: white bar, black text
+            if (IoTrace.Enabled) IoTrace.Log($"StatusBar1 row={row} col={col} col0={col0} width={width} chunk='{chunk}'");
+            var sc = IoTrace.SafeCursorLeft(); var sr = IoTrace.SafeCursorTop();
+            var sb = new System.Text.StringBuilder();
+            if (_bar1Rows.Add(row)) sb.Append($"\x1b[{row + 1};{col0 + 1}H" + SgrFor(bgHex, fgHex) + new string(' ', width));
+            sb.Append($"\x1b[{row + 1};{col + 1}H" + SgrFor(bgHex, fgHex) + chunk + SgrFor(tFg, tBg) + $"\x1b[{sr + 1};{sc + 1}H");
+            Console.Write(sb.ToString());
+        }
+        catch { }
     }
 
     /// <summary>Arthur window 3 (message bar): WinFrotz draws it inverse to the text window over the full window width; do the same with the inverted theme colours.</summary>
