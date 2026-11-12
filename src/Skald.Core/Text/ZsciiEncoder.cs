@@ -1,4 +1,4 @@
-using Skald.Memory;
+﻿using Skald.Memory;
 
 namespace Skald.Text;
 
@@ -50,7 +50,7 @@ public sealed class ZsciiEncoder
                 {
                     var r = mem.ReadByte(alphaAddr + i);
                     if (!r.IsOk) { ok = false; break; }
-                    var ch = ZsciiToChar(r.Value);
+                    var ch = r.Value == 11 ? '\v' : ZsciiToChar(r.Value);   // ZSCII 11 (Satz-Luecke) als Marker; Decode gibt zwei Leerzeichen aus
                     tbl[i] = ch == '\0' ? ' ' : ch;
                 }
                 if (ok)
@@ -206,7 +206,7 @@ public sealed class ZsciiEncoder
                                     _ => _a0,
                                 };
                                 if (charIndex < alpha.Length)
-                                    sb.Append(alpha[charIndex]);
+                                    { if (alpha[charIndex] == '\v') sb.Append("  "); else sb.Append(alpha[charIndex]); }
                             }
                             alphabet = 0;
                         }
