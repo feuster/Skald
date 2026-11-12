@@ -708,7 +708,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override bool IsDefaultBackground(ZColor bg) => bg.Hex is null && bg.Index == 9 && _config.Theme == "default";
 
     protected override (string fg, string bg) GetEffectiveThemeColors() =>
-        _config.Theme != "default" ? base.GetEffectiveThemeColors() : (BlackWhiteTheme ? ("#FFFFFF", "#000000") : ("#1A1A1A", "#B5B5B5"));
+        (_config.Theme != "default" && !(BlackWhiteTheme && _config.Theme == "dark")) ? base.GetEffectiveThemeColors() : (BlackWhiteTheme ? ("#FFFFFF", "#000000") : ("#1A1A1A", "#B5B5B5"));
 
     /// <summary>
     /// Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5): DECSTBM (see

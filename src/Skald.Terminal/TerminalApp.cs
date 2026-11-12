@@ -337,7 +337,7 @@ public sealed class TerminalApp
                 gm.TraceLog     = IoTrace.Log;
                 var v6GameId    = Path.GetFileNameWithoutExtension(storyPath);
                 gfxIo.PictureGamma = !v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // Bug #130
-                gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
+                gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
                 var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
                 if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
                 {
