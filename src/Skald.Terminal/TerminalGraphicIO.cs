@@ -109,6 +109,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // (X+Width), not the screen width: RM=490 in an 822px window ends the text at px 402, left of the side picture.
         if (GetWindowTextRightEdgeCol(0) is int declaredRight)
             rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, declaredRight));
+        // Shogun (WinFrotz comparison): the game resets set_margins to (2,2) after the first prompt, but WinFrotz keeps wrapping at the side picture; never let text run under the top-anchored picture.
+        if (_marginPicture is { } marginPic && marginPic.X > 1)
+            {
+            // marginPic.X is relative to window 0 (X=457 in a window starting at X=93); the text must end left of the picture's absolute edge.
+            var win0X = _layout is not null && Array.Find(_layout, lw => lw.Window == 0) is { } w0 ? w0.X : 1;
+            rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, (win0X - 1 + marginPic.X - 1) / FontPixelWidth));
+        }
         var sideFlowWidth = ComputeEffectiveWidth(rightAdjusted, _sideFlowColStart, _sideFlowRowStart, _sideFlowRowEnd, IoTrace.SafeCursorTop());
         // Bug #75: subtract the window''s absolute origin column (GetWindowOrigin,
         // which already folds the left margin in), not the bare left-margin cell
@@ -1452,7 +1459,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 // Shogun: top-anchored window-0 picture (x>0, y=0) sits beside the text; the sixel leaves the real cursor
                 // at the bottom, so remember where the text cursor was and put it back after rendering.
                 var topAnchoredDraw = _activeWindow == 0 && x > 0 && y == 0;
-                if (topAnchoredDraw && !_isReplayingWindow7) _marginPicture = (picNum, pngData, x, y);
+                if (topAnchoredDraw && !_isReplayingWindow7) _marginPicture = (picNum, pngData, x, y); if (topAnchoredDraw && IoTrace.Enabled) IoTrace.Log($"MarginPicture pic={picNum} x={x} y={y} win0origin={GetWindowOrigin(0)} fpw={FontPixelWidth}");
                 var preDrawCur = topAnchoredDraw ? (Left: IoTrace.SafeCursorLeft(), Top: IoTrace.SafeCursorTop()) : (Left: -1, Top: -1);
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
