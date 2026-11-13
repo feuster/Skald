@@ -338,6 +338,7 @@ public sealed class TerminalApp
                 var v6GameId    = Path.GetFileNameWithoutExtension(storyPath);
                 gfxIo.PictureGamma = !v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // Bug #130
                 gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
+                gfxIo.IsShogun = v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
                 var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
                 if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
                 {
@@ -911,6 +912,9 @@ public class TerminalIO : IZMachineIO
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
     }
 
+    /// <summary>v6 hook: erase only window 0's own rectangle (it may be a small strip, e.g. Shogun menu at the bottom) instead of everything below the upper window. Return true if handled.</summary>
+    protected virtual bool EraseWindow0Region() => false;
+
     public virtual void EraseWindow(int window)
     {
         FlushWordBuffer();
@@ -919,6 +923,7 @@ public class TerminalIO : IZMachineIO
             case -1: Console.Clear(); _upperLines = 0; _column = 0; break;
             case -2: Console.Clear(); _column = 0; break;
             case 0:
+                if (EraseWindow0Region()) break;
                 try
                 {
                     for (var r = _upperLines + 1; r < ScreenHeight; r++)

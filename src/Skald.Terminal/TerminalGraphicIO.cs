@@ -816,7 +816,22 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
             _outsideFilledHex = null; FillOutsideGameArea();   // Randstreifen rechts vom Spielbereich: Scroll nach fettem Text hinterliess einen Streifen in Fremdfarbe
             // Bug #98: rows below the prompt were never written -> terminal default grey (204); paint game bg.
-            PaintWindow0Rows(Math.Max(sTop, IoTrace.SafeCursorTop() + 1), lastRow, GetWindowRawOriginCol(0), rEdge);
+            // Rows below the prompt may already hold text of another window (Shogun menu: RESTORE/QUIT below the cursor row) -> never blank those cells, only paint around the existing text.
+            {
+                var c0 = GetWindowRawOriginCol(0);
+                string[]? scr = null;
+                try { scr = AutomationSocket.DumpScreen().Split('\n'); } catch { }
+                for (var r = Math.Max(sTop, IoTrace.SafeCursorTop() + 1); r <= lastRow; r++)
+                {
+                    var ri = r - Console.WindowTop;
+                    var line = scr is not null && ri >= 0 && ri < scr.Length ? scr[ri] : "";
+                    var seg = line.Length > c0 ? line.Substring(c0, Math.Min(rEdge, line.Length) - c0) : "";
+                    var first = seg.Length - seg.TrimStart().Length;
+                    var lastEnd = seg.TrimEnd().Length;
+                    if (seg.Trim().Length == 0) PaintWindow0Rows(r, r, c0, rEdge);
+                    else { PaintWindow0Rows(r, r, c0, c0 + first); PaintWindow0Rows(r, r, c0 + lastEnd, rEdge); }
+                }
+            }
         }
         var savedActiveWindow = _activeWindow;
         var savedColumn = _column;
@@ -1140,12 +1155,33 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// screen-top row on the next window-relative write instead of keeping the
     /// stale anchor from before the clear.
     /// </summary>
+    /// <summary>Shogun (v6): the game shrinks window 0 to a small strip at the bottom for its menu and then calls erase_window 0; only that strip may be cleared, the banner text drawn earlier in the former full-size window 0 stays (WinFrotz). Gated on an indented window 1 like the other Shogun fixes.</summary>
+    protected override bool EraseWindow0Region()
+    {
+        if (_layout is null || Console.IsOutputRedirected) return false;
+        if (GetWindowOrigin(1).col <= 0) return false;
+        var w0 = _layout.FirstOrDefault(w => w.Window == 0);
+        if (w0 is null || w0.Height <= 0 || w0.Width <= 0) return false;
+        var row0 = (w0.Y - 1) / FontPixelHeight;
+        var rows = w0.Height / FontPixelHeight;
+        var col0 = GetWindowRawOriginCol(0);
+        var cols = w0.Width / FontPixelWidth;
+        if (row0 <= 0 || rows <= 0 || cols <= 0) return false;
+        if (IoTrace.Enabled) IoTrace.Log($"EraseWindow0Region rows={row0}..{row0 + rows - 1} cols={col0}..{col0 + cols}");
+        PaintWindow0Rows(Console.WindowTop + row0, Console.WindowTop + row0 + rows - 1, col0, col0 + cols);
+        try { Console.SetCursorPosition(col0, Console.WindowTop + row0); } catch { }
+        return true;
+    }
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
         if (window is -1 or -2) { _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
         base.EraseWindow(window);
+        if (window == 7 && IsShogun && !Console.IsOutputRedirected)   // WinFrotz: erase_window 7 (full-screen picture window) wipes the old title picture; sixels stay until cells are overwritten
+        {
+            try { var pr = IoTrace.SafeCursorTop(); var pc = IoTrace.SafeCursorLeft(); PaintWindow0Rows(Console.WindowTop, Console.WindowTop + Console.WindowHeight - 1, 0, Console.WindowWidth); Console.Write($"\x1b[{pr + 1};{pc + 1}H"); } catch { }
+        }
         if ((window == 3 || (window == -3 && _activeWindow == 3)) && _scrollRegionBottomRow is int rbar && rbar < Console.WindowHeight && !Console.IsOutputRedirected)
         {
             // Arthur message bar (window 3) erased by the game before the next command: WinFrotz shows nothing there afterwards -> clear the bar row(s) to the page bg.
@@ -1179,6 +1215,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_activeWindow == 3 && row >= 0 && col >= 0 && !string.IsNullOrEmpty(chunk) && !Console.IsOutputRedirected) PaintMessageBar(row, col, chunk);
         if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }
         if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
+        if (IsShogun && col == GetWindowOrigin(1).col && _window1TextHistory.RemoveAll(e => e.Row == row && e.Col > col) > 0) _bar1Rows.Remove(row);   // Shogun: status text restarting at the line start replaces the old line (WinFrotz shows no leftovers like '; course west')
         var newEnd = col + chunk.Length;
         _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < newEnd && (e.Col + e.Text.Length) > col);
         _window1TextHistory.Add((row, col, chunk, style, fg, bg));
@@ -2193,6 +2230,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public bool PictureGamma { get; set; } = true;
 
     /// <summary>Arthur: WinFrotz zeigt Textfenster weiss auf schwarz (ZorkZero: Spielgrau).</summary>
+    public bool IsShogun { get; set; }
     public bool BlackWhiteTheme
     {
         get => _blackWhite;
