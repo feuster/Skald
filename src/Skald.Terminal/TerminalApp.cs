@@ -986,13 +986,24 @@ public class TerminalIO : IZMachineIO
 
     private readonly List<string> _history = new();
 
-    private string ReadLineInline(int maxChars)
+    /// <summary>Wartet per Polling auf eine Taste; bricht bei Cancel ab, ohne einen blockierenden ReadKey zu hinterlassen (der sonst die naechste Taste verschluckt).</summary>
+    private static ConsoleKeyInfo ReadKeyCancellable(CancellationToken ct)
+    {
+        while (!Console.KeyAvailable)
+        {
+            ct.ThrowIfCancellationRequested();
+            Thread.Sleep(5);
+        }
+        return Console.ReadKey(intercept: true);
+    }
+
+    private string ReadLineInline(int maxChars, CancellationToken ct = default)
     {
         var buf  = new System.Text.StringBuilder();
         var hIdx = -1;
         while (true)
         {
-            var key = Console.ReadKey(intercept: true);
+            var key = ReadKeyCancellable(ct);
             switch (key.Key)
             {
                 case ConsoleKey.Enter:
@@ -1053,12 +1064,12 @@ public class TerminalIO : IZMachineIO
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
-            try   { input = await Task.Run(() => ReadLineInline(maxChars), cts.Token); }
+            try   { input = await Task.Run(() => ReadLineInline(maxChars, cts.Token), cts.Token); }
             catch (OperationCanceledException) { input = string.Empty; }
         }
         else
         {
-            input = await Task.Run(() => ReadLineInline(maxChars), ct);
+            input = await Task.Run(() => ReadLineInline(maxChars, ct), ct);
         }
 
         if (input.Length > maxChars) input = input[..maxChars];
@@ -1084,12 +1095,12 @@ public class TerminalIO : IZMachineIO
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
-            try   { key = await Task.Run(() => KeyToReadChar(Console.ReadKey(intercept: true)), cts.Token); }
+            try   { key = await Task.Run(() => KeyToReadChar(ReadKeyCancellable(cts.Token)), cts.Token); }
             catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
         }
         else
         {
-            key = await Task.Run(() => KeyToReadChar(Console.ReadKey(intercept: true)), ct);
+            key = await Task.Run(() => KeyToReadChar(ReadKeyCancellable(ct)), ct);
         }
         _transcript?.Write(key);
         _commandRecord?.Write(key);

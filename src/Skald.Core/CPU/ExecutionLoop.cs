@@ -1,4 +1,4 @@
-using Skald.IO;
+﻿using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -597,6 +597,7 @@ public sealed class ExecutionLoop
         var timeoutMs     = timeoutTenths > 0 ? timeoutTenths * 100 : 0;
         var maxChars      = _mem.ReadByte(textBuf).OrDefault(80);
 
+        TraceLog?.Invoke($"Op_Read timeoutTenths={timeoutTenths} routine={(ops.Length > 3 ? ops[3] : 0)} maxChars={maxChars}");
         var inputResult = _io.ReadLineAsync(maxChars, timeoutMs).GetAwaiter().GetResult();
         var input       = (inputResult.IsOk ? inputResult.Value! : string.Empty).ToLowerInvariant();
 
