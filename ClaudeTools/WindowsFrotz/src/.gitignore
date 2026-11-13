@@ -1,0 +1,12 @@
+*.chm
+*.aps
+*.user
+.vs/
+Blorb/*/
+Blorb/*.txt
+GammaPNG/
+Specification/
+Tests/
+Win/Debug/
+Win/Release/
+Win/*/Release/

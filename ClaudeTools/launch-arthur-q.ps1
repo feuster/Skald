@@ -1,0 +1,1 @@
+$Host.UI.RawUI.WindowTitle='SkaldArthur'; cd 'C:\ai\Skald\src\Skald.Terminal\bin\Debug\net10.0\win-x64'; $env:SKALD_AUTOMATION_PORT='5199'; $env:SKALD_IO_TRACE='C:\ai\Skald\arthur-trace.log'; .\Skald.exe --story Arthur.z6 2> C:\ai\Skald\arthur-err.log; Start-Sleep 600

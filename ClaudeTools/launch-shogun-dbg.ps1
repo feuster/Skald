@@ -1,0 +1,1 @@
+$Host.UI.RawUI.WindowTitle='SkaldShogun'; cd 'C:\ai\Skald\src\Skald.Terminal\bin\Debug\net10.0\win-x64'; $env:SKALD_AUTOMATION_PORT='5199'; $env:SKALD_DEBUG_TOKENISE='1'; .\Skald.exe --story Shogun.z6 2> C:\ai\Skald\shogun-err.log; Start-Sleep 600
