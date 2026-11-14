@@ -793,7 +793,7 @@ public class TerminalIO : IZMachineIO
                                && _currentBg.Index == 1))
         {
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyled FASTPATH len={text.Length} style={_currentStyle} supportsColor={SupportsColor}");
-            if ((_currentStyle & (TextStyle.Bold | TextStyle.Italic)) != 0 && !Console.IsOutputRedirected) Console.Write(((_currentStyle & TextStyle.Bold) != 0 ? "\x1b[1m" : "") + ((_currentStyle & TextStyle.Italic) != 0 ? "\x1b[3m" : "") + text + "\x1b[23m\x1b[22m"); else Console.Write(text);
+            if ((_currentStyle & (TextStyle.Bold | TextStyle.Italic | TextStyle.Reverse)) != 0 && !Console.IsOutputRedirected) Console.Write(((_currentStyle & TextStyle.Bold) != 0 ? "\x1b[1m" : "") + ((_currentStyle & TextStyle.Italic) != 0 ? "\x1b[3m" : "") + ((_currentStyle & TextStyle.Reverse) != 0 ? "\x1b[7m" : "") + text + "\x1b[27m\x1b[23m\x1b[22m"); else Console.Write(text);
             return;
         }
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyled MARKUPPATH len={text.Length} style={_currentStyle} fgIdx={_currentFg.Index} fgHex={_currentFg.Hex} bgIdx={_currentBg.Index} bgHex={_currentBg.Hex}");
