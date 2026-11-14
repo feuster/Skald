@@ -1422,6 +1422,7 @@ public sealed class ExecutionLoop
     private Result<bool> Op_PutWindProp(ushort[] ops)
     {
         Windows?.Set((int)ops[0], (int)ops[1], (int)(short)ops[2]);
+        TraceLog?.Invoke($"Op_PutWindProp win={ops[0]} prop={ops[1]} val={(short)ops[2]}");
         if (ops[1] == Skald.Graphics.WindowManager.P_TEXT_STYLE) ApplyTextStyle();
         NotifyLayout();
         return Continue();
