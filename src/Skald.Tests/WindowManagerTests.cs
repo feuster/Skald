@@ -175,4 +175,38 @@ public sealed class WindowManagerTests
         var w = Make(80, 24);
         Assert.Equal(0, w.Get(window, WindowManager.P_WIDTH));
     }
-}
+
+    [Fact]
+    public void CountLineForMore_TriggersAtRowsMinusOne_AndResets()
+    {
+        var wm = new WindowManager();
+        wm.Initialise(800, 400, 10, 20);
+        for (var n = 1; n < 9; n++) Assert.False(wm.CountLineForMore(0, 10));
+        Assert.True(wm.CountLineForMore(0, 10));
+        Assert.Equal(0, wm.Get(0, WindowManager.P_LINE_COUNT));
+    }
+
+    [Fact]
+    public void CountLineForMore_Off_WhenMinus999_OrNoScrolling_AndResetKeepsMinus999()
+    {
+        var wm = new WindowManager();
+        wm.Initialise(800, 400, 10, 20);
+        wm.Set(0, WindowManager.P_LINE_COUNT, -999);
+        for (var n = 0; n < 50; n++) Assert.False(wm.CountLineForMore(0, 10));
+        wm.ResetLineCounts();
+        Assert.Equal(-999, wm.Get(0, WindowManager.P_LINE_COUNT));
+        Assert.False(wm.CountLineForMore(1, 10)); // Fenster 1 ohne Scrolling-Attribut
+    }
+
+    [Fact]
+    public void ResetLineCounts_ResetsSingleWindowOrAll()
+    {
+        var wm = new WindowManager();
+        wm.Initialise(800, 400, 10, 20);
+        wm.CountLineForMore(0, 40); wm.Set(1, WindowManager.P_LINE_COUNT, 5);
+        wm.ResetLineCounts(0);
+        Assert.Equal(0, wm.Get(0, WindowManager.P_LINE_COUNT));
+        Assert.Equal(5, wm.Get(1, WindowManager.P_LINE_COUNT));
+        wm.ResetLineCounts();
+        Assert.Equal(0, wm.Get(1, WindowManager.P_LINE_COUNT));
+    }}

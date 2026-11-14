@@ -151,7 +151,7 @@ public sealed class GraphicMachine : MachinePluginBase
             _windows.Initialise(_io.ScreenWidth * fpw, _io.ScreenHeight * fph, fpw, fph);
         }
         _loop.Windows = _windows;
-        if (_io is IGraphicIO gNl) gNl.NewlineObserver = w => { var nl = _windows?.CountNewline(w) ?? 0; if (nl != 0) _loop.CallInterrupt(nl); };
+        if (_io is IGraphicIO gNl) gNl.NewlineObserver = w => { var nl = _windows?.CountNewline(w) ?? 0; if (nl != 0) _loop.CallInterrupt(nl); if (_windows is not null && _windows.CountLineForMore(w, _windows.Get(w, Skald.Graphics.WindowManager.P_HEIGHT) / Math.Max(1, gNl.FontPixelHeight))) gNl.MorePrompt(); };
         if (_io is IGraphicIO g0) g0.ApplyWindowLayout(_windows.Snapshot());
 
         // ── Blorb picture callbacks ────────────────────────────────────

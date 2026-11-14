@@ -239,4 +239,21 @@ public sealed class WindowManager
             return _props[window][P_NL_ROUTINE];
         return 0;
     }
+
+    /// <summary>Frotz screen_new_line: zaehlt eine Zeile im Fenster; true, wenn ein MORE-Prompt faellig ist (Zaehler >= Fensterzeilen-1; Scrolling-Attribut noetig; -999 = aus).</summary>
+    public bool CountLineForMore(int window, int windowRows)
+    {
+        if (window < 0 || window >= WindowCount || windowRows < 2) return false;
+        var p = _props[window];
+        if ((p[P_ATTRIBUTES] & ATTR_SCROLLING) == 0 || p[P_LINE_COUNT] == -999) return false;
+        if (++p[P_LINE_COUNT] >= windowRows - 1) { p[P_LINE_COUNT] = 0; return true; }
+        return false;
+    }
+
+    /// <summary>Frotz: line_count zuruecksetzen bei Eingabe (alle Fenster) und erase_window; -999 (MORE aus) bleibt erhalten.</summary>
+    public void ResetLineCounts(int window = -1)
+    {
+        for (var i = 0; i < WindowCount; i++)
+            if ((window < 0 || window == i) && _props[i][P_LINE_COUNT] != -999) _props[i][P_LINE_COUNT] = 0;
+    }
 }

@@ -598,7 +598,7 @@ public sealed class ExecutionLoop
         var maxChars      = _mem.ReadByte(textBuf).OrDefault(80);
 
         TraceLog?.Invoke($"Op_Read timeoutTenths={timeoutTenths} routine={(ops.Length > 3 ? ops[3] : 0)} maxChars={maxChars}");
-        var inputResult = _io.ReadLineAsync(maxChars, timeoutMs).GetAwaiter().GetResult();
+        var inputResult = _io.ReadLineAsync(maxChars, timeoutMs).GetAwaiter().GetResult(); Windows?.ResetLineCounts();
         var input       = (inputResult.IsOk ? inputResult.Value! : string.Empty).ToLowerInvariant();
 
         // Echo input to screen (TerminalIO already echoes via Console.ReadLine,
@@ -765,7 +765,7 @@ public sealed class ExecutionLoop
         TraceLog?.Invoke($"Op_SetWindow win={ops[0]}");
         return Continue();
     }
-    private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); return Continue(); }
+    private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); Windows?.ResetLineCounts((short)ops[0] < 0 ? -1 : (short)ops[0]); return Continue(); }
     private Result<bool> Op_SetCursor(ushort[] ops)
     {
         if (ops.Length < 1) return Continue();
@@ -874,7 +874,7 @@ public sealed class ExecutionLoop
         // ops[2] = routine address called on timeout (optional, not yet executed)
         var timeoutTenths = ops.Length > 1 ? ops[1] : (ushort)0;
         var timeoutMs     = timeoutTenths > 0 ? timeoutTenths * 100 : 0;
-        var r     = _io.ReadCharAsync(timeoutMs).GetAwaiter().GetResult();
+        var r     = _io.ReadCharAsync(timeoutMs).GetAwaiter().GetResult(); Windows?.ResetLineCounts();
         // On timeout ReadCharAsync returns '\0'; CharToZscii('\0') = -1 → store 0
         var zscii = r.IsOk ? ZsciiEncoder.CharToZscii(r.Value) : 13;
         Store((ushort)(zscii < 0 ? 0 : zscii));
@@ -1331,7 +1331,19 @@ public sealed class ExecutionLoop
     private Result<bool> Op_ScrollWindow(ushort[] ops)
     {
         if (_io is Skald.IO.IGraphicIO g)
+        {
+            // Shogun: das Spiel fuellt das Fenster in WinFrotz per Newlines auf, bis Frotz-MORE ausloest, und scrollt dann
+            // (Raumwechsel). Skald-Fenster ist (Monospace) frueher voll, das Spiel sieht Cursor unten und fuellt nicht auf.
+            // Deshalb: vor einem (nahezu) Vollfenster-Scroll mit ungelesenem Text (line_count > 0) MORE zeigen.
+            var win = (int)(short)ops[0];
+            if (Windows is { } wm && (short)ops[1] > 0 && wm.Get(win, Skald.Graphics.WindowManager.P_LINE_COUNT) > 0
+                && (short)ops[1] * 2 >= wm.Get(win, Skald.Graphics.WindowManager.P_HEIGHT))
+            {
+                g.MorePrompt();
+                wm.ResetLineCounts(win);
+            }
             g.ScrollWindowPixels((int)ops[0], (short)ops[1]);
+        }
         return Continue();
     }
 

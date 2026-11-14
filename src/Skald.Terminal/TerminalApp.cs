@@ -639,6 +639,18 @@ public class TerminalIO : IZMachineIO
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
         if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
         _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
+    /// <summary>Frotz os_more_prompt: [MORE] an der Cursorposition, wartet auf Taste, loescht den Prompt. Ohne Konsole oder bei Command-Playback uebersprungen.</summary>
+    public void MorePrompt()
+    {
+        if (Console.IsOutputRedirected || _commandPlayback != null) return;
+        FlushWordBuffer();
+        const string text = "[MORE]";
+        var (cc, cr) = (IoTrace.SafeCursorLeft(), IoTrace.SafeCursorTop());
+        Console.Write(text);
+        while (!Console.KeyAvailable) Thread.Sleep(5);
+        Console.ReadKey(intercept: true);
+        Console.Write($"\x1b[{cr + 1};{cc + 1}H{new string(' ', text.Length)}\x1b[{cr + 1};{cc + 1}H");
+    }
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
         _transcript?.WriteLine();
