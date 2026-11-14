@@ -162,6 +162,12 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **OFFEN (Abweichungen zu WinFrotz):** Raumueberschrift nicht fett; Text Monospace statt proportional
 (Terminal-Limit); kleine Farbkaestchen hinter Statuszeilentext (Canvas-Sampling pro Zelle); 960px breit, Rest ist Fensterfarbe. Fenstergroessen geprueft (2026-11-08): 120x30, 1700x900, 900x520, 700x420 (Arthur), 900x520 (ZorkZero) — ok; Resize mitten im Lauf verschiebt das Layout (bekannte Einschraenkung, kein Absturz). Arthur-Durchspiel ab Meadow/Merlin's cave nicht neu gegen WinFrotz verglichen.
 
+**OFFEN Shogun (Stand 2026-11-14, Vergleich mit WinFrotz, Walkthrough `GAME\Shogun_Walktrhough.txt`; Szene 1 bis FORE geprueft, Rest offen):**
+- **NAECHSTES:** Frotz-MORE/`line_count` nachbilden: Zaehler pro Fenster, Reset bei Eingabe und `erase_window`, `[Weiter]` bei Zaehler >= Fensterzeilen-1 (`-999` = aus), `get_wind_prop`/`put_wind_prop` Prop 15 (`WindowManager.P_LINE_COUNT`) lesen/schreiben. Grund: Skald zeigt vor dem Raumwechsel (FORE -> Below Decks) kein `[Weiter]`, der Text davor wird durch `scroll_window` sofort ueberschrieben und ist unlesbar. Referenz: `WindowsFrotz\src\Generic\screen.c` (`screen_new_line`, Zeilen 284-322). Danach Arthur und ZorkZero gegenpruefen (alle V6), Tests ergaenzen.
+- Skald laesst oben im Textfenster nach Raumwechsel eine Leerzeile frei, WinFrotz nicht.
+- Shogun-Walkthrough ab Szene 1 (nach FORE) weiter parallel gegen WinFrotz spielen (Bilder: Mura's House, Anjiro Harbour u.a.); Hilfsskript `ClaudeTools\sg-lib.ps1` (SK/WF/Shot).
+- Interpreter-Zeile im Shogun-Menue kosmetisch (Skald "IBM 6.65", WinFrotz "Amiga 6.70"), niedrige Prioritaet.
+
 ### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
 Fenster-Resize NUR per `Windows-MCP:App mode=resize` (ShowWindow/wt --maximized unzuverlaessig). Kein Tippen in
 bereits offene Shells: `.ps1` (cd+Env+`dotnet run`) per `Start-Process wt.exe` frisch starten, auf Port 5199
