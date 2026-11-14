@@ -105,6 +105,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColVolume"),     $"{_config.Sound.Volume}");
             table.AddRow(_loc.T("Settings.ColUndoSlots"),  $"{_config.UndoSlots}");
             table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
+            table.AddRow(_loc.T("Settings.ColScale2x"),    _config.Graphics.Scale2x ? on : off);
             table.AddRow(_loc.T("Settings.ColTheme"),      _config.Theme);
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
             table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
@@ -115,6 +116,7 @@ public sealed class TerminalApp
             var setVolume    = _loc.T("Settings.SetVolume");
             var setUndo      = _loc.T("Settings.SetUndoSlots");
             var toggleColors = _loc.T("Settings.ToggleColors");
+            var toggleScale2x = _loc.T("Settings.ToggleScale2x");
             var setTheme     = _loc.T("Settings.SetTheme");
             var setError     = _loc.T("Settings.SetErrorLevel");
             var setLang      = _loc.T("Settings.SetLanguage");
@@ -125,7 +127,7 @@ public sealed class TerminalApp
                     .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
                     .HighlightStyle(new Style(Color.Cyan1))
                     .AddChoices(toggleSound, setVolume, setUndo,
-                                toggleColors, setTheme, setError, setLang, back));
+                                toggleColors, toggleScale2x, setTheme, setError, setLang, back));
 
             if (action == back) break;
 
@@ -157,6 +159,10 @@ public sealed class TerminalApp
                 // Applied immediately: next @set_colour call in a running game will
                 // re-check AllowGameColors. From the menu there is no running game,
                 // but the config is persisted and takes effect on next launch.
+            }
+            else if (action == toggleScale2x)
+            {
+                _config.Graphics.Scale2x = !_config.Graphics.Scale2x;   // persisted; applies to next rendered picture
             }
             else if (action == setTheme)
             {
@@ -633,12 +639,6 @@ public class TerminalIO : IZMachineIO
         _transcript?.Write(text);
     }
 
-    public void PrintLine()
-    {
-        FlushWordBuffer();
-        if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
-        if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
-        _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
     /// <summary>Frotz os_more_prompt: [MORE] an der Cursorposition, wartet auf Taste, loescht den Prompt. Ohne Konsole oder bei Command-Playback uebersprungen.</summary>
     public void MorePrompt()
     {
@@ -651,6 +651,12 @@ public class TerminalIO : IZMachineIO
         Console.ReadKey(intercept: true);
         Console.Write($"\x1b[{cr + 1};{cc + 1}H{new string(' ', text.Length)}\x1b[{cr + 1};{cc + 1}H");
     }
+    public void PrintLine()
+    {
+        FlushWordBuffer();
+        if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
+        if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
+        _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
         _transcript?.WriteLine();

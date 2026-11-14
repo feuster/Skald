@@ -77,6 +77,8 @@
   <data name="Settings.ColVolume"       xml:space="preserve"><value>Lautst&#228;rke</value></data>
   <data name="Settings.ColUndoSlots"    xml:space="preserve"><value>Undo-Slots</value></data>
   <data name="Settings.ColGameColors"   xml:space="preserve"><value>Spielfarben</value></data>
+  <data name="Settings.ColScale2x"      xml:space="preserve"><value>Scale2x-Grafik</value></data>
+  <data name="Settings.ToggleScale2x"   xml:space="preserve"><value>Scale2x-Grafik umschalten</value></data>
   <data name="Settings.ColErrorLevel"   xml:space="preserve"><value>Fehlerbehandlung</value></data>
   <data name="Settings.ColLanguage"     xml:space="preserve"><value>Sprache</value></data>
   <data name="Settings.ColTheme"        xml:space="preserve"><value>Erscheinungsbild</value></data>

@@ -1889,7 +1889,13 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var newH = Math.Max(1, (int)Math.Round(img.Height * sy));
         if (newW == img.Width && newH == img.Height) return img;
         if (IoTrace.Enabled) IoTrace.Log($"ApplyPictureScale {img.Width}x{img.Height} -> {newW}x{newH} (sx={sx:F2} sy={sy:F2})");
-        return Resize(img, newW, newH);
+        var cur = img;
+        // Scale2x (opt-in, config graphics.scale2x / --scale2x): one 2x pass per factor 2 of the target (4x = two passes),
+        // then nearest for any remainder. Scale2x only copies pixels, so few-colour palettes stay exact.
+        if (_config.Graphics.Scale2x)
+            while (cur.Width * 2 <= newW && cur.Height * 2 <= newH)
+                cur = Skald.Sound.Scale2x.Apply(cur);
+        return cur.Width == newW && cur.Height == newH ? cur : Resize(cur, newW, newH);
     }
 
     [StructLayout(LayoutKind.Sequential)]

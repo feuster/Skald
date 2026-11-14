@@ -19,6 +19,7 @@
   },
   "graphics": {
     "mode": "auto",
-    "sixelColorLevels": 6
+    "sixelColorLevels": 6,
+    "scale2x": false
   }
 }

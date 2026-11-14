@@ -66,6 +66,10 @@ public sealed class GraphicsConfig
     /// <summary>Quantisation levels per RGB channel for Sixel output (2–16). Default 6 (6³=216 colours).</summary>
     [JsonPropertyName("sixelColorLevels")]
     public int SixelColorLevels { get; set; } = 6;
+
+    /// <summary>Scale2x pixel-art upscaling (scale2x.it) of pictures before the Sixel stretch. Default off.</summary>
+    [JsonPropertyName("scale2x")]
+    public bool Scale2x { get; set; } = false;
 }
 
 public sealed class FontConfig

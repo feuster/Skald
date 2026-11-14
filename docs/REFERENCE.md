@@ -89,7 +89,7 @@ Geladen aus `DATA/config.json`.
   "expandAbbreviations": false,
   "allowGameColors": true,
   "sound": { "enabled": true, "volume": 80 },
-  "graphics": { "mode": "auto", "sixelColorLevels": 6 }
+  "graphics": { "mode": "auto", "sixelColorLevels": 6, "scale2x": false }
 }
 ```
 
@@ -218,6 +218,7 @@ Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=
 
 **Modus-Auswahl** (`TerminalGraphicIO.ShouldUseSixel()`), Priorität:
 1. `config.json` `"graphics":{"mode":...}` bzw. CLI `--graphics auto|sixel|halfBlock`
+   Scale2x (scale2x.it, `Skald.Sound.Scale2x`): `graphics.scale2x` (Default false), CLI `--scale2x` / `--no-scale2x`, Settings-Menü "Scale2x-Grafik"; greift in `RenderSixel` vor dem Stretch (nur Upscales, keine Icons)
 2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über Env-Variablen:
    - **`WT_SESSION` gesetzt → Sixel.** Windows Terminal hat Sixel-Support in Preview 1.22
      (Aug. 2024) erhalten und in Stable 1.22 übernommen (~Anfang 2025, Quelle:
