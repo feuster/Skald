@@ -162,11 +162,12 @@ Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **OFFEN (Abweichungen zu WinFrotz):** Raumueberschrift nicht fett; Text Monospace statt proportional
 (Terminal-Limit); kleine Farbkaestchen hinter Statuszeilentext (Canvas-Sampling pro Zelle); 960px breit, Rest ist Fensterfarbe. Fenstergroessen geprueft (2026-11-08): 120x30, 1700x900, 900x520, 700x420 (Arthur), 900x520 (ZorkZero) — ok; Resize mitten im Lauf verschiebt das Layout (bekannte Einschraenkung, kein Absturz). Arthur-Durchspiel ab Meadow/Merlin's cave nicht neu gegen WinFrotz verglichen.
 
-**OFFEN Shogun (Stand 2026-11-14, Vergleich mit WinFrotz, Walkthrough `GAME\Shogun_Walktrhough.txt`; Szene 1 bis FORE geprueft, Rest offen):**
+**OFFEN Shogun (Stand 2026-11-14, Vergleich mit WinFrotz, Walkthrough `GAME\Shogun_Walktrhough.txt`; Szene 1 bis FORE/Below Decks inkl. MORE geprueft, Rest offen):**
 - **ERLEDIGT (14.11., MORE):** Frotz-line_count pro Fenster (WindowManager.CountLineForMore/ResetLineCounts; Reset bei Eingabe und erase_window; -999 = aus), `[MORE]` ueber NewlineObserver (GraphicMachine) und in Op_ScrollWindow vor Vollfenster-Scroll mit ungelesenem Text (Grund: WinFrotz fuellt das Fenster per Newlines bis MORE ausloest, Skald-Monospace ist frueher voll, Spiel sieht Cursor unten). `TerminalIO.MorePrompt` (Taste per Console.ReadKey, bei Playback uebersprungen). Shogun FORE -> Below Decks zeigt jetzt `[MORE]`. Arthur und ZorkZero geprueft: kein falsches [MORE] (ZorkZero-Automation: `ClaudeTools\launch-zorkzero-auto.ps1`, Port 5199).
-- Skald laesst oben im Textfenster nach Raumwechsel eine Leerzeile frei, WinFrotz nicht.
-- Shogun-Walkthrough ab Szene 1 (nach FORE) weiter parallel gegen WinFrotz spielen (Bilder: Mura's House, Anjiro Harbour u.a.); Hilfsskript `ClaudeTools\sg-lib.ps1` (SK/WF/Shot).
-- Interpreter-Zeile im Shogun-Menue kosmetisch (Skald "IBM 6.65", WinFrotz "Amiga 6.70"), niedrige Prioritaet.
+- **ERLEDIGT (15.11., Scale2x):** Grafik-Option `Scale2x` (Settings-Menue, Config `Graphics.Scale2x`, wirkt ab naechstem Renderer-Start) ist in Commit 8daef6d enthalten; Testskript `ClaudeTools\launch-shogun-s2x.ps1`. Offen: Scale2x-Ausgabe visuell gegen WinFrotz/Normaldarstellung vergleichen.
+- **OFFEN 1:** Skald laesst oben im Textfenster nach Raumwechsel eine Leerzeile frei, WinFrotz nicht.
+- **OFFEN 2:** Shogun-Walkthrough ab Szene 1 (nach FORE) weiter parallel gegen WinFrotz spielen (Bilder: Mura's House, Anjiro Harbour u.a.); Hilfsskript `ClaudeTools\sg-lib.ps1` (SK/WF/Shot).
+- **OFFEN 3:** Interpreter-Zeile im Shogun-Menue kosmetisch (Skald "IBM 6.65", WinFrotz "Amiga 6.70"), niedrige Prioritaet.
 
 ### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
 Fenster-Resize NUR per `Windows-MCP:App mode=resize` (ShowWindow/wt --maximized unzuverlaessig). Kein Tippen in
