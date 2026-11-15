@@ -77,6 +77,8 @@ Invoke-WebRequest -Uri "http://localhost:5050/" -MaximumRedirection 0 -ErrorActi
 Stop-Process -Id $p.Id -Force
 ```
 
+**Trace-/Log-Dateien (`*trace*.log`, `trace-*.txt`, `*-err.log`, Screenshots `q*.png` u.ä.) sofort löschen, sobald sie nicht mehr benötigt werden** — nicht im Repo liegen lassen.
+
 **Bekannte Tool-Eigenheiten:**
 - **NIEMALS `&&` zum Verketten von PowerShell-Befehlen verwenden — das ist Bash-Syntax und in
   PowerShell ein Syntaxfehler.** Befehle IMMER mit `;` verketten (oder einfach mehrzeilig ohne
