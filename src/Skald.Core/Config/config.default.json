@@ -20,6 +20,7 @@
   "graphics": {
     "mode": "auto",
     "sixelColorLevels": 6,
-    "scale2x": false
+    "scale2x": false,
+    "xbrz": false
   }
 }

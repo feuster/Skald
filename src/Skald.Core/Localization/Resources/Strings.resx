@@ -81,6 +81,8 @@
   <data name="Settings.ColGameColors"  xml:space="preserve"><value>Game colors</value></data>
   <data name="Settings.ColScale2x"     xml:space="preserve"><value>Scale2x graphics</value></data>
   <data name="Settings.ToggleScale2x"  xml:space="preserve"><value>Toggle Scale2x graphics</value></data>
+  <data name="Settings.ColXBrz"        xml:space="preserve"><value>xBRZ graphics</value></data>
+  <data name="Settings.ToggleXBrz"     xml:space="preserve"><value>Toggle xBRZ graphics</value></data>
   <data name="Settings.ColErrorLevel"  xml:space="preserve"><value>Error level</value></data>
   <data name="Settings.ColLanguage"    xml:space="preserve"><value>Language</value></data>
   <data name="Settings.ColTheme"       xml:space="preserve"><value>Theme</value></data>

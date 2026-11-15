@@ -70,6 +70,10 @@ public sealed class GraphicsConfig
     /// <summary>Scale2x pixel-art upscaling (scale2x.it) of pictures before the Sixel stretch. Default off.</summary>
     [JsonPropertyName("scale2x")]
     public bool Scale2x { get; set; } = false;
+
+    /// <summary>xBRZ pixel-art upscaling (factor 2-6, blends edges) of pictures before the Sixel stretch. Default off; takes precedence over Scale2x.</summary>
+    [JsonPropertyName("xbrz")]
+    public bool XBrz { get; set; } = false;
 }
 
 public sealed class FontConfig

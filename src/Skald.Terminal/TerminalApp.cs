@@ -106,6 +106,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColUndoSlots"),  $"{_config.UndoSlots}");
             table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
             table.AddRow(_loc.T("Settings.ColScale2x"),    _config.Graphics.Scale2x ? on : off);
+            table.AddRow(_loc.T("Settings.ColXBrz"),       _config.Graphics.XBrz ? on : off);
             table.AddRow(_loc.T("Settings.ColTheme"),      _config.Theme);
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
             table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
@@ -117,6 +118,7 @@ public sealed class TerminalApp
             var setUndo      = _loc.T("Settings.SetUndoSlots");
             var toggleColors = _loc.T("Settings.ToggleColors");
             var toggleScale2x = _loc.T("Settings.ToggleScale2x");
+            var toggleXBrz   = _loc.T("Settings.ToggleXBrz");
             var setTheme     = _loc.T("Settings.SetTheme");
             var setError     = _loc.T("Settings.SetErrorLevel");
             var setLang      = _loc.T("Settings.SetLanguage");
@@ -127,7 +129,7 @@ public sealed class TerminalApp
                     .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
                     .HighlightStyle(new Style(Color.Cyan1))
                     .AddChoices(toggleSound, setVolume, setUndo,
-                                toggleColors, toggleScale2x, setTheme, setError, setLang, back));
+                                toggleColors, toggleScale2x, toggleXBrz, setTheme, setError, setLang, back));
 
             if (action == back) break;
 
@@ -162,7 +164,13 @@ public sealed class TerminalApp
             }
             else if (action == toggleScale2x)
             {
-                _config.Graphics.Scale2x = !_config.Graphics.Scale2x;   // persisted; applies to next rendered picture
+                _config.Graphics.Scale2x = !_config.Graphics.Scale2x;   // persisted; applies to next rendered picture (exclusive with xBRZ)
+                if (_config.Graphics.Scale2x) _config.Graphics.XBrz = false;
+            }
+            else if (action == toggleXBrz)
+            {
+                _config.Graphics.XBrz = !_config.Graphics.XBrz;   // persisted; applies to next rendered picture (exclusive with Scale2x)
+                if (_config.Graphics.XBrz) _config.Graphics.Scale2x = false;
             }
             else if (action == setTheme)
             {

@@ -24,3 +24,7 @@ In the Viking Age, a skald was a court poet and storyteller who kept sagas, hero
 tradition - long before any of it was written down. Like its namesake, Skald reads stories crafted by others and brings
 them to life on screen. The name also pays quiet tribute to Infocom's interactive text adventures, works of craft that
 deserve to be heard again.
+
+## Third-Party-Lizenzen
+
+Der optionale xBRZ-Scaler (`Skald.Sound/XBrz.cs`) ist ein Port von Zenjus xBRZ und steht unter GPLv3. Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

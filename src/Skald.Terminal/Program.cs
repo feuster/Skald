@@ -16,6 +16,7 @@ string? theme  = null;
 string? graphicsMode = null;
 string? storyFile = null;
 bool? scale2x = null;
+bool? xbrz = null;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -23,8 +24,10 @@ for (var i = 0; i < args.Length; i++)
     if (args[i] == "--lang"     && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
     if (args[i] == "--theme"    && i + 1 < args.Length) { theme = args[i + 1]; i++; }
     if (args[i] == "--graphics" && i + 1 < args.Length) { graphicsMode = args[i + 1]; i++; }
-    if (args[i] == "--scale2x")    scale2x = true;
+    if (args[i] == "--scale2x")    { scale2x = true; xbrz = false; }   // scale2x and xbrz are mutually exclusive: last one given wins
     if (args[i] == "--no-scale2x") scale2x = false;
+    if (args[i] == "--xbrz")       { xbrz = true; scale2x = false; }
+    if (args[i] == "--no-xbrz")    xbrz = false;
     if (args[i] == "--story"    && i + 1 < args.Length) { storyFile = args[i + 1]; i++; }
 }
 
@@ -43,6 +46,10 @@ if (graphicsMode is not null &&
     Enum.TryParse<GraphicsMode>(graphicsMode, ignoreCase: true, out var gm))
     config.Graphics.Mode = gm;
 if (scale2x is not null) config.Graphics.Scale2x = scale2x.Value;
+if (xbrz is not null) config.Graphics.XBrz = xbrz.Value;
+// Scale2x and xBRZ are mutually exclusive: a CLI request for one switches the other off; both on in config.json -> xBRZ wins.
+if (scale2x == true) config.Graphics.XBrz = false;
+if (config.Graphics.XBrz) config.Graphics.Scale2x = false;
 
 // ── Banner ────────────────────────────────────────────────────────────────────
 // Apply theme before any output so the banner already uses the right colours.
