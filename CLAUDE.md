@@ -79,6 +79,8 @@ Stop-Process -Id $p.Id -Force
 
 **Trace-/Log-Dateien (`*trace*.log`, `trace-*.txt`, `*-err.log`, Screenshots `q*.png` u.ä.) sofort löschen, sobald sie nicht mehr benötigt werden** — nicht im Repo liegen lassen.
 
+**Nur eigene Skald-Prozesse beenden** (`Skald.exe` bzw. das dafür gestartete Testfenster, gezielt per PID/Fenstertitel). NIEMALS andere PowerShell-, pwsh- oder Terminal-Prozesse (z.B. alle `WindowsTerminal`) mit `Stop-Process` beenden — dort laufen fremde Sitzungen.
+
 **Bekannte Tool-Eigenheiten:**
 - **NIEMALS `&&` zum Verketten von PowerShell-Befehlen verwenden — das ist Bash-Syntax und in
   PowerShell ein Syntaxfehler.** Befehle IMMER mit `;` verketten (oder einfach mehrzeilig ohne
