@@ -64,6 +64,7 @@ public sealed class TerminalApp
 
         while (true)
         {
+            ApplyTheme(_config.Theme);   // menu always in theme colours (resets game colours after a game; also clears the screen)
             AnsiConsole.Clear();
             AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
             AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
@@ -246,9 +247,61 @@ public sealed class TerminalApp
         }
         var (fr, fg2, fb) = Hex(fgHex);
         var (br, bg2, bb) = Hex(bgHex);
+        SetTerminalDefaultColors(fgHex, bgHex);
         Console.Write($"\x1b[38;2;{fr};{fg2};{fb}m");
         Console.Write($"\x1b[48;2;{br};{bg2};{bb}m");
         Console.Write("\x1b[2J\x1b[H");
+    }
+
+    private static bool _exitResetRegistered;
+    private static bool _colorsReset = true;
+
+    /// <summary>
+    /// Sets the terminal's own default fg/bg (OSC 10/11) so that SGR resets (Spectre.Console emits them)
+    /// and cells exposed by clear/scroll use the theme/game colours instead of the terminal defaults.
+    /// </summary>
+    internal static void SetTerminalDefaultColors(string fgHex, string bgHex)
+    {
+        if (Console.IsOutputRedirected) return;
+        static string Osc(string h) { h = h.TrimStart('#'); return $"rgb:{h[..2]}/{h[2..4]}/{h[4..6]}"; }
+        try
+        {
+            Console.Write($"\x1b]10;{Osc(fgHex)}\x1b\\\x1b]11;{Osc(bgHex)}\x1b\\");
+            _colorsReset = false;
+            if (!_exitResetRegistered)
+            {
+                _exitResetRegistered = true;
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => ResetTerminalColors();
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>Restores the terminal's default colours (OSC 110/111, SGR 0), scroll region and cursor; clears the screen. Runs on exit.</summary>
+    internal static void ResetTerminalColors()
+    {
+        if (_colorsReset || Console.IsOutputRedirected) return;
+        _colorsReset = true;
+        try { Console.Write("\x1b[0m\x1b[r\x1b]110\x1b\\\x1b]111\x1b\\\x1b[2J\x1b[H\x1b[?25h"); } catch { }
+    }
+
+    /// <summary>
+    /// "Game ended" prompt: scroll one line and write it on its own bottom row, so it never lands on top of
+    /// a sixel picture or game text.
+    /// </summary>
+    private void ShowGameEnded()
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            Console.Write("\x1b[r\x1b[0m\x1b[999;1H\n\x1b[2K");
+            AnsiConsole.Markup($"[grey]{_loc.T("Game.Ended")}[/]");
+        }
+        else
+        {
+            AnsiConsole.WriteLine();
+            AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
+        }
+        Console.ReadKey(intercept: true);
     }
 
     // -- About --------------------------------------------------------------
@@ -370,9 +423,7 @@ public sealed class TerminalApp
                 try   { await RunGameLoopAsync(gm, gfxIo); }
                 catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
                 finally { gfxIo.FlushTranscript(); }
-                AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
-                Console.ReadKey(intercept: true);
+                ShowGameEnded();
                 return;
             }
 
@@ -500,9 +551,7 @@ public sealed class TerminalApp
         catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
         finally { io.FlushTranscript(); }
 
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
-        Console.ReadKey(intercept: true);
+        ShowGameEnded();
     }
 
     private static async Task RunGameLoopAsync(MachinePluginBase machine, TerminalIO io)
@@ -877,7 +926,7 @@ public class TerminalIO : IZMachineIO
 
     public void SetTextStyle(TextStyle style) { if (IoTrace.Enabled) IoTrace.Log($"SetTextStyle win={_activeWindow} style={style}"); if (style != _currentStyle) FlushWordBuffer(); _currentStyle = style; }
 
-    public void SetColor(ZColor foreground, ZColor background)
+    public virtual void SetColor(ZColor foreground, ZColor background)
     {
         if (!_config.AllowGameColors) return;
         _currentFg     = foreground;

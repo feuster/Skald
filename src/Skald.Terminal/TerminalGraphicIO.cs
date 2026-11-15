@@ -712,10 +712,39 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// colour against the new light background.
     /// </summary>
     /// <summary>Bug #102: ZorkZero setzt fuer Fenster 0 Hintergrund Index 9 (WinFrotz: Fensterhintergrund, hier Grau #B5B5B5) - nicht echtes Weiss.</summary>
-    protected override bool IsDefaultBackground(ZColor bg) => bg.Hex is null && bg.Index == 9 && _config.Theme == "default";
+    protected override bool IsDefaultBackground(ZColor bg) => bg.Hex is null && bg.Index == 9;
 
-    protected override (string fg, string bg) GetEffectiveThemeColors() =>
+    // Game colours first: the base colours the game itself sets for window 0 (set_colour, first explicit call) win;
+    // the Skald theme (or the WinFrotz-like defaults below) is only the fallback for whatever the game leaves unspecified.
+    private ZColor? _gameFg;
+    private ZColor? _gameBg;
+    private bool _gameColorsKnown;
+
+    private (string fg, string bg) FallbackThemeColors() =>
         (_config.Theme != "default" && !(BlackWhiteTheme && _config.Theme == "dark")) ? base.GetEffectiveThemeColors() : (BlackWhiteTheme ? ("#FFFFFF", "#000000") : ("#1A1A1A", "#B5B5B5"));
+
+    protected override (string fg, string bg) GetEffectiveThemeColors()
+    {
+        var (fg, bg) = FallbackThemeColors();
+        if (_gameFg is { } gf) fg = gf.ToCss();
+        if (_gameBg is { } gb) bg = gb.Hex is null && gb.Index == 9 ? "#B5B5B5" : gb.ToCss();   // index 9 = window background (WinFrotz grey), not pure white
+        return (fg, bg);
+    }
+
+    public override void SetColor(ZColor foreground, ZColor background)
+    {
+        base.SetColor(foreground, background);
+        if (_gameColorsKnown || _activeWindow != 0 || !_config.AllowGameColors) return;
+        var fgSet = foreground.Index > 1 || foreground.Hex is not null;
+        var bgSet = background.Index > 1 || background.Hex is not null;
+        if (!fgSet && !bgSet) return;
+        _gameColorsKnown = true;
+        _gameFg = fgSet ? foreground : null;
+        _gameBg = bgSet ? background : null;
+        _outsideFilledHex = null;
+        var (fg, bg) = GetEffectiveThemeColors();
+        if (fg.StartsWith('#') && bg.StartsWith('#') && fg.Length >= 7 && bg.Length >= 7) TerminalApp.SetTerminalDefaultColors(fg, bg);
+    }
 
     /// <summary>
     /// Bug #73 (WinFrotz-Vergleich Runde 2, Punkt 5): DECSTBM (see
