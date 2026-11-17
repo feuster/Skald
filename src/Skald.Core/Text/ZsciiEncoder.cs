@@ -254,6 +254,9 @@ public sealed class ZsciiEncoder
     {
         if (c == '\n') return 13;
         if (c >= (char)32 && c <= (char)126) return c;
+        // Input-only ZSCII codes (spec 3.8): delete, escape, cursor keys 129-132, function keys 133-144, keypad 145-154.
+        // TerminalApp.KeyToReadChar delivers them as the equally numbered chars.
+        if (c == '\b' || c == (char)27 || (c >= (char)129 && c <= (char)154)) return c == '\b' ? 8 : c;
 
         for (var i = 0; i < UnicodeExtra.Length; i++)
             if (UnicodeExtra[i] == c) return 155 + i;

@@ -1266,7 +1266,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             var (_, col0) = GetWindowOrigin(1);
             if (col0 <= 0) return;
-            var raw = _layout?.FirstOrDefault(w => w.Window == 1).Width ?? 0;
+            var raw = _layout?.FirstOrDefault(w => w.Window == 1)?.Width ?? 0;
             var width = raw > 0 ? raw / FontPixelWidth : GetWindowWidth(1);
             var (tFg, tBg) = GetEffectiveThemeColors();
             var (fgHex, bgHex) = ("#FFFFFF", "#000000");   // WinFrotz: white bar, black text
@@ -1287,7 +1287,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         {
             var (fgHex, bgHex) = GetEffectiveThemeColors();
             var (_, col0) = GetWindowOrigin(3);
-            var raw = _layout?.FirstOrDefault(w => w.Window == 3).Width ?? 0;
+            var raw = _layout?.FirstOrDefault(w => w.Window == 3)?.Width ?? 0;
             var width = (raw > 0 ? raw / FontPixelWidth : GetWindowWidth(3)) + 1;   // same span as the status bar (measured: bar was 1 cell short)
             var left = col - col0 <= 1 ? new string(' ', Math.Max(0, col - col0)) : "";
             var startCol = left.Length > 0 || col - col0 <= 1 ? col0 : col;

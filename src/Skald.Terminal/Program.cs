@@ -8,6 +8,9 @@ using Skald.Terminal;
 using Skald.Web;
 using Spectre.Console;
 
+// Not in a Sixel-capable terminal (e.g. started by double click -> conhost): restart in Windows Terminal if available.
+if (TerminalRelauncher.TryRelaunchInSixelTerminal(args)) return;
+
 // ── Parse arguments ───────────────────────────────────────────────────────────
 bool   webMode = args.Contains("--web");
 int    port    = 5000;

@@ -398,6 +398,25 @@ public sealed class TerminalApp
 
             case 6:
             {
+                // No Sixel support (auto mode, e.g. classic conhost): start like a game without graphics (text mode, no placeholder panels).
+                // Explicit graphics.mode "sixel"/"halfBlock" (config.json or --graphics) still forces picture output.
+                if (_config.Graphics.Mode == GraphicsMode.Auto && !SixelCapability.Detect())
+                {
+                    AnsiConsole.MarkupLine("[grey]Sixel graphics not available in this terminal - starting in text mode (use Windows Terminal or --graphics sixel/halfBlock for pictures).[/]");
+                    var tgm = new GraphicMachine();
+                    tgm.SetIO(io);
+                    tgm.TraceLog = IoTrace.Log;
+                    var tId   = Path.GetFileNameWithoutExtension(storyPath);
+                    var tBoot = tgm.Boot(storyData);
+                    if (!tBoot.IsOk) { AnsiConsole.MarkupLine($"[red]{tBoot.Error}[/]"); return; }
+                    tgm.SetQuetzal(new QuetzalService(_dirs.SavePath), tId);
+                    AnsiConsole.Clear();
+                    try   { await RunGameLoopAsync(tgm, io); }
+                    catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+                    finally { io.FlushTranscript(); }
+                    ShowGameEnded();
+                    return;
+                }
                 var gfxIo       = new TerminalGraphicIO(_config);
                 var gm          = new GraphicMachine();
                 gm.SetIO(gfxIo);
@@ -407,13 +426,13 @@ public sealed class TerminalApp
                 gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
                 gfxIo.IsShogun = v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
                 var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
-                if (_config.Sound.Enabled && File.Exists(v6BlorbPath))
+                if (File.Exists(v6BlorbPath))   // pictures come from the Blorb: load it regardless of Sound.Enabled (only the sound player depends on it)
                 {
                     var v6Blorb = BlorbResourceMap.Load(v6BlorbPath);
                     if (v6Blorb.IsOk)
                     {
                         gm.SetBlorbResources(v6Blorb.Value!);
-                        gm.SetSoundPlayer(SoundPlayerFactory.Create(v6Blorb.Value!));
+                        if (_config.Sound.Enabled) gm.SetSoundPlayer(SoundPlayerFactory.Create(v6Blorb.Value!));
                     }
                 }
                 var gBoot = gm.Boot(storyData);
@@ -1162,8 +1181,18 @@ public class TerminalIO : IZMachineIO
     /// Maps a console key to the char handed to read_char. Enter arrives as '\r',
     /// which has no ZSCII mapping in CharToZscii (-> 0); the Z-Machine expects 13.
     /// </summary>
-    private static char KeyToReadChar(ConsoleKeyInfo k) =>
-        k.Key == ConsoleKey.Enter ? '\n' : k.KeyChar;
+    private static char KeyToReadChar(ConsoleKeyInfo k) => k.Key switch
+    {
+        ConsoleKey.Enter      => '\n',
+        ConsoleKey.UpArrow    => (char)129,   // ZSCII cursor keys 129-132, function keys 133-144 (spec 3.8)
+        ConsoleKey.DownArrow  => (char)130,
+        ConsoleKey.LeftArrow  => (char)131,
+        ConsoleKey.RightArrow => (char)132,
+        >= ConsoleKey.F1 and <= ConsoleKey.F12 => (char)(133 + (k.Key - ConsoleKey.F1)),
+        ConsoleKey.Backspace  => '\b',
+        ConsoleKey.Escape     => (char)27,
+        _                     => k.KeyChar,
+    };
 
     public async Task<Result<char>> ReadCharAsync(
         int timeoutMs = 0, CancellationToken ct = default)
@@ -1182,7 +1211,7 @@ public class TerminalIO : IZMachineIO
         {
             key = await Task.Run(() => KeyToReadChar(ReadKeyCancellable(ct)), ct);
         }
-        _transcript?.Write(key);
+        if (key >= ' ' || key == '\n') _transcript?.Write(key);   // control codes (cursor/function keys, escape) are not text
         _commandRecord?.Write(key);
         return Result<char>.Ok(key);
     }
