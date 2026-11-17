@@ -1,4 +1,4 @@
-﻿using Skald.Config;
+using Skald.Config;
 using Skald.IO;
 using Spectre.Console;
 using System.Runtime.InteropServices;
@@ -128,7 +128,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // under the right pillar. Derive the real start column of the current line.
         var curDiff = IoTrace.SafeCursorLeft() - _column;
         // Shogun: first line after set_cursor tracks _column as an ABSOLUTE column (cursor-_column == 0); do not subtract the origin again.
-        var baseCol = curDiff <= 0 && GetWindowOrigin(1).col > 0 ? 0 : Math.Max(GetWindowOrigin(0).col, curDiff);
+        var baseCol = curDiff <= 0 ? 0 : Math.Max(GetWindowOrigin(0).col, curDiff);   // Journey: Titeltext per set_cursor in eingerücktem Fenster 0 (Window 1 Origin 0) -> _column ebenfalls absolut
         var byBase = Math.Max(1, rightAdjusted - baseCol);
         return byBase;
     }
@@ -1188,17 +1188,20 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     protected override bool EraseWindow0Region()
     {
         if (_layout is null || Console.IsOutputRedirected) return false;
-        if (GetWindowOrigin(1).col <= 0) return false;
         var w0 = _layout.FirstOrDefault(w => w.Window == 0);
         if (w0 is null || w0.Height <= 0 || w0.Width <= 0) return false;
         var row0 = (w0.Y - 1) / FontPixelHeight;
         var rows = w0.Height / FontPixelHeight;
         var col0 = GetWindowRawOriginCol(0);
         var cols = w0.Width / FontPixelWidth;
-        if (row0 <= 0 || rows <= 0 || cols <= 0) return false;
+        // Journey: Fenster 0 beginnt oben (row0 = 0) rechts neben dem Bild (Spalte > 0), Fenster 1 ist vollbreit; erase_window 0 darf nur diesen Bereich leeren und setzt den Cursor an dessen Anfang.
+        var insetTop = row0 == 0 && col0 > 0;
+        if (!insetTop && (GetWindowOrigin(1).col <= 0 || row0 <= 0)) return false;
+        if (rows <= 0 || cols <= 0) return false;
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow0Region rows={row0}..{row0 + rows - 1} cols={col0}..{col0 + cols}");
         PaintWindow0Rows(Console.WindowTop + row0, Console.WindowTop + row0 + rows - 1, col0, col0 + cols);
         try { Console.SetCursorPosition(col0, Console.WindowTop + row0); } catch { }
+        if (insetTop) { _column = 0; _maxWin0Row = -1; }
         return true;
     }
     public override void EraseWindow(int window)
