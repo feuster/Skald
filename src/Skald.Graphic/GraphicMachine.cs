@@ -299,7 +299,11 @@ public sealed class GraphicMachine : MachinePluginBase
         // 3 = Macintosh, 4 = Amiga, 5 = Atari ST (previous comment here incorrectly
         // said 6 = Macintosh; 6 is nonetheless the right choice for this specific
         // Blorb, whose pictures are in classic PC/MCGA 320x200 style).
-        _ = mem.WriteByte(0x1E, 6);
+        // Journey (Release 83, Serial 890706) draws its upper frame only with interpreter number 4
+        // (Amiga; routine 0x4DA4 sets flag G9F=1). WinFrotz defaults to Amiga, so Journey alone gets 4.
+        var release = (mem.ReadByte(2).OrDefault(0) << 8) | mem.ReadByte(3).OrDefault(0);
+        var isJourney = release == 83 && mem.Header.SerialNumber == "890706";
+        _ = mem.WriteByte(0x1E, isJourney ? (byte)4 : (byte)6);
         // Interpreter version 'A'
         _ = mem.WriteByte(0x1F, (byte)'A');
         // Standard revision 1.1

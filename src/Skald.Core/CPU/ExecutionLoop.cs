@@ -1118,6 +1118,7 @@ public sealed class ExecutionLoop
             _io.SetTextStyle(TextStyle.Fixed);
         else if (font == 1)
             _io.SetTextStyle(TextStyle.Roman);
+        if (font == 1 || font == 3 || font == 4) _graphicsFont = font == 3 && _mem.Header.Version == 6;   // V6 font 3 = Infocom line-graphics (Journey frame)
         // font 0 = query (just return current, don't change)
         Store((ushort)prev);
         return Continue();
@@ -1565,6 +1566,22 @@ public sealed class ExecutionLoop
         if ((_outputStreams & 0x01) != 0) _io.PrintLine();
     }
 
+    private bool _graphicsFont;
+
+    // V6 font 3 glyphs (WinFrotz GfxFont.bmp) -> Unicode box drawing; unlisted chars stay unchanged
+    private static string MapGraphicsFont(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var c in s)
+            sb.Append(c switch
+            {
+                '/' => '\u250C', '0' => '\u2510', '.' => '\u2514', '1' => '\u2518',
+                '\'' or '&' => '\u2500', ')' or '(' => '\u2502', '9' => '\u258C',
+                _ => c
+            });
+        return sb.ToString();
+    }
+
     private void Output(string text)
     {
         // Stream 3 (memory): suppresses all other streams while active
@@ -1586,7 +1603,7 @@ public sealed class ExecutionLoop
             return;
         }
         // Stream 1 (screen)
-        if ((_outputStreams & 0x01) != 0) _io.Print(text);
+        if ((_outputStreams & 0x01) != 0) _io.Print(_graphicsFont ? MapGraphicsFont(text) : text);
         // Stream 2 handled by TerminalIO/WebSocketIO internally via their transcript writer.
 
         if (Environment.GetEnvironmentVariable("SKALD_DEBUG_TOKENISE") == "1" && text.Contains("complicated"))
