@@ -1,4 +1,4 @@
-﻿using Skald.Classic;
+using Skald.Classic;
 using Skald.Config;
 using Skald.CPU;
 using Skald.Graphic;
@@ -947,6 +947,7 @@ public class TerminalIO : IZMachineIO
 
     public virtual void SetColor(ZColor foreground, ZColor background)
     {
+        _lastSetBgIndex = background.Hex is null ? background.Index : -1;   // Journey: erase_line mit weissem Hintergrund = Rahmenlinie (unabhaengig von AllowGameColors)
         if (!_config.AllowGameColors) return;
         _currentFg     = foreground;
         _currentBg     = background;
@@ -1056,13 +1057,16 @@ public class TerminalIO : IZMachineIO
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) EXCEPTION {ex.Message}"); }
     }
 
+    private int _lastSetBgIndex = 1;
+
     public void EraseLine()
     {
         try
         {
             var col = Console.CursorLeft;
             var rem = Math.Max(0, ScreenWidth - col);
-            if (rem > 0) Console.Write(new string(' ', rem));
+            // Hintergrund weiss (Z-Farbe 9): erase_line zeichnet in Frotz eine helle Linie -> hier als duenne Linie (Journey-Rahmen)
+            if (rem > 0) Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem));
             Console.SetCursorPosition(col, Console.CursorTop);
         }
         catch { }

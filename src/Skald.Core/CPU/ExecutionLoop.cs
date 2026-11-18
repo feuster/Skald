@@ -1,4 +1,4 @@
-﻿using Skald.IO;
+using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -151,7 +151,7 @@ public sealed class ExecutionLoop
             _trace[_traceIdx] = (pcBefore, instr.Class, instr.Opcode, instr.Operands);
         if (_win3Countdown > 0 && --_win3Countdown == 0) { try { System.IO.File.WriteAllText(@"C:\AI\Skald\trace-win3b.txt", DumpTrace()); } catch { } }
             _traceIdx = (_traceIdx + 1) % TraceSize;
-            _opTraceNow = _opTrace && TraceLog is not null && Windows is not null && Windows.Active == 1;   // SKALD_TRACE_OPS=1: opcodes while the status window is active
+            _opTraceNow = _opTrace && TraceLog is not null && Windows is not null && (Windows.Active == 1 || Environment.GetEnvironmentVariable("SKALD_TRACE_OPS_ALL") == "1");   // SKALD_TRACE_OPS=1: opcodes while the status window is active
             if (_opTraceNow)
                 TraceLog!($"OP pc=0x{pcBefore:X} {instr.Class}:{instr.Opcode:X2} [{string.Join(",", instr.Operands)}] types={string.Concat(instr.Types.Select(t => t switch { OperandType.LargeConst => 'L', OperandType.SmallConst => 'S', OperandType.Variable => 'V', _ => '-' }))}");
             if (_watchVars.Length == 0 || TraceLog is null) return Execute(instr);
@@ -1008,6 +1008,7 @@ public sealed class ExecutionLoop
     private Result<bool> Op_EraseLine(ushort[] ops)
     {
         // erase_line value: 1=erase from cursor to end of line (§8.7.2)
+        TraceLog?.Invoke($"Op_EraseLine value={(ops.Length > 0 ? ops[0] : 0)}");
         _io.EraseLine();
         return Continue();
     }
@@ -1111,6 +1112,7 @@ public sealed class ExecutionLoop
         // Fonts: 1=normal, 2=picture, 3=character-graphics, 4=fixed
         // We only support 1 (normal) and 4 (fixed) via TextStyle
         var font = ops[0];
+        TraceLog?.Invoke($"Op_SetFont font={font}");
         var prev = 1;  // always report "normal" as previous
         if (font == 4)
             _io.SetTextStyle(TextStyle.Fixed);
@@ -1305,6 +1307,7 @@ public sealed class ExecutionLoop
     private Result<bool> Op_WindowStyle(ushort[] ops)
     {
         var op = ops.Length > 2 ? (int)ops[2] : 0;
+        TraceLog?.Invoke($"Op_WindowStyle win={(short)ops[0]} flags={ops[1]} op={op}");
         Windows?.ApplyStyle((int)ops[0], (int)ops[1], op);
         return Continue();
     }
@@ -1323,13 +1326,20 @@ public sealed class ExecutionLoop
             Store((ushort)(ops[1] == 4 ? cur.y : cur.x));
             return Continue();
         }
-        Store((ushort)(Windows?.Get((int)ops[0], (int)ops[1]) ?? 0));
+        // Journey: Fenster -3 = aktuelles Fenster. Farbdaten (Prop 11: high=bg, low=fg) liefert Frotz mit den Standardfarben
+        // schwarz (2) / weiss (9); das Spiel vertauscht sie per set_colour und zieht mit erase_line seine waagerechten Rahmenlinien.
+        var gwWin = (int)(short)ops[0];
+        if (gwWin == -3 && Windows is not null) gwWin = Windows.Active;
+        var gwVal = Windows?.Get(gwWin, (int)ops[1]) ?? 0;
+        if ((short)ops[0] == -3 && ops[1] == Skald.Graphics.WindowManager.P_COLOUR && (gwVal == 0 || gwVal == ((1 << 8) | 1))) gwVal = (2 << 8) | 9;
+        Store((ushort)gwVal);
         return Continue();
     }
 
     // EXT 0x14 — scroll_window window pixels
     private Result<bool> Op_ScrollWindow(ushort[] ops)
     {
+        TraceLog?.Invoke($"Op_ScrollWindow win={(short)ops[0]} pixels={(short)ops[1]}");
         if (_io is Skald.IO.IGraphicIO g)
         {
             // Shogun: das Spiel fuellt das Fenster in WinFrotz per Newlines auf, bis Frotz-MORE ausloest, und scrollt dann
