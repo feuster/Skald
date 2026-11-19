@@ -1009,7 +1009,7 @@ public sealed class ExecutionLoop
     {
         // erase_line value: 1=erase from cursor to end of line (§8.7.2)
         TraceLog?.Invoke($"Op_EraseLine value={(ops.Length > 0 ? ops[0] : 0)}");
-        _io.EraseLine();
+        _io.EraseLine(ops.Length > 0 ? ops[0] : 1);
         return Continue();
     }
 
