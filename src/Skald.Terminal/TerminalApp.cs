@@ -815,7 +815,7 @@ public class TerminalIO : IZMachineIO
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
+            if (_column >= width && !SuppressWidthBreak()) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
             i = spaceEnd;
         }
     }
@@ -828,6 +828,9 @@ public class TerminalIO : IZMachineIO
     /// it (see Bug #60).
     /// </summary>
     protected virtual int GetEffectiveWidth() => ScreenWidth;
+
+    /// <summary>v6 hook: true if reaching the wrap width must NOT emit a line break (a '\n' on the last row of the scroll region would scroll the whole frame up).</summary>
+    protected virtual bool SuppressWidthBreak() => false;
 
     /// <summary>
     /// Called immediately after writing a newline and resetting _column to 0.

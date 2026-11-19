@@ -1185,6 +1185,15 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// stale anchor from before the clear.
     /// </summary>
     /// <summary>Shogun (v6): the game shrinks window 0 to a small strip at the bottom for its menu and then calls erase_window 0; only that strip may be cleared, the banner text drawn earlier in the former full-size window 0 stays (WinFrotz). Gated on an indented window 1 like the other Shogun fixes.</summary>
+    /// <summary>Journey (v6): the frame is drawn char by char into window 1; the corner glyph in the last column of the last window-1 row reaches the wrap width, and the resulting '\n' would scroll the region by one row (frame one row too high plus a stray line).</summary>
+    protected override bool SuppressWidthBreak()
+    {
+        if (_activeWindow != 1 || _layout is null || Console.IsOutputRedirected) return false;
+        var w1 = _layout.FirstOrDefault(w => w.Window == 1);
+        if (w1 is null || w1.Height <= 0) return false;
+        var lastRow = (w1.Y - 1 + w1.Height) / FontPixelHeight - 1;
+        return IoTrace.SafeCursorTop() - Console.WindowTop >= lastRow;
+    }
     protected override bool EraseWindow0Region()
     {
         if (_layout is null || Console.IsOutputRedirected) return false;
@@ -1195,7 +1204,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var col0 = GetWindowRawOriginCol(0);
         var cols = w0.Width / FontPixelWidth;
         // Journey: Fenster 0 beginnt oben (row0 = 0) rechts neben dem Bild (Spalte > 0), Fenster 1 ist vollbreit; erase_window 0 darf nur diesen Bereich leeren und setzt den Cursor an dessen Anfang.
-        var insetTop = row0 == 0 && col0 > 0;
+        var insetTop = row0 <= 1 && col0 > 0;   // row0 = 1 mit oberem Rahmen (Journey, Interpreter 4)
         if (!insetTop && (GetWindowOrigin(1).col <= 0 || row0 <= 0)) return false;
         if (rows <= 0 || cols <= 0) return false;
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow0Region rows={row0}..{row0 + rows - 1} cols={col0}..{col0 + cols}");
