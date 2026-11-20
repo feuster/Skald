@@ -1273,8 +1273,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             if (e.Row > row0) shifted.Add((e.Row - 1, e.Col, e.Text, e.Style, e.Fg, e.Bg));
         _win0Chunks = shifted;
         PaintWindow0Rows(row0, row0 + rows - 1, col0, col0 + cols);
+        var sbw = new System.Text.StringBuilder();
         foreach (var e in _win0Chunks)
-            if (e.Row >= row0 && e.Row < row0 + rows) WriteStyledOnCanvas(e.Row, e.Col, e.Text, e.Style, e.Fg, e.Bg);
+        {
+            if (e.Row < row0 || e.Row >= row0 + rows) continue;
+            // wie der normale Druckweg: Standardfarbe = Terminal-Vordergrund (nicht Theme-Weiss), nur Bold/explizite Farbe als Escape
+            sbw.Append($"\x1b[0m\x1b[{e.Row + 1};{e.Col + 1}H");
+            if ((e.Style & TextStyle.Bold) != 0) sbw.Append("\x1b[1m");
+            // Vordergrundfarbe bewusst nicht gesetzt: der normale Druckweg (supportsColor=False) ignoriert sie ebenfalls
+            sbw.Append(e.Text);
+        }
+        sbw.Append("\x1b[0m");
+        Console.Write(sbw.ToString());
         try { Console.SetCursorPosition(GetWindowOrigin(0).col, row0 + rows - 1); } catch { }
         _column = 0;
         if (IoTrace.Enabled) IoTrace.Log($"ManualScrollWindow0 rows={row0}..{row0 + rows - 1} chunks={_win0Chunks.Count}");
@@ -1418,7 +1428,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         var sb = new System.Text.StringBuilder();
         sb.Append($"\x1b[{row + 1};{col + 1}H");
         if ((style & TextStyle.Bold) != 0) sb.Append("\x1b[1m");
-        sb.Append($"\x1b[38;2;{fr};{fgc};{fb}m");
+        if (!ManualWindow0Scroll || revSwap) sb.Append($"\x1b[38;2;{fr};{fgc};{fb}m");   // Journey: Standard-Vordergrund wie im normalen Druckweg (grau), sonst waere der Redraw weiss
         for (var i = 0; i < text.Length; i++)
         {
             var cb = SampleCanvasBg(row, col + i);
