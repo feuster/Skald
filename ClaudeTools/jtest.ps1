@@ -5,7 +5,7 @@ Start-Process wt.exe -ArgumentList 'pwsh -NoProfile -File C:\ai\Skald\ClaudeTool
 Start-Sleep 12
 $s = Get-Process Skald -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -Last 1
 "SKALD_PID=$($s.Id)"
-& "$PSScriptRoot\focus-skald.ps1" -Title SkaldJourney | Out-Null
+$fo = (& "$PSScriptRoot\focus-skald.ps1" -Title SkaldJourney | Out-String); if($fo -notmatch 'FOKUS OK'){ 'ABBRUCH: Fenster SkaldJourney nicht gefunden, keine Tasten gesendet'; exit 1 }
 Start-Sleep 1
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.SendKeys]::SendWait('n{ENTER}'); Start-Sleep 4
@@ -13,3 +13,4 @@ Add-Type -AssemblyName System.Windows.Forms
 for($i=0;$i -lt $Extra;$i++){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 4 }
 & "$PSScriptRoot\Screenshot.exe" --title SkaldJourney --onlyfile | Out-Null
 'fertig'
+

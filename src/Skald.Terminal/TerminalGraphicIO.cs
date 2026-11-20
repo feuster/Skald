@@ -168,6 +168,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         NewlineObserver?.Invoke(_activeWindow);
         if (_activeWindow != 0) return;
+        if (TryManualScrollWindow0()) return;
         // Bug #99: cursor did not advance => terminal scrolled 1 line, shifting used rows up
         if (_rowBeforeBreak >= 0 && IoTrace.SafeCursorTop() == _rowBeforeBreak && _maxWin0Row >= 0) _maxWin0Row--;
         // Bug #98: after a line break the cursor row is still EMPTY; last used row is one above.
@@ -1210,6 +1211,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (!insetTop && (GetWindowOrigin(1).col <= 0 || row0 <= 0)) return false;
         if (rows <= 0 || cols <= 0) return false;
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow0Region rows={row0}..{row0 + rows - 1} cols={col0}..{col0 + cols}");
+        _win0Chunks.Clear();
         PaintWindow0Rows(Console.WindowTop + row0, Console.WindowTop + row0 + rows - 1, col0, col0 + cols);
         try { Console.SetCursorPosition(col0, Console.WindowTop + row0); } catch { }
         if (insetTop) { _column = 0; _maxWin0Row = -1; }
@@ -1218,7 +1220,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
-        if (window is -1 or -2) { _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
+        if (window is -1 or -2) { _win0Chunks.Clear(); _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
         base.EraseWindow(window);
         if (window == 7 && IsShogun && !Console.IsOutputRedirected)   // WinFrotz: erase_window 7 (full-screen picture window) wipes the old title picture; sixels stay until cells are overwritten
@@ -1252,8 +1254,41 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <inheritdoc cref="TerminalIO.OnTextChunkWritten"/>
+    public bool ManualWindow0Scroll { get; set; }
+    private List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)> _win0Chunks = new();
+
+    /// <summary>Journey: the line break moved the cursor below window 0's last row (into the frame/menu). Scroll only window 0's rectangle: shift the recorded chunks up one row and repaint the rectangle; returns true if it scrolled.</summary>
+    private bool TryManualScrollWindow0()
+    {
+        if (!ManualWindow0Scroll || _layout is null || Console.IsOutputRedirected) return false;
+        var w0 = _layout.FirstOrDefault(w => w.Window == 0);
+        if (w0 is null || w0.Height <= 0 || w0.Width <= 0) return false;
+        var row0 = Console.WindowTop + (w0.Y - 1) / FontPixelHeight;
+        var rows = w0.Height / FontPixelHeight;
+        var col0 = GetWindowRawOriginCol(0);
+        var cols = w0.Width / FontPixelWidth;
+        if (rows <= 0 || cols <= 0 || IoTrace.SafeCursorTop() < row0 + rows) return false;
+        var shifted = new List<(int Row, int Col, string Text, TextStyle Style, ZColor Fg, ZColor Bg)>();
+        foreach (var e in _win0Chunks)
+            if (e.Row > row0) shifted.Add((e.Row - 1, e.Col, e.Text, e.Style, e.Fg, e.Bg));
+        _win0Chunks = shifted;
+        PaintWindow0Rows(row0, row0 + rows - 1, col0, col0 + cols);
+        foreach (var e in _win0Chunks)
+            if (e.Row >= row0 && e.Row < row0 + rows) WriteStyledOnCanvas(e.Row, e.Col, e.Text, e.Style, e.Fg, e.Bg);
+        try { Console.SetCursorPosition(GetWindowOrigin(0).col, row0 + rows - 1); } catch { }
+        _column = 0;
+        if (IoTrace.Enabled) IoTrace.Log($"ManualScrollWindow0 rows={row0}..{row0 + rows - 1} chunks={_win0Chunks.Count}");
+        return true;
+    }
+
     protected override void OnTextChunkWritten(int row, int col, string chunk, TextStyle style, ZColor fg, ZColor bg)
     {
+        if (ManualWindow0Scroll && _activeWindow == 0 && row >= 0 && col >= 0 && !string.IsNullOrEmpty(chunk))
+        {
+            var ne = col + chunk.Length;
+            _win0Chunks.RemoveAll(e => e.Row == row && e.Col < ne && e.Col + e.Text.Length > col);
+            _win0Chunks.Add((row, col, chunk, style, fg, bg));
+        }
         if (_activeWindow == 0) _win0Sealed = true;
         if (_activeWindow == 3 && row >= 0 && col >= 0 && !string.IsNullOrEmpty(chunk) && !Console.IsOutputRedirected) PaintMessageBar(row, col, chunk);
         if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }

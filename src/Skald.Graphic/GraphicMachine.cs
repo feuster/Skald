@@ -35,7 +35,12 @@ public sealed class GraphicMachine : MachinePluginBase
 
     // ── Configuration ─────────────────────────────────────────────────────
 
-    public void SetIO(IZMachineIO io)                              => _io    = io;
+    public void SetIO(IZMachineIO io)
+    {
+        _io = io;
+        if (io is IGraphicIO g) g.ManualWindow0Scroll = _isJourney;
+    }
+    private bool _isJourney;
     public void SetSoundPlayer(ISoundPlayer sound)                 => _sound = sound;
     public void SetBlorbResources(Skald.Sound.BlorbResourceMap b)  => _blorb = b;
 
@@ -303,6 +308,8 @@ public sealed class GraphicMachine : MachinePluginBase
         // (Amiga; routine 0x4DA4 sets flag G9F=1). WinFrotz defaults to Amiga, so Journey alone gets 4.
         var release = (mem.ReadByte(2).OrDefault(0) << 8) | mem.ReadByte(3).OrDefault(0);
         var isJourney = release == 83 && mem.Header.SerialNumber == "890706";
+        _isJourney = isJourney;
+        if (_io is IGraphicIO gj) gj.ManualWindow0Scroll = isJourney;
         _ = mem.WriteByte(0x1E, isJourney ? (byte)4 : (byte)6);
         // Interpreter version 'A'
         _ = mem.WriteByte(0x1F, (byte)'A');

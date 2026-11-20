@@ -50,6 +50,8 @@ public interface IGraphicIO : IZMachineIO
 
     /// <summary>Called with the active window for every line break (explicit or word-wrap), like Frotz countdown().</summary>
     Action<int>? NewlineObserver { get => null; set { } }
+    /// <summary>Journey (v6): Fenster 0 ist ein eingerücktes Rechteck neben Bild und Rahmen; Textüberlauf scrollt nur dieses Rechteck (eigener Zeilenpuffer statt Terminal-Scrollen).</summary>
+    bool ManualWindow0Scroll { get => false; set { } }
     /// <summary>Frotz-MORE: zeigt [MORE], wartet auf eine Taste, entfernt den Prompt wieder.</summary>
     void MorePrompt() { }
 
