@@ -20,8 +20,8 @@ public interface IZMachineIO
     void SetCursor(int row, int column);
 
     /// <summary>Erases from the current cursor position to the end of the current line.</summary>
-    void EraseLine() { }
-    void EraseLine(int pixels) => EraseLine();   // v6: value > 1 = clear that many pixels from the cursor, 1 = to the end of the line   // default no-op — override in IO implementations
+    void EraseLine() { }   // default no-op — override in IO implementations
+    void EraseLine(int pixels) => EraseLine();   // v6: value > 1 = clear that many pixels from the cursor, 1 = to the end of the line
 
     Task<Result<string>> ReadLineAsync(int maxChars, int timeoutMs = 0, CancellationToken ct = default);
     Task<Result<char>>   ReadCharAsync(int timeoutMs = 0, CancellationToken ct = default);
