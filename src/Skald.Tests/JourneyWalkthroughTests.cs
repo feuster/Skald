@@ -173,6 +173,21 @@ public sealed class JourneyWalkthroughTests
         Assert.Contains("smoke", t);
     }
 
+    /// <summary>Game -> Controls -> Refresh im ersten Spielbild (Lavos): laut WinFrotz-Gegenprobe bleibt das Textfenster leer,
+    /// das Spiel druckt keinen Text neu; Menue und Rahmen werden neu gezeichnet.</summary>
+    [Fact]
+    public void Journey_Refresh_DoesNotReprintStoryText()
+    {
+        if (Find("Journey.z6") is null) return;
+        var (a, _) = Play(Intro);
+        var before = a.Text.Length;
+        var (io, err) = Play(Intro + " g DOWN DOWN DOWN ENTER DOWN ENTER");
+        Assert.Null(err);
+        Assert.Equal(before, io.Text.Length);                         // kein Text in Fenster 0 neu gedruckt
+        Assert.Contains("Script On|Refresh|Version|Check Disk", io.Menu.ToString());   // Controls-Untermenue war offen
+        Assert.EndsWith("Proceed|", io.Menu.ToString().TrimEnd());    // danach wieder Hauptmenue
+    }
+
     /// <summary>Laden: Enter, Leertaste (Befehlsspalte), Buy, map; danach Exit.</summary>
     [Fact]
     public void Journey_Shop_BuyMap()
