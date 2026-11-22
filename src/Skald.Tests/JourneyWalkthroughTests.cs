@@ -200,4 +200,20 @@ public sealed class JourneyWalkthroughTests
         Assert.Contains("decided to buy", t);
         Assert.Contains("strange map", t);
     }
+
+    /// <summary>Huette: Knock, Tell Truth (Bergon), Look Around (Minar); danach wieder auf der Hochebene.</summary>
+    private const string HutKnockTruthLook = " k ENTER DOWN DOWN DOWN SPACE ENTER";
+
+    [Fact]
+    public void Journey_Hut_TellTruth_LookAround()
+    {
+        if (Find("Journey.z6") is null) return;
+        var (io, err) = Play(Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook);
+        Assert.Null(err);
+        var t = io.Text.ToString();
+        Assert.Contains("We have journeyed from Lavos", t);   // Tell Truth
+        Assert.Contains("There is no Wizard", t);
+        Assert.Contains("We left the hut in silence", t);
+        Assert.Contains("old Ale House", t);
+    }
 }
