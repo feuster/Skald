@@ -808,8 +808,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         RenderFrameOverlay();
     }
 
-    // J1: Journey-Rahmen als transparentes 1-px-Sixel-Overlay (siehe FrameOverlay). Experimentell, nur mit SKALD_FRAME_BG=1.
-    private static readonly bool FrameBgEnv = Environment.GetEnvironmentVariable("SKALD_FRAME_BG") == "1";
+    // J1: Journey-Rahmen als transparentes 1-px-Sixel-Overlay (siehe FrameOverlay). Standard an (nur Journey, ManualWindow0Scroll); Opt-out SKALD_FRAME_BG=0.
+    private static readonly bool FrameBgEnv = Environment.GetEnvironmentVariable("SKALD_FRAME_BG") != "0";   // Standard: an; SKALD_FRAME_BG=0 schaltet das Overlay ab
     private readonly FrameOverlay _frame = new();
     protected override bool FrameCaptureEnabled => FrameBgEnv && ManualWindow0Scroll && !Console.IsOutputRedirected;
     protected override void CaptureFrameGlyph(int row, int col, char c) => _frame.Set(row - Console.WindowTop, col, c);

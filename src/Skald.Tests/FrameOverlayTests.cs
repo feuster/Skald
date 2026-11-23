@@ -164,9 +164,9 @@ public class FrameOverlayTests
         var f = Kopfzeile();
         f.Set(2, 7, '▌');   // Balken in der Zelle unter der Linie (Spalte 7)
         f.Rasterize(out var w, out _, out var bars);
-        int x = 7 * FrameOverlay.CellWidth, y0 = FrameOverlay.CellHeight;
+        int x = 7 * FrameOverlay.CellWidth + FrameOverlay.CellWidth / 2 - 1, y0 = FrameOverlay.CellHeight;
         Assert.True(At(bars!, w, x, y0 + 11));                            // direkt unter der Doppelzeile
-        Assert.True(At(bars!, w, x + FrameOverlay.CellWidth - 1, y0 + FrameOverlay.CellHeight - 1));
+        Assert.True(At(bars!, w, x + 2, y0 + FrameOverlay.CellHeight - 1));
         Assert.False(At(bars!, w, x, y0 + 10));                           // Doppelzeile der Linie bleibt weiss
         Assert.False(At(bars!, w, 4 * FrameOverlay.CellWidth, y0 + 11));  // andere Spalten ohne Balken
     }

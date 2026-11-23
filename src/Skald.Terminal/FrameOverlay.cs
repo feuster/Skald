@@ -15,6 +15,7 @@ internal sealed class FrameOverlay
     public const int CellWidth = 10;
     public const int CellHeight = 20;
     private const int MidLine = 9;   // Bildzeile der Textmitte (Doppelzeile MidLine, MidLine + 1)
+    private const int BarHalf = 1;   // Balkenbreite 2*BarHalf+1 = 3 px, in der Zellmitte (WinFrotz: Balken ca. 3x so dick wie die 1-px-Linien)
     private const char BarGlyph = '\u258C';   // Spaltenbalken im Journey-Menue
 
     private readonly Dictionary<(int Row, int Col), char> _cells = new();
@@ -72,7 +73,7 @@ internal sealed class FrameOverlay
                         // Anschluss nach oben: '│' in der Zelle darueber endet an deren Unterkante
                         if (_cells.TryGetValue((row - 1, col), out var above) && above == '\u2502') V(x0 + mid, y0, yl);
                         if (_cells.TryGetValue((row + 1, col), out var t) && t == BarGlyph)
-                            for (var y = yl + 2; y <= y1; y++) for (var x = x0; x <= x1; x++) Set(bar, x, y);
+                            for (var y = yl + 2; y <= y1; y++) for (var x = x0 + mid - BarHalf; x <= x0 + mid + BarHalf; x++) Set(bar, x, y);
                     }
                     break;
                 case '\u2502':
@@ -82,7 +83,7 @@ internal sealed class FrameOverlay
                     if (_cells.TryGetValue((row, col + 1), out var right) && right == '\u2500') HL(x0 + mid, x1);
                     break;
                 case BarGlyph:
-                    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) Set(bar, x, y);
+                    for (var y = y0; y <= y1; y++) for (var x = x0 + mid - BarHalf; x <= x0 + mid + BarHalf; x++) Set(bar, x, y);
                     break;
                 case '\u250C': HL(x0 + mid, x1); V(x0 + mid, yl, y1); break;
                 case '\u2510': HL(x0, x0 + mid); V(x0 + mid, yl, y1); break;
