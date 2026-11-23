@@ -693,7 +693,7 @@ public class TerminalIO : IZMachineIO
     protected virtual void BeforeBlockingRead() { }
     // J1: Rahmenglyphen nicht als Text schreiben, sondern als Zellen melden (Overlay-Linien)
     protected virtual bool FrameCaptureEnabled => false;
-    /// <summary>Fett = hell (weiss) statt nur Fettschrift: Auswahl in Textmenues (Journey) muss sich deutlich abheben.</summary>
+    /// <summary>Fett = invertiert (grau hinterlegt, schwarze Schrift): Auswahl in Textmenues (Journey) muss sich deutlich abheben.</summary>
     protected virtual bool BoldIsBright => false;
     protected virtual void CaptureFrameGlyph(int row, int col, char c) { }
     protected virtual void ForgetFrameCell(int row, int col, char written) { }
@@ -908,7 +908,7 @@ public class TerminalIO : IZMachineIO
                                && _currentBg.Index == 1))
         {
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyled FASTPATH len={text.Length} style={_currentStyle} supportsColor={SupportsColor}");
-            if ((_currentStyle & (TextStyle.Bold | TextStyle.Italic | TextStyle.Reverse)) != 0 && !Console.IsOutputRedirected) Console.Write(((_currentStyle & TextStyle.Bold) != 0 ? (BoldIsBright ? "\x1b[1;97m" : "\x1b[1m") : "") + ((_currentStyle & TextStyle.Italic) != 0 ? "\x1b[3m" : "") + ((_currentStyle & TextStyle.Reverse) != 0 ? "\x1b[7m" : "") + text + "\x1b[27m\x1b[23m\x1b[22m" + (BoldIsBright ? "\x1b[39m" : "")); else Console.Write(text);
+            if ((_currentStyle & (TextStyle.Bold | TextStyle.Italic | TextStyle.Reverse)) != 0 && !Console.IsOutputRedirected) Console.Write(((_currentStyle & TextStyle.Bold) != 0 ? (BoldIsBright ? "\x1b[1;7m" : "\x1b[1m") : "") + ((_currentStyle & TextStyle.Italic) != 0 ? "\x1b[3m" : "") + ((_currentStyle & TextStyle.Reverse) != 0 ? "\x1b[7m" : "") + text + "\x1b[27m\x1b[23m\x1b[22m" + (BoldIsBright ? "\x1b[39m" : "")); else Console.Write(text);
             return;
         }
         if (IoTrace.Enabled) IoTrace.Log($"WriteStyled MARKUPPATH len={text.Length} style={_currentStyle} fgIdx={_currentFg.Index} fgHex={_currentFg.Hex} bgIdx={_currentBg.Index} bgHex={_currentBg.Hex}");

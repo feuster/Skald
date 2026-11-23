@@ -1451,7 +1451,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         Rgb(fgHex, out var fr, out var fgc, out var fb);
         var sb = new System.Text.StringBuilder();
         sb.Append($"\x1b[{row + 1};{col + 1}H");
-        if ((style & TextStyle.Bold) != 0) sb.Append(BoldIsBright ? "\x1b[1;97m" : "\x1b[1m");
+        if ((style & TextStyle.Bold) != 0) sb.Append(BoldIsBright ? "\x1b[1;7m" : "\x1b[1m");
         if (!ManualWindow0Scroll || revSwap) sb.Append($"\x1b[38;2;{fr};{fgc};{fb}m");   // Journey: Standard-Vordergrund wie im normalen Druckweg (grau), sonst waere der Redraw weiss
         for (var i = 0; i < text.Length; i++)
         {
@@ -1473,7 +1473,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             sb.Append(text[i]);
         }
         Rgb(defFg, out var dfr, out var dfg, out var dfb); Rgb(defBg, out var dbr, out var dbg, out var dbb);
-        sb.Append($"\x1b[22m\x1b[38;2;{dfr};{dfg};{dfb}m\x1b[48;2;{dbr};{dbg};{dbb}m");
+        sb.Append($"\x1b[22m\x1b[27m\x1b[38;2;{dfr};{dfg};{dfb}m\x1b[48;2;{dbr};{dbg};{dbb}m");
         Console.Out.Write(sb.ToString());
     }
 
