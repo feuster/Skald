@@ -691,6 +691,21 @@ public class TerminalIO : IZMachineIO
     /// text scrolls, no matter how narrow or off to the side it visually is.
     /// </summary>
     protected virtual void BeforeBlockingRead() { }
+    // J1: Rahmenglyphen nicht als Text schreiben, sondern als Zellen melden (Overlay-Linien)
+    protected virtual bool FrameCaptureEnabled => false;
+    protected virtual void CaptureFrameGlyph(int row, int col, char c) { }
+    protected virtual void ForgetFrameCell(int row, int col) { }
+    private string CaptureFrameChunk(int row, int col, string chunk)
+    {
+        var sb = new System.Text.StringBuilder(chunk.Length);
+        for (var k = 0; k < chunk.Length; k++)
+        {
+            var c = chunk[k];
+            if (FrameOverlay.IsFrameGlyph(c)) { CaptureFrameGlyph(row, col + k, c); sb.Append(' '); }
+            else { ForgetFrameCell(row, col + k); sb.Append(c); }
+        }
+        return sb.ToString();
+    }
 
     public virtual int  ScreenWidth    => Console.WindowWidth  > 0 ? Console.WindowWidth  : 80;
     public int  ScreenHeight   => Console.WindowHeight > 0 ? Console.WindowHeight : 24;
@@ -810,6 +825,7 @@ public class TerminalIO : IZMachineIO
 
             int chunkRow = -1, chunkCol = -1;
             try { chunkRow = Console.CursorTop; chunkCol = Console.CursorLeft; } catch { }
+            if (FrameCaptureEnabled && chunkRow >= 0) chunk = CaptureFrameChunk(chunkRow, chunkCol, chunk);
             WriteStyled(chunk);
             if (chunkRow >= 0) OnTextChunkWritten(chunkRow, chunkCol, chunk, _currentStyle, _currentFg, _currentBg);
             _column += chunk.Length;
@@ -1073,7 +1089,7 @@ public class TerminalIO : IZMachineIO
             var rem = Math.Max(0, ScreenWidth - col);
             if (pixels > 1 && EraseLineCellPixels > 0) rem = Math.Min(rem, (pixels + EraseLineCellPixels - 1) / EraseLineCellPixels);   // v6: erase_line <pixels> clears only that width (Journey menu columns)
             // Hintergrund weiss (Z-Farbe 9): erase_line zeichnet in Frotz eine helle Linie -> hier als duenne Linie (Journey-Rahmen)
-            if (rem > 0) Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem));
+            if (rem > 0) { if (_lastSetBgIndex == 9 && FrameCaptureEnabled) { for (var q = 0; q < rem; q++) CaptureFrameGlyph(Console.CursorTop, col + q, '─'); Console.Write(new string(' ', rem)); } else Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem)); }
             Console.SetCursorPosition(col, Console.CursorTop);
         }
         catch { }
@@ -1086,7 +1102,7 @@ public class TerminalIO : IZMachineIO
             var col = Console.CursorLeft;
             var rem = Math.Max(0, ScreenWidth - col);
             // Hintergrund weiss (Z-Farbe 9): erase_line zeichnet in Frotz eine helle Linie -> hier als duenne Linie (Journey-Rahmen)
-            if (rem > 0) Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem));
+            if (rem > 0) { if (_lastSetBgIndex == 9 && FrameCaptureEnabled) { for (var q = 0; q < rem; q++) CaptureFrameGlyph(Console.CursorTop, col + q, '─'); Console.Write(new string(' ', rem)); } else Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem)); }
             Console.SetCursorPosition(col, Console.CursorTop);
         }
         catch { }

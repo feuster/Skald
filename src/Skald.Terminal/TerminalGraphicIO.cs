@@ -805,6 +805,28 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     {
         BeforeBlockingReadCore();
         RedrawStatusBar1();
+        RenderFrameOverlay();
+    }
+
+    // J1: Journey-Rahmen als transparentes 1-px-Sixel-Overlay (siehe FrameOverlay). Experimentell, nur mit SKALD_FRAME_BG=1.
+    private static readonly bool FrameBgEnv = Environment.GetEnvironmentVariable("SKALD_FRAME_BG") == "1";
+    private readonly FrameOverlay _frame = new();
+    protected override bool FrameCaptureEnabled => FrameBgEnv && ManualWindow0Scroll && !Console.IsOutputRedirected;
+    protected override void CaptureFrameGlyph(int row, int col, char c) => _frame.Set(row - Console.WindowTop, col, c);
+    protected override void ForgetFrameCell(int row, int col) => _frame.Remove(row - Console.WindowTop, col);
+
+    // Alte Overlay-Zellen leeren und Zellenliste verwerfen (bei EraseWindow und Layout-Wechsel).
+    private void ResetFrameOverlay()
+    {
+        if (_frame.Count == 0) return;
+        try { Console.Write(_frame.BuildWipe()); } catch { }
+        _frame.Clear();
+    }
+
+    private void RenderFrameOverlay()
+    {
+        if (!FrameCaptureEnabled) return;
+        try { var s = _frame.BuildSixel(); if (s is not null) Console.Write(s); } catch { }
     }
 
     // Shogun: after all repaints (margin strips, picture replay) the inset status bar is drawn last, so nothing overpaints it.
@@ -1220,6 +1242,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
+        if (window is -1 or -2 or 1) ResetFrameOverlay();
         if (window is -1 or -2) { _win0Chunks.Clear(); _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
         else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
         base.EraseWindow(window);
@@ -1478,6 +1501,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
     public void ApplyWindowLayout(WindowLayout[] windows)
     {
+        if (_layout is null || !_layout.AsSpan().SequenceEqual(windows)) ResetFrameOverlay();
         _layout = windows;
         if (IoTrace.Enabled)
             foreach (var w in windows)
