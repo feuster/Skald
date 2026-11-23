@@ -811,6 +811,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // J1: Journey-Rahmen als transparentes 1-px-Sixel-Overlay (siehe FrameOverlay). Standard an (nur Journey, ManualWindow0Scroll); Opt-out SKALD_FRAME_BG=0.
     private static readonly bool FrameBgEnv = Environment.GetEnvironmentVariable("SKALD_FRAME_BG") != "0";   // Standard: an; SKALD_FRAME_BG=0 schaltet das Overlay ab
     private readonly FrameOverlay _frame = new();
+    protected override bool BoldIsBright => ManualWindow0Scroll;
     protected override bool FrameCaptureEnabled => FrameBgEnv && ManualWindow0Scroll && !Console.IsOutputRedirected;
     protected override void CaptureFrameGlyph(int row, int col, char c) => _frame.Set(row - Console.WindowTop, col, c);
     protected override void ForgetFrameCell(int row, int col, char written) => _frame.Remove(row - Console.WindowTop, col, written);
@@ -1450,7 +1451,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         Rgb(fgHex, out var fr, out var fgc, out var fb);
         var sb = new System.Text.StringBuilder();
         sb.Append($"\x1b[{row + 1};{col + 1}H");
-        if ((style & TextStyle.Bold) != 0) sb.Append("\x1b[1m");
+        if ((style & TextStyle.Bold) != 0) sb.Append(BoldIsBright ? "\x1b[1;97m" : "\x1b[1m");
         if (!ManualWindow0Scroll || revSwap) sb.Append($"\x1b[38;2;{fr};{fgc};{fb}m");   // Journey: Standard-Vordergrund wie im normalen Druckweg (grau), sonst waere der Redraw weiss
         for (var i = 0; i < text.Length; i++)
         {
