@@ -96,7 +96,7 @@ public class FrameOverlayTests
     [InlineData('─', true)]
     [InlineData('│', true)]
     [InlineData('a', false)]
-    [InlineData('▌', false)]
+    [InlineData('▌', true)]
     public void IsFrameGlyph(char c, bool erwartet) => Assert.Equal(erwartet, FrameOverlay.IsFrameGlyph(c));
 
     [Fact]
@@ -162,7 +162,7 @@ public class FrameOverlayTests
     public void Balken_unter_der_Textlinie_werden_bis_zur_Linie_verlaengert()
     {
         var f = Kopfzeile();
-        f.Remove(2, 7, '▌');   // Balken in der Zelle unter der Linie (Spalte 7)
+        f.Set(2, 7, '▌');   // Balken in der Zelle unter der Linie (Spalte 7)
         f.Rasterize(out var w, out _, out var bars);
         int x = 7 * FrameOverlay.CellWidth, y0 = FrameOverlay.CellHeight;
         Assert.True(At(bars!, w, x, y0 + 11));                            // direkt unter der Doppelzeile
@@ -188,7 +188,7 @@ public class FrameOverlayTests
     {
         var f = Kopfzeile();
         Assert.DoesNotContain("#2!", f.BuildSixel()!.Replace("#2;2;67;67;67", ""));
-        f.Remove(2, 7, '▌');
+        f.Set(2, 7, '▌');
         Assert.Contains("#2", f.BuildSixel()!.Replace("#2;2;67;67;67", ""));
     }
 }

@@ -23,7 +23,7 @@ internal sealed class FrameOverlay
     public int Count => _cells.Count;
     public IReadOnlyCollection<(int Row, int Col)> Cells => _cells.Keys;
 
-    public static bool IsFrameGlyph(char c) => c is '\u250C' or '\u2510' or '\u2514' or '\u2518' or '\u2500' or '\u2502';
+    public static bool IsFrameGlyph(char c) => c is '\u250C' or '\u2510' or '\u2514' or '\u2518' or '\u2500' or '\u2502' or BarGlyph;
 
     public void Set(int row, int col, char glyph) { _cells[(row, col)] = glyph; _text.Remove((row, col)); }
 
@@ -71,7 +71,7 @@ internal sealed class FrameOverlay
                     {
                         // Anschluss nach oben: '│' in der Zelle darueber endet an deren Unterkante
                         if (_cells.TryGetValue((row - 1, col), out var above) && above == '\u2502') V(x0 + mid, y0, yl);
-                        if (_text.TryGetValue((row + 1, col), out var t) && t == BarGlyph)
+                        if (_cells.TryGetValue((row + 1, col), out var t) && t == BarGlyph)
                             for (var y = yl + 2; y <= y1; y++) for (var x = x0; x <= x1; x++) Set(bar, x, y);
                     }
                     break;
@@ -80,6 +80,9 @@ internal sealed class FrameOverlay
                     // Waagerechte aus der Nachbarzelle endet an deren Zellkante: bis zur Senkrechten (Zellmitte) weiterziehen
                     if (_cells.TryGetValue((row, col - 1), out var left) && left == '\u2500') HL(x0, x0 + mid);
                     if (_cells.TryGetValue((row, col + 1), out var right) && right == '\u2500') HL(x0 + mid, x1);
+                    break;
+                case BarGlyph:
+                    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) Set(bar, x, y);
                     break;
                 case '\u250C': HL(x0 + mid, x1); V(x0 + mid, yl, y1); break;
                 case '\u2510': HL(x0, x0 + mid); V(x0 + mid, yl, y1); break;
@@ -103,7 +106,7 @@ internal sealed class FrameOverlay
             range[row] = range.TryGetValue(row, out var r) ? (Math.Min(r.Min, col), Math.Max(r.Max, col)) : (col, col);
         }
         foreach (var ((row, col), ch) in _text)
-            if (ch != BarGlyph && range.TryGetValue(row, out var r) && col > r.Min && col < r.Max) rows.Add(row);
+            if (range.TryGetValue(row, out var r) && col > r.Min && col < r.Max) rows.Add(row);
         return rows;
     }
 
