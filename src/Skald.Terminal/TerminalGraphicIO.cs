@@ -813,7 +813,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private readonly FrameOverlay _frame = new();
     protected override bool FrameCaptureEnabled => FrameBgEnv && ManualWindow0Scroll && !Console.IsOutputRedirected;
     protected override void CaptureFrameGlyph(int row, int col, char c) => _frame.Set(row - Console.WindowTop, col, c);
-    protected override void ForgetFrameCell(int row, int col, bool isText) => _frame.Remove(row - Console.WindowTop, col, isText);
+    protected override void ForgetFrameCell(int row, int col, char written) => _frame.Remove(row - Console.WindowTop, col, written);
 
     // Alte Overlay-Zellen leeren und Zellenliste verwerfen (bei EraseWindow und Layout-Wechsel).
     private void ResetFrameOverlay()

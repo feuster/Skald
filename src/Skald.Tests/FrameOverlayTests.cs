@@ -104,7 +104,7 @@ public class FrameOverlayTests
     {
         var f = new FrameOverlay();
         for (var c = 0; c < 5; c++) if (c != 2) f.Set(1, c, '─');   // Luecke fuer den Text in Spalte 2
-        f.Remove(1, 2, isText: true);
+        f.Remove(1, 2, 'T');
         var px = f.Rasterize(out var w, out _)!;
         int y0 = FrameOverlay.CellHeight;
         Assert.Equal(4 * FrameOverlay.CellWidth * 2, Count(px));          // 4 Linienzellen, je 2 Bildzeilen
@@ -130,9 +130,65 @@ public class FrameOverlayTests
     {
         var f = new FrameOverlay();
         for (var c = 2; c < 5; c++) f.Set(1, c, '─');
-        f.Remove(1, 9, isText: true);   // rechts vom Linienbereich
-        f.Remove(1, 0, isText: true);   // links davon
+        f.Remove(1, 9, 'T');   // rechts vom Linienbereich
+        f.Remove(1, 0, 'T');   // links davon
         var px = f.Rasterize(out var w, out _)!;
         Assert.True(px[FrameOverlay.CellHeight * w + 2 * FrameOverlay.CellWidth]);
+    }
+
+    private static bool At(bool[] px, int w, int x, int y) => px[y * w + x];
+
+    /// <summary>Kopfzeile in Zeile 1 ("──┬──"-artig mit Text), Senkrechte darueber (Zeile 0) und darunter (Zeile 2) in Spalte 5.</summary>
+    private static FrameOverlay Kopfzeile()
+    {
+        var f = new FrameOverlay();
+        for (var c = 0; c < 9; c++) if (c is not (2 or 3)) f.Set(1, c, '─');
+        f.Remove(1, 2, 'T'); f.Remove(1, 3, 'x');
+        f.Set(0, 5, '│'); f.Set(2, 5, '│');
+        return f;
+    }
+
+    [Fact]
+    public void Senkrechte_ueber_und_unter_der_Textlinie_schliessen_an_die_Linie_an()
+    {
+        var px = Kopfzeile().Rasterize(out var w, out _)!;
+        int xv = 5 * FrameOverlay.CellWidth + FrameOverlay.CellWidth / 2, y0 = FrameOverlay.CellHeight;
+        for (var y = 0; y <= 2 * FrameOverlay.CellHeight + FrameOverlay.CellHeight - 1; y++)
+            Assert.True(At(px, w, xv, y), $"Luecke in der Senkrechten bei y={y}");   // lueckenlos von Zeile 0 bis Ende Zeile 2
+        Assert.True(At(px, w, xv, y0 + 9));
+    }
+
+    [Fact]
+    public void Balken_unter_der_Textlinie_werden_bis_zur_Linie_verlaengert()
+    {
+        var f = Kopfzeile();
+        f.Remove(2, 7, '▌');   // Balken in der Zelle unter der Linie (Spalte 7)
+        f.Rasterize(out var w, out _, out var bars);
+        int x = 7 * FrameOverlay.CellWidth, y0 = FrameOverlay.CellHeight;
+        Assert.True(At(bars!, w, x, y0 + 11));                            // direkt unter der Doppelzeile
+        Assert.True(At(bars!, w, x + FrameOverlay.CellWidth - 1, y0 + FrameOverlay.CellHeight - 1));
+        Assert.False(At(bars!, w, x, y0 + 10));                           // Doppelzeile der Linie bleibt weiss
+        Assert.False(At(bars!, w, 4 * FrameOverlay.CellWidth, y0 + 11));  // andere Spalten ohne Balken
+    }
+
+    [Fact]
+    public void Waagerechte_wird_bis_zur_aeusseren_Senkrechten_weitergezogen()
+    {
+        var f = new FrameOverlay();
+        f.Set(0, 0, '│');
+        for (var c = 1; c < 4; c++) f.Set(0, c, '─');
+        f.Set(0, 4, '│');
+        var px = f.Rasterize(out var w, out _)!;
+        for (var x = FrameOverlay.CellWidth / 2; x <= 4 * FrameOverlay.CellWidth + FrameOverlay.CellWidth / 2; x++)
+            Assert.True(At(px, w, x, 0), $"Luecke in der Waagerechten bei x={x}");
+    }
+
+    [Fact]
+    public void Sixel_enthaelt_grauen_Balken_nur_wenn_vorhanden()
+    {
+        var f = Kopfzeile();
+        Assert.DoesNotContain("#2!", f.BuildSixel()!.Replace("#2;2;67;67;67", ""));
+        f.Remove(2, 7, '▌');
+        Assert.Contains("#2", f.BuildSixel()!.Replace("#2;2;67;67;67", ""));
     }
 }
