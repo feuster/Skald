@@ -694,7 +694,7 @@ public class TerminalIO : IZMachineIO
     // J1: Rahmenglyphen nicht als Text schreiben, sondern als Zellen melden (Overlay-Linien)
     protected virtual bool FrameCaptureEnabled => false;
     protected virtual void CaptureFrameGlyph(int row, int col, char c) { }
-    protected virtual void ForgetFrameCell(int row, int col) { }
+    protected virtual void ForgetFrameCell(int row, int col, bool isText) { }
     private string CaptureFrameChunk(int row, int col, string chunk)
     {
         var sb = new System.Text.StringBuilder(chunk.Length);
@@ -702,7 +702,7 @@ public class TerminalIO : IZMachineIO
         {
             var c = chunk[k];
             if (FrameOverlay.IsFrameGlyph(c)) { CaptureFrameGlyph(row, col + k, c); sb.Append(' '); }
-            else { ForgetFrameCell(row, col + k); sb.Append(c); }
+            else { ForgetFrameCell(row, col + k, c != ' '); sb.Append(c); }
         }
         return sb.ToString();
     }

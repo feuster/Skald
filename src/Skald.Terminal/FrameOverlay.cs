@@ -12,19 +12,22 @@ internal sealed class FrameOverlay
 {
     public const int CellWidth = 10;
     public const int CellHeight = 20;
+    private const int MidLine = 9;   // Bildzeile der Textmitte (Doppelzeile MidLine, MidLine + 1)
 
     private readonly Dictionary<(int Row, int Col), char> _cells = new();
+    private readonly HashSet<(int Row, int Col)> _text = new();   // Zellen mit echtem (Nicht-Rahmen-)Text
 
     public int Count => _cells.Count;
     public IReadOnlyCollection<(int Row, int Col)> Cells => _cells.Keys;
 
     public static bool IsFrameGlyph(char c) => c is '\u250C' or '\u2510' or '\u2514' or '\u2518' or '\u2500' or '\u2502';
 
-    public void Set(int row, int col, char glyph) => _cells[(row, col)] = glyph;
+    public void Set(int row, int col, char glyph) { _cells[(row, col)] = glyph; _text.Remove((row, col)); }
 
-    public void Remove(int row, int col) { if (_cells.Count > 0) _cells.Remove((row, col)); }
+    /// <summary>Ein Nicht-Rahmen-Zeichen wurde in die Zelle geschrieben (Leerzeichen loeschen nur die Rahmenzelle, anderer Text merkt sich die Zelle).</summary>
+    public void Remove(int row, int col, bool isText = false) { _cells.Remove((row, col)); if (isText) _text.Add((row, col)); }
 
-    public void Clear() => _cells.Clear();
+    public void Clear() { _cells.Clear(); _text.Clear(); }
 
     /// <summary>Rastert alle Zellen in ein Bool-Bitmap (Zeilen von oben); null wenn leer.</summary>
     public bool[]? Rasterize(out int width, out int height)
@@ -39,23 +42,44 @@ internal sealed class FrameOverlay
         void H(int x0, int x1, int y) { for (var x = x0; x <= x1; x++) Set(x, y); }
         void V(int x, int y0, int y1) { for (var y = y0; y <= y1; y++) Set(x, y); }
         const int mid = CellWidth / 2;
+        var textRows = TextRows();
         foreach (var ((row, col), g) in _cells)
         {
             int x0 = col * CellWidth, y0 = row * CellHeight, x1 = x0 + CellWidth - 1, y1 = y0 + CellHeight - 1;
+            // Zeile mit eingebettetem Text: Linie durch die Textmitte (wie im Original). Das Terminal skaliert vertikal ~0,95,
+            // eine 1-px-Linie mitten in der Zelle waere unscharf; zwei Bildzeilen ergeben eine helle Kernzeile mit weichem Rand.
+            var inText = textRows.Contains(row);
+            int yl = inText ? y0 + MidLine : y0;
+            void HL(int xa, int xb) { H(xa, xb, yl); if (inText) H(xa, xb, yl + 1); }
             switch (g)
             {
-                case '\u2500': H(x0, x1, y0); break;
+                case '\u2500': HL(x0, x1); break;
                 case '\u2502': V(x0 + mid, y0, y1); break;
-                case '\u250C': H(x0 + mid, x1, y0); V(x0 + mid, y0, y1); break;
-                case '\u2510': H(x0, x0 + mid, y0); V(x0 + mid, y0, y1); break;
-                case '\u2514': H(x0 + mid, x1, y0); break;   // senkrechter Teil kommt aus der Zelle darueber
-                case '\u2518': H(x0, x0 + mid, y0); break;
+                case '\u250C': HL(x0 + mid, x1); V(x0 + mid, yl, y1); break;
+                case '\u2510': HL(x0, x0 + mid); V(x0 + mid, yl, y1); break;
+                case '\u2514': HL(x0 + mid, x1); if (inText) V(x0 + mid, y0, yl); break;   // sonst kommt der senkrechte Teil aus der Zelle darueber
+                case '\u2518': HL(x0, x0 + mid); if (inText) V(x0 + mid, y0, yl); break;
             }
         }
         width = w; height = h;
         return px;
     }
 
+    /// <summary>Zeilen, in denen Text zwischen den Waagerechten steht (Kopfzeilen wie "The Party").</summary>
+    private HashSet<int> TextRows()
+    {
+        var rows = new HashSet<int>();
+        if (_text.Count == 0) return rows;
+        var range = new Dictionary<int, (int Min, int Max)>();
+        foreach (var ((row, col), g) in _cells)
+        {
+            if (g != '\u2500') continue;
+            range[row] = range.TryGetValue(row, out var r) ? (Math.Min(r.Min, col), Math.Max(r.Max, col)) : (col, col);
+        }
+        foreach (var (row, col) in _text)
+            if (range.TryGetValue(row, out var r) && col > r.Min && col < r.Max) rows.Add(row);
+        return rows;
+    }
     /// <summary>
     /// Escape-Folge fuer das Overlay: Cursor sichern, Sixel-Anzeigemodus (DECSDM, kein Scroll) setzen, ein transparentes Sixel ab (1,1), zuruecksetzen.
     /// Null, wenn keine Zellen vorhanden sind. (Hinweis C#: ESC immer als \u001b, nie \x1b gefolgt von Hexziffern.)

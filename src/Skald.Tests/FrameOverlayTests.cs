@@ -98,4 +98,41 @@ public class FrameOverlayTests
     [InlineData('a', false)]
     [InlineData('▌', false)]
     public void IsFrameGlyph(char c, bool erwartet) => Assert.Equal(erwartet, FrameOverlay.IsFrameGlyph(c));
+
+    [Fact]
+    public void Zeile_mit_Text_hat_Linie_durch_die_Textmitte_als_Doppelzeile()
+    {
+        var f = new FrameOverlay();
+        for (var c = 0; c < 5; c++) if (c != 2) f.Set(1, c, '─');   // Luecke fuer den Text in Spalte 2
+        f.Remove(1, 2, isText: true);
+        var px = f.Rasterize(out var w, out _)!;
+        int y0 = FrameOverlay.CellHeight;
+        Assert.Equal(4 * FrameOverlay.CellWidth * 2, Count(px));          // 4 Linienzellen, je 2 Bildzeilen
+        Assert.False(px[y0 * w]);                                         // nicht mehr an der Zelloberkante
+        Assert.True(px[(y0 + 9) * w]);
+        Assert.True(px[(y0 + 10) * w]);
+        Assert.False(px[(y0 + 9) * w + 2 * FrameOverlay.CellWidth]);      // Textzelle bleibt frei
+    }
+
+    [Fact]
+    public void Leerzeichen_zaehlen_nicht_als_Text()
+    {
+        var f = new FrameOverlay();
+        for (var c = 0; c < 5; c++) if (c != 2) f.Set(1, c, '─');
+        f.Remove(1, 2);   // nur Leerzeichen
+        var px = f.Rasterize(out var w, out _)!;
+        Assert.True(px[FrameOverlay.CellHeight * w]);                     // Linie bleibt an der Zelloberkante
+        Assert.Equal(4 * FrameOverlay.CellWidth, Count(px));
+    }
+
+    [Fact]
+    public void Text_ausserhalb_der_Linie_macht_die_Zeile_nicht_zur_Textzeile()
+    {
+        var f = new FrameOverlay();
+        for (var c = 2; c < 5; c++) f.Set(1, c, '─');
+        f.Remove(1, 9, isText: true);   // rechts vom Linienbereich
+        f.Remove(1, 0, isText: true);   // links davon
+        var px = f.Rasterize(out var w, out _)!;
+        Assert.True(px[FrameOverlay.CellHeight * w + 2 * FrameOverlay.CellWidth]);
+    }
 }
