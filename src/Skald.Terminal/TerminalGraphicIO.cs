@@ -827,7 +827,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     private void RenderFrameOverlay()
     {
         if (!FrameCaptureEnabled) return;
-        try { var s = _frame.BuildSixel(); if (s is not null) Console.Write(s); } catch { }
+        try { var (cw, ch) = GetRealFontPixelSize(); _frame.SetCellSize((int)Math.Round(cw), (int)Math.Round(ch)); var s = _frame.BuildSixel(); if (s is not null) Console.Write(s); } catch { }
     }
 
     // Shogun: after all repaints (margin strips, picture replay) the inset status bar is drawn last, so nothing overpaints it.

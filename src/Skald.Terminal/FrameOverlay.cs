@@ -14,7 +14,11 @@ internal sealed class FrameOverlay
 {
     public const int CellWidth = 10;
     public const int CellHeight = 20;
-    private const int MidLine = 9;   // Bildzeile der Textmitte (Doppelzeile MidLine, MidLine + 1)
+    /// <summary>Zellgroesse in Bild-px (echte Terminalzelle, CSI 16 t), vor dem Rastern setzen; ungueltige Werte ergeben den Standard 10x20.</summary>
+    public int CellW { get; private set; } = CellWidth;
+    public int CellH { get; private set; } = CellHeight;
+    public void SetCellSize(int w, int h) { CellW = w is >= 4 and <= 64 ? w : CellWidth; CellH = h is >= 8 and <= 64 ? h : CellHeight; }
+    private int MidLine => CellH / 2 - 1;   // Bildzeile der Textmitte (Doppelzeile MidLine, MidLine + 1)
     private const int BarHalf = 1;   // Balkenbreite 2*BarHalf+1 = 3 px, in der Zellmitte (WinFrotz: Balken ca. 3x so dick wie die 1-px-Linien)
     private const char BarGlyph = '\u258C';   // Spaltenbalken im Journey-Menue
 
@@ -46,17 +50,17 @@ internal sealed class FrameOverlay
         if (_cells.Count == 0) return null;
         var maxR = 0; var maxC = 0;
         foreach (var (r, c) in _cells.Keys) { if (r + 1 > maxR) maxR = r + 1; if (c + 1 > maxC) maxC = c + 1; }
-        int w = maxC * CellWidth, h = maxR * CellHeight;
+        int cw = CellW, ch = CellH, w = maxC * cw, h = maxR * ch;
         var px = new bool[w * h];
         var bar = new bool[w * h];
         void Set(bool[] a, int x, int y) { if (x >= 0 && y >= 0 && x < w && y < h) a[y * w + x] = true; }
         void H(int x0, int x1, int y) { for (var x = x0; x <= x1; x++) Set(px, x, y); }
         void V(int x, int y0, int y1) { for (var y = y0; y <= y1; y++) Set(px, x, y); }
-        const int mid = CellWidth / 2;
+        int mid = cw / 2;
         var textRows = TextRows();
         foreach (var ((row, col), g) in _cells)
         {
-            int x0 = col * CellWidth, y0 = row * CellHeight, x1 = x0 + CellWidth - 1, y1 = y0 + CellHeight - 1;
+            int x0 = col * cw, y0 = row * ch, x1 = x0 + cw - 1, y1 = y0 + ch - 1;
             // Zeile mit eingebettetem Text: Linie durch die Textmitte (wie im Original). Eine 1-px-Linie mitten in der Zelle waere
             // wegen der Skalierung unscharf; zwei Bildzeilen ergeben eine helle Kernzeile mit weichem Rand.
             var inText = textRows.Contains(row);

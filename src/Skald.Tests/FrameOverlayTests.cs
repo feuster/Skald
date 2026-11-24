@@ -29,6 +29,22 @@ public class FrameOverlayTests
     }
 
     [Fact]
+    public void Zellgroesse_ist_setzbar_und_ungueltige_Werte_ergeben_den_Standard()
+    {
+        var f = new FrameOverlay();
+        f.SetCellSize(9, 19);
+        f.Set(2, 3, '─');
+        var px = f.Rasterize(out var w, out var h)!;
+        Assert.Equal(4 * 9, w);
+        Assert.Equal(3 * 19, h);
+        Assert.Equal(9, Count(px));
+        var y = 2 * 19;
+        for (var x = 3 * 9; x < 4 * 9; x++) Assert.True(px[y * w + x]);
+        f.SetCellSize(0, 1000);
+        Assert.Equal(FrameOverlay.CellWidth, f.CellW);
+        Assert.Equal(FrameOverlay.CellHeight, f.CellH);
+    }
+    [Fact]
     public void Senkrechte_liegt_in_der_Zellmitte_ueber_die_ganze_Hoehe()
     {
         var f = new FrameOverlay();
