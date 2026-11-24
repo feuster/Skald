@@ -81,6 +81,8 @@
   <data name="Settings.ToggleScale2x"   xml:space="preserve"><value>Scale2x-Grafik umschalten</value></data>
   <data name="Settings.ColXBrz"        xml:space="preserve"><value>xBRZ-Grafik</value></data>
   <data name="Settings.ToggleXBrz"     xml:space="preserve"><value>xBRZ-Grafik umschalten</value></data>
+  <data name="Settings.ColFrameOverlay" xml:space="preserve"><value>Journey-Rahmen-Overlay</value></data>
+  <data name="Settings.ToggleFrameOverlay" xml:space="preserve"><value>Journey-Rahmen-Overlay umschalten</value></data>
   <data name="Settings.ColErrorLevel"   xml:space="preserve"><value>Fehlerbehandlung</value></data>
   <data name="Settings.ColLanguage"     xml:space="preserve"><value>Sprache</value></data>
   <data name="Settings.ColTheme"        xml:space="preserve"><value>Erscheinungsbild</value></data>
