@@ -21,6 +21,7 @@
     "mode": "auto",
     "sixelColorLevels": 6,
     "scale2x": false,
-    "xbrz": false
+    "xbrz": false,
+    "frameOverlay": true
   }
 }

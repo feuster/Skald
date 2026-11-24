@@ -191,4 +191,12 @@ public class FrameOverlayTests
         f.Set(2, 7, '▌');
         Assert.Contains("#2", f.BuildSixel()!.Replace("#2;2;67;67;67", ""));
     }
+
+    [Fact]
+    public void Config_FrameOverlay_Default_an_und_per_Json_abschaltbar()
+    {
+        Assert.True(new Skald.Config.GraphicsConfig().FrameOverlay);
+        var g = System.Text.Json.JsonSerializer.Deserialize<Skald.Config.GraphicsConfig>("{\"frameOverlay\": false}");
+        Assert.False(g!.FrameOverlay);
+    }
 }

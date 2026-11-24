@@ -74,6 +74,10 @@ public sealed class GraphicsConfig
     /// <summary>xBRZ pixel-art upscaling (factor 2-6, blends edges) of pictures before the Sixel stretch. Default off; takes precedence over Scale2x.</summary>
     [JsonPropertyName("xbrz")]
     public bool XBrz { get; set; } = false;
+
+    /// <summary>Journey: Rahmenlinien, Spaltenbalken und Menue-Auswahl als Sixel-Overlay statt Textglyphen (nur mit Sixel-Ausgabe). Default an.</summary>
+    [JsonPropertyName("frameOverlay")]
+    public bool FrameOverlay { get; set; } = true;
 }
 
 public sealed class FontConfig

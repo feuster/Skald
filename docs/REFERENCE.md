@@ -89,7 +89,7 @@ Geladen aus `DATA/config.json`.
   "expandAbbreviations": false,
   "allowGameColors": true,
   "sound": { "enabled": true, "volume": 80 },
-  "graphics": { "mode": "auto", "sixelColorLevels": 6, "scale2x": false, "xbrz": false }
+  "graphics": { "mode": "auto", "sixelColorLevels": 6, "scale2x": false, "xbrz": false, "frameOverlay": true }
 }
 ```
 
@@ -220,6 +220,7 @@ Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=
 1. `config.json` `"graphics":{"mode":...}` bzw. CLI `--graphics auto|sixel|halfBlock`
    Scale2x (scale2x.it, `Skald.Sound.Scale2x`): `graphics.scale2x` (Default false), CLI `--scale2x` / `--no-scale2x`, Settings-Menü "Scale2x-Grafik"; greift in `RenderSixel` vor dem Stretch (nur Upscales, keine Icons)
    xBRZ (Zenju, `Skald.Sound.XBrz`, GPLv3-Port, Referenz in `docs/xbrz/`, Lizenz siehe `THIRD-PARTY-NOTICES.md`): `graphics.xbrz` (Default false), CLI `--xbrz` / `--no-xbrz`, Settings-Menü "xBRZ-Grafik"; ein Pass mit dem größten ganzzahligen Faktor 2-6 (Rest per Resize), blendet Kanten (neue Zwischenfarben, Sixel quantisiert danach); schließt sich mit Scale2x gegenseitig aus: Umschalter und CLI-Flag (`--xbrz` / `--scale2x`, das zuletzt genannte gilt) schalten den jeweils anderen aus; stehen in config.json beide auf true, gewinnt xBRZ
+   Frame-Overlay (nur Journey, Sixel): `graphics.frameOverlay` (Default true) zeichnet Rahmenlinien (1 px), Spaltenbalken (3 px) und die Menue-Auswahl (invertiert) als Sixel-Overlay statt Textglyphen; `false` oder Env `SKALD_FRAME_BG=0` = alter Glyph-Stand; Code `FrameOverlay.cs`
 2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über Env-Variablen:
    - **`WT_SESSION` gesetzt → Sixel.** Windows Terminal hat Sixel-Support in Preview 1.22
      (Aug. 2024) erhalten und in Stable 1.22 übernommen (~Anfang 2025, Quelle:
