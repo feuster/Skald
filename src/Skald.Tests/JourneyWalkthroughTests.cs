@@ -203,6 +203,8 @@ public sealed class JourneyWalkthroughTests
 
     /// <summary>Huette: Knock, Tell Truth (Bergon), Look Around (Minar); danach wieder auf der Hochebene.</summary>
     private const string HutKnockTruthLook = " k ENTER DOWN DOWN DOWN SPACE ENTER";
+    /// <summary>Hütte verlassen: Cursor in die Menüspalte und Proceed (Walkthrough: Proceed -> Stream).</summary>
+    private const string HutProceed = " RIGHT DOWN DOWN RIGHT ENTER";
 
     [Fact]
     public void Journey_Hut_TellTruth_LookAround()
@@ -215,5 +217,16 @@ public sealed class JourneyWalkthroughTests
         Assert.Contains("There is no Wizard", t);
         Assert.Contains("We left the hut in silence", t);
         Assert.Contains("old Ale House", t);
+    }
+
+    [Fact]
+    public void Journey_Stream_Arrive()
+    {
+        if (Find("Journey.z6") is null) return;
+        var (io, err) = Play(Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed);
+        Assert.Null(err);
+        var t = io.Text.ToString();
+        Assert.Contains("wide stream", t);
+        Assert.Contains("great, white bird", t);
     }
 }
