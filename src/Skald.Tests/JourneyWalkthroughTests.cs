@@ -58,20 +58,61 @@ public sealed class JourneyWalkthroughTests
         public int  FontPixelHeight => 20;
         public bool ManualWindow0Scroll { get; set; }
 
+        private readonly char[,] _grid = new char[40, 128];
+        private readonly bool[,] _rev = new bool[40, 128];
+        private int _r = 1, _c = 1; private bool _isRev;
+        /// <summary>Fenster-1-Bildschirm als Text; Reverse-Zellen (Auswahl) in [ ].</summary>
+        public string Screen()
+        {
+            var sb = new StringBuilder();
+            for (int r = 0; r < 40; r++)
+            {
+                var line = new StringBuilder(); bool any = false;
+                for (int c = 0; c < 128; c++)
+                {
+                    var ch = _grid[r, c]; if (ch == 0) ch = (char)32; else any = true;
+                    line.Append(_rev[r, c] && ch != 32 ? char.ToUpperInvariant(ch) == ch ? ch : ch : ch);
+                }
+                if (any) sb.Append(r).Append(": ").AppendLine(line.ToString().TrimEnd());
+            }
+            return sb.ToString();
+        }
+        public string Reversed()
+        {
+            var sb = new StringBuilder();
+            for (int r = 0; r < 40; r++)
+            {
+                var run = new StringBuilder();
+                for (int c = 0; c < 128; c++)
+                    if (_rev[r, c] && _grid[r, c] != 0) run.Append(_grid[r, c]);
+                    else if (run.Length > 0) { sb.Append(r).Append(":").Append(run).Append("; "); run.Clear(); }
+            }
+            return sb.ToString();
+        }
+
+        public readonly List<string> Ev = new(); public readonly List<string> Hi = new(); private int _evMark;
         public void Print(string t)
         {
+            if (_cur != 0) Ev.Add($"w{_cur}{(_isRev ? "R" : "")}:{t.Replace((char)10, (char)126)}");
+            if (_cur != 0)
+                foreach (var ch in t)
+                {
+                    if (ch == (char)10) { _r++; _c = 1; continue; }
+                    if (_r >= 1 && _r <= 40 && _c >= 1 && _c <= 128) { _grid[_r - 1, _c - 1] = ch; _rev[_r - 1, _c - 1] = _isRev; }
+                    _c++;
+                }
             if (Log.Count < 60) Log.Add($"w{_cur}:{t.Replace('\n', '~')}");
             if (_cur == 0) Text.Append(t);
             else if (t.Length > 1) Menu.Append(t).Append('|');
         }
         public void PrintLine() { if (_cur == 0) Text.Append('\n'); }
-        public void SetTextStyle(TextStyle s) { }
+        public void SetTextStyle(TextStyle s) { _isRev = s != TextStyle.Roman; }
         public void SetColor(ZColor f, ZColor b) { }
         public void ShowStatusLine(string l, string r) { }
         public void SplitWindow(int n) { }
         public void SetWindow(int w) { _cur = w == 0 ? 0 : 1; }
-        public void EraseWindow(int w) { }
-        public void SetCursor(int r, int c) { }
+        public void EraseWindow(int w) { if (w == 1 || w == -1) { Array.Clear(_grid); Array.Clear(_rev); } }
+        public void SetCursor(int r, int c) { _r = (Math.Max(r, 1) - 1) / 20 + 1; _c = (Math.Max(c, 1) - 1) / 10 + 1; }
         public void SetBuffering(bool b) { }
         public void SetTranscript(TextWriter? w) { }
         public void SetCommandRecording(TextWriter? w) { }
@@ -87,8 +128,9 @@ public sealed class JourneyWalkthroughTests
         }
         public Task<Result<char>> ReadCharAsync(int timeoutMs = 0, CancellationToken ct = default)
         {
-            if (!Keys.TryDequeue(out var c)) { Exhausted = "keys"; return Task.FromResult(Result<char>.Fail("INPUT_EXHAUSTED")); }
+            if (!Keys.TryDequeue(out var c)) { Exhausted = "keys"; Hi.Add(string.Join(",", Ev.Skip(_evMark).Where(x => x.StartsWith("w1R") && x.Trim().Length > 4).Select(x => x.Substring(4)).Distinct())); return Task.FromResult(Result<char>.Fail("INPUT_EXHAUSTED")); }
             KeysRead++; TextLenAtKey.Add(Text.Length);
+            Hi.Add(string.Join(",", Ev.Skip(_evMark).Where(x => x.StartsWith("w1R") && x.Trim().Length > 4).Select(x => x.Substring(4)).Distinct()) is var h && h.Length > 0 ? h : "-"); _evMark = Ev.Count;
             return Task.FromResult(Result<char>.Ok(c));
         }
     }
@@ -228,5 +270,43 @@ public sealed class JourneyWalkthroughTests
         var t = io.Text.ToString();
         Assert.Contains("wide stream", t);
         Assert.Contains("great, white bird", t);
+    }
+
+    /// <summary>Esher: Examine stream (Cursor startet in Spalte 1; Leertaste -> Befehlsspalte, erste Zeile Bergon).</summary>
+    private const string StreamExamine = " SPACE DOWN ENTER ENTER";
+    /// <summary>Find Gold zweimal (ENTER wiederholt den Befehl; nach Examine sitzt der Cursor in Spalte 1).</summary>
+    private const string StreamFindGoldTwice = " SPACE DOWN ENTER ENTER";
+    /// <summary>Praxix: Cast -> Elevation -> at Tag (Zielliste Bergon, Esher, Minar, Tag).</summary>
+    private const string StreamElevationAtTag = " SPACE DOWN ENTER ENTER DOWN DOWN DOWN ENTER";
+
+    [Fact]
+    public void Journey_Stream_ElevationAtTag()
+    {
+        if (Find("Journey.z6") is null) return;
+        var pre = Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed;
+        var (a, _) = Play(pre);
+        var (io, err) = Play(pre + StreamExamine + StreamFindGoldTwice + StreamElevationAtTag);
+        Assert.Null(err);
+        var t = io.Text.ToString().Substring(a.Text.Length);
+        Assert.Contains("icy mountain waters", t);          // Examine stream
+        Assert.Contains("searched in vain for gold", t);    // 2x Find Gold
+        Assert.Contains("levitate spell", t);               // Elevation auf Tag -> Torrent abgewendet
+        Assert.DoesNotContain("Too late!", t);
+        Assert.Contains("water essence", t);
+        Assert.Contains("our concern turned to alarm", t);  // weiter am See (Minar taucht nicht auf)
+    }
+
+    private const string Stream = StreamExamine + StreamFindGoldTwice + StreamElevationAtTag;
+
+    [Fact]
+    public void Journey_Lake_Proceed()
+    {
+        if (Find("Journey.z6") is null) return;
+        var pre = Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream;
+        var (a, _) = Play(pre);
+        var (io, err) = Play(pre + " ENTER");   // Lake: Proceed
+        Assert.Null(err);
+        var t = io.Text.ToString().Substring(a.Text.Length);
+        Assert.Contains("narrow cave through which a warm spring emptied", t);
     }
 }

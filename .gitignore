@@ -112,3 +112,12 @@ sdk/
 /io-trace*.log
 /tokenise-debug.log
 /*.qzl
+# Temporaere Lauf-/Diagnosedateien (nie tracken)
+/ClaudeTools/*.pid
+/ClaudeTools/*-progress.txt
+/ClaudeTools/wf-run.out
+/ClaudeTools/Screenshot.png
+/ClaudeTools/stage.txt
+/starcross-skald.txt*
+/sherlock-skald.txt*
+/tmp_*.png

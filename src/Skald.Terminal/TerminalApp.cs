@@ -389,6 +389,7 @@ public sealed class TerminalApp
 
         var io      = new TerminalIO(_config);
         var version = storyData[0];
+        io.StoryVersion = version;
         MachinePluginBase machine;
 
         switch (version)
@@ -572,6 +573,8 @@ public sealed class TerminalApp
 
         AnsiConsole.Clear();
 
+        io.PlaceCursorBelowStatus();
+
         try   { await RunGameLoopAsync(cm, io); }
         catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
         finally { io.FlushTranscript(); }
@@ -630,6 +633,27 @@ public class TerminalIO : IZMachineIO
     protected readonly InterpreterConfig _config;
 
     private int  _upperLines   = 0;
+
+    /// <summary>Story-Version (V3+ = Fenstersemantik wie Frotz; 0 = Legacy-Verhalten inkl. Leerzeile unter der Statuszeile).</summary>
+    public int StoryVersion { get; set; } = 0;
+    private bool ZWindows => StoryVersion >= 3;
+    /// <summary>Erste Zeile (0-basiert) des unteren Fensters.</summary>
+    private int LowerTop => _upperLines + (ZWindows ? 0 : 1);
+    // Cursor des unteren Fensters, solange das obere aktiv ist (Z-Machine: jedes Fenster hat seinen eigenen Cursor)
+    private int _lowerSavedRow = -1, _lowerSavedCol, _lowerSavedColumn;
+
+    /// <summary>Scrollbereich (DECSTBM) auf das untere Fenster begrenzen, damit Statuszeile/oberes Fenster nicht mitscrollen.</summary>
+    private void ApplyScrollRegion()
+    {
+        if (!ZWindows || Console.IsOutputRedirected) return;
+        try
+        {
+            int cc = Console.CursorLeft, cr = Console.CursorTop;
+            Console.Write(_upperLines > 0 ? $"\x1b[{LowerTop + 1};{ScreenHeight}r" : "\x1b[r");
+            Console.SetCursorPosition(cc, cr);
+        }
+        catch { }
+    }
     protected int  _activeWindow = 0;
     private bool _buffering    = true;
 
@@ -990,7 +1014,7 @@ public class TerminalIO : IZMachineIO
         var width  = ScreenWidth;
         var avail  = Math.Max(0, width - right.Length - 2);
         var lPart  = left.Length > avail ? left[..avail] : left;
-        var pad    = Math.Max(0, width - lPart.Length - right.Length);
+        var pad    = Math.Max(0, width - 1 - lPart.Length - right.Length);
         var line   = $" {lPart}{new string(' ', pad)}{right}";
         if (line.Length > width) line = line[..width];
 
@@ -1019,18 +1043,38 @@ public class TerminalIO : IZMachineIO
 
     // -- Windows ------------------------------------------------------------
 
-    public void SplitWindow(int lines) => _upperLines = lines;
+    /// <summary>Nach Clear: Cursor unter die reservierte Statuszeile (V3), damit die erste Spielzeile nicht ueberschrieben wird.</summary>
+    public void PlaceCursorBelowStatus()
+    {
+        if (ZWindows && _upperLines > 0) try { Console.SetCursorPosition(0, LowerTop); } catch { }
+    }
+
+    public void SplitWindow(int lines)
+    {
+        _upperLines = lines;
+        ApplyScrollRegion();
+        if (ZWindows && _activeWindow == 0 && lines > 0)   // V3: Textbereich beginnt unter der Statuszeile
+            try { if (Console.CursorTop < LowerTop) Console.SetCursorPosition(0, LowerTop); } catch { }
+    }
 
     public virtual void SetWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow {_activeWindow}->{window} real={IoTrace.Cursor()}");
         FlushWordBuffer();
+        if (ZWindows && _activeWindow == 0 && window == 1)
+        {
+            try { _lowerSavedRow = Console.CursorTop; _lowerSavedCol = Console.CursorLeft; _lowerSavedColumn = _column; } catch { _lowerSavedRow = -1; }
+        }
         _activeWindow = window;
         _column       = 0;
         if (window == 1 && _upperLines > 0)
-            try { Console.SetCursorPosition(0, 1); } catch { }
+            try { Console.SetCursorPosition(0, ZWindows ? 0 : 1); } catch { }
+        else if (window == 0 && ZWindows && _lowerSavedRow >= 0)
+        {
+            try { Console.SetCursorPosition(_lowerSavedCol, Math.Max(LowerTop, _lowerSavedRow)); _column = _lowerSavedColumn; } catch { }
+        }
         else if (window == 0)
-            try { Console.SetCursorPosition(0, Math.Max(_upperLines + 1, Console.CursorTop)); } catch { }
+            try { Console.SetCursorPosition(0, Math.Max(LowerTop, Console.CursorTop)); } catch { }
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
     }
 
@@ -1042,15 +1086,16 @@ public class TerminalIO : IZMachineIO
         FlushWordBuffer();
         switch (window)
         {
-            case -1: Console.Clear(); _upperLines = 0; _column = 0; break;
-            case -2: Console.Clear(); _column = 0; break;
+            case -1: Console.Clear(); _upperLines = 0; _column = 0; _lowerSavedRow = -1; ApplyScrollRegion(); break;
+            case -2: Console.Clear(); _column = 0; _lowerSavedRow = -1; break;
             case 0:
                 if (EraseWindow0Region()) break;
                 try
                 {
-                    for (var r = _upperLines + 1; r < ScreenHeight; r++)
+                    for (var r = LowerTop; r < ScreenHeight; r++)
                     { Console.SetCursorPosition(0, r); Console.Write(new string(' ', ScreenWidth)); }
-                    Console.SetCursorPosition(0, _upperLines + 1);
+                    Console.SetCursorPosition(0, LowerTop);
+                    _lowerSavedRow = -1;
                 }
                 catch { }
                 break;

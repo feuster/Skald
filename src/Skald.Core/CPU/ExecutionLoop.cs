@@ -1,4 +1,4 @@
-using Skald.IO;
+﻿using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -589,6 +589,7 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_Read(ushort[] ops)
     {
+        ServiceSoundCallback();
         UpdateStatusLine();
         var textBuf  = ops[0];
         var parseBuf = ops.Length > 1 ? (int)ops[1] : 0;
@@ -850,6 +851,21 @@ public sealed class ExecutionLoop
         return Continue();
     }
 
+    private int _soundRoutine, _soundAge;
+
+    /// <summary>
+    /// Modell "Sound ist beim naechsten Eingabeprompt fertig": die Sound-Ende-Routine laeuft einen Eingabeprompt nach dem Start
+    /// (wie in WinFrotz, wo der Sample waehrend der Spielerpause endet). Verzoegert um eine Anfrage, damit ein direkt folgendes
+    /// "[Press any key]" den laufenden Sound noch sieht.
+    /// </summary>
+    private void ServiceSoundCallback()
+    {
+        if (_soundRoutine == 0) return;
+        if (_soundAge++ < 1) return;
+        var r = _soundRoutine; _soundRoutine = 0;
+        CallInterrupt(r);
+    }
+
     private Result<bool> Op_SoundEffect(ushort[] ops)
     {
         if (ops.Length == 0) { _sound.Play(1, 255, 1); return Continue(); }
@@ -860,7 +876,11 @@ public sealed class ExecutionLoop
         switch (effect)
         {
             case 1: _sound.Prepare(num); break;
-            case 2: _sound.Play(num, vol, rep); break;
+            case 2:
+                _sound.Play(num, vol, rep);
+                // V5 sound_effect routine = "sound finished"-Interrupt (Frotz end_of_sound -> direct_call). Endlos-Loops (255) enden nie.
+                if (ops.Length > 3 && ops[3] != 0 && rep != 255) { _soundRoutine = ops[3]; _soundAge = 0; }
+                break;
             case 3: _sound.Stop(num); break;
         }
         return Continue();
@@ -868,6 +888,7 @@ public sealed class ExecutionLoop
 
     private Result<bool> Op_ReadChar(ushort[] ops)
     {
+        ServiceSoundCallback();
         // read_char 1 [timeout routine]  (Z-Machine Standard 1.1 §10.4)
         // ops[0] = input device (always 1 = keyboard)
         // ops[1] = timeout in tenths of a second (optional, 0 = no timeout)

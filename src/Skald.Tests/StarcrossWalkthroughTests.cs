@@ -1,0 +1,98 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Skald.Classic;
+using Skald.IO;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Skald.Tests;
+
+/// <summary>
+/// Starcross-Walkthrough (GAME\Starcross_Walkthrough.txt -> GAME\Starcross_Commands.txt) headless gegen ClassicMachine(3).
+/// Ueberspringt automatisch, wenn Story fehlt. Dump-Test: STARCROSS_CMDS=<Befehlsdatei> STARCROSS_OUT=<Transkript>.
+/// </summary>
+public sealed class StarcrossWalkthroughTests
+{
+    private readonly ITestOutputHelper _out;
+    public StarcrossWalkthroughTests(ITestOutputHelper output) => _out = output;
+
+    private static string? Find(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var c = Path.Combine(dir.FullName, "GAME", name);
+            if (File.Exists(c)) return c;
+            dir = dir.Parent;
+        }
+        return null;
+    }
+
+    /// <summary>ScriptIO aus dem Sherlock-Test; zusaetzlich: letzte Statuszeile merken.</summary>
+    private sealed class StarIO : SherlockWalkthroughTests.ScriptIO
+    {
+        public string Status = "";
+        public override void ShowStatusLine(string l, string r) => Status = l + " | " + r;
+    }
+
+    internal (string transcript, string? err, string status) Play(IEnumerable<string> cmds)
+    {
+        var io = new StarIO();
+        foreach (var c in cmds) io.Inputs.Enqueue(c);
+        var machine = new ClassicMachine(3);
+        machine.SetIO(io);
+        machine.SetErrorLevel(Skald.Config.ErrorLevel.Once);
+        var boot = machine.Boot(File.ReadAllBytes(Find("Starcross.z3")!));
+        Assert.True(boot.IsOk, boot.Error);
+        string? err = null;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (long steps = 0; steps < 100_000_000; steps++)
+        {
+            var s = machine.Step();
+            if (!s.IsOk) { err = s.Error; break; }
+            if (!s.Value) { err = "QUIT"; break; }
+            if (io.Exhausted is not null) break;
+            if ((steps & 0xFFFF) == 0 && sw.Elapsed.TotalSeconds > 60) { err = "TIMEOUT"; break; }
+        }
+        return (io.Transcript.ToString() + "\n" + io.Pending, err ?? io.Exhausted, io.Status);
+    }
+
+    private IEnumerable<string>? Walkthrough()
+    {
+        var p = Find("Starcross_Commands.txt");
+        return p is null ? null : File.ReadAllLines(p).Where(x => x.Length > 0 && x[0] != '#');
+    }
+
+    /// <summary>
+    /// Kompletter Walkthrough (GAME\Starcross_Commands.txt aus Starcross_Walkthrough.txt, Text gegen WinFrotz abgeglichen).
+    /// Zufallsanteile (Maintenance-Mouse, Warren-Verfolgung, Muelltonne) koennen den Lauf verfehlen -> bis zu 8 Versuche.
+    /// </summary>
+    [Fact]
+    public void Starcross_Walkthrough_endet_als_Galactic_Overlord()
+    {
+        var cmds = Walkthrough()?.ToList();
+        if (Find("Starcross.z3") is null || cmds is null) { _out.WriteLine("SKIP"); return; }
+        string flat = "";
+        for (int i = 0; i < 8; i++)
+        {
+            var (t, _, _) = Play(cmds);
+            flat = Regex.Replace(t, @"\s+", " ");
+            if (flat.Contains("Galactic Overlord")) break;
+        }
+        Assert.Contains("Galactic Overlord", flat);
+        Assert.Contains("The artifact, under your assured control, moves serenely toward Earth", flat);
+    }
+
+    [Fact]
+    public void Starcross_Dump()
+    {
+        var f = Environment.GetEnvironmentVariable("STARCROSS_CMDS");
+        var o = Environment.GetEnvironmentVariable("STARCROSS_OUT");
+        if (Find("Starcross.z3") is null || string.IsNullOrEmpty(f) || string.IsNullOrEmpty(o)) { _out.WriteLine("SKIP"); return; }
+        var cmds = File.ReadAllLines(f).Where(x => x.Length > 0 && x[0] != '#');
+        var want = Environment.GetEnvironmentVariable("STARCROSS_WANT");   // z.B. "mass UM28": Zufalls-UM wiederholen, bis passend (Abgleich mit WinFrotz-Lauf)
+        var (t, err, st) = Play(cmds);
+        for (int i = 0; !string.IsNullOrEmpty(want) && !t.Contains(want) && i < 300; i++) (t, err, st) = Play(cmds);
+        File.WriteAllText(o, t + "\n[STATUS: " + st + "]\n[ERR=" + err + "]\n");
+    }
+}

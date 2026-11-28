@@ -270,8 +270,8 @@ public class ClassicMachine : MachinePluginBase
     {
         var v = mem.Header.Version;
 
-        mem.WriteByteUnchecked(0x1E, 6);           // interpreter: IBM PC
-        mem.WriteByteUnchecked(0x1F, (byte)'A');   // interpreter version
+        mem.WriteByteUnchecked(0x1E, 4);           // interpreter: Amiga (WinFrotz-Standard, wie Windows Frotz)
+        mem.WriteByteUnchecked(0x1F, (byte)'F');   // interpreter version (WinFrotz: 'F')
         mem.WriteByteUnchecked(0x32, 1);            // std revision 1.1
         mem.WriteByteUnchecked(0x33, 1);
 
