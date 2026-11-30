@@ -70,6 +70,12 @@ public static class ClientHtml
     line-height: var(--lh); scroll-behavior: smooth;
     cursor: text;
   }
+  /* ── V6 canvas renderer ── */
+  #gfxwrap { flex: 1; display: none; position: relative; overflow: hidden; background: #000; justify-content: center; align-items: center; min-height: 0; }
+  #gfxwrap.on { display: flex; }
+  #gfxbox { position: relative; }
+  #gfx, #gfx-live { display: block; position: absolute; left: 0; top: 0; }
+  #gfx-live { pointer-events: none; }
   .err { color: var(--err); }
   .sys { color: var(--dim); font-style: italic; }
 
@@ -208,6 +214,7 @@ public static class ClientHtml
 
 <!-- ── Output + inline input ── -->
 <div id="out"></div>
+<div id="gfxwrap"><div id="gfxbox"><canvas id="gfx"></canvas><canvas id="gfx-live"></canvas></div></div>
 
 <!--
   Hidden input: off-screen but focusable.
@@ -425,7 +432,7 @@ function startGame(id) {
     overlay.style.display='none'; gameCtrls.classList.add('on');
     gameSel.value=id; sl.textContent=id;
   };
-  ws.onmessage = e => handleMsg(JSON.parse(e.data));
+  ws.onmessage = e => gfxDispatch(JSON.parse(e.data));
   ws.onerror   = () => appendLine('[WebSocket error]','err');
   ws.onclose   = () => {
     setInput(false); gameCtrls.classList.remove('on');
@@ -444,7 +451,9 @@ function handleMsg(m) {
   switch(m.type) {
     case 'game-output':  appendGameOutput(m); break;
     case 'status-line':  sl.textContent=m.left||''; sr.textContent=m.right||''; break;
-    case 'input-request':setInput(m.mode||'line'); break;
+    case 'input-request': gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
+    case 'gfx-init':     gfxInit(m); break;
+    case 'gfx':          return gfxOps(m.ops||[]);
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
     case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
@@ -481,10 +490,11 @@ function clearLiveInput() {
 }
 
 function updateLiveSpan() {
-  if (liveSpan) liveSpan.textContent = inputBuf;
+  if (liveSpan) liveSpan.textContent = inputBuf; gfxDrawLive();
 }
 
 function submitInput(v) {
+  if (gfxOn) { gfxReq = null; gfxClearLive(); }
   // Finalise the live span (keep typed text, remove cursor ::after)
   if (liveSpan) { liveSpan.className = ''; liveSpan = null; }
   // Append newline after the submitted text (pre-wrap renders \n correctly)
@@ -636,7 +646,7 @@ function appendLine(text,cls) {
   else out.appendChild(d);
   out.scrollTop=out.scrollHeight;
 }
-function clearOut() { out.innerHTML=''; liveSpan=null; inputBuf=''; }
+function clearOut() { out.innerHTML=''; liveSpan=null; inputBuf=''; gfxReset(); }
 // Applies a server-pushed theme as inline CSS variables (overrides local theme).
 function applyExternalTheme(css) {
   const r = document.documentElement.style;
@@ -739,6 +749,108 @@ function applyStrings(s) {
 loadSettings();
 loadGames().then(()=>{ if(ovSel.options.length===1&&ovSel.value) startGame(ovSel.value); });
 const storedLang = localStorage.getItem('sk_lang') || '';
+// ── V6 canvas renderer (gfx-init / gfx ops) ───────────────────────────────
+const gfxWrap = $('gfxwrap'), gfxBox = $('gfxbox'), gfx = $('gfx'), gfxLive = $('gfx-live');
+const gctx = gfx.getContext('2d', { willReadFrequently: true }), lctx = gfxLive.getContext('2d');
+let gfxOn = false, gfxCell = { w: 7, h: 17 }, gfxReq = null, gfxChain = Promise.resolve();
+const gfxPics = {}, gfxPeek = {};   // gfxPeek: '@n' colour slots sampled from the canvas (os_peek_colour)
+function gfxCol(c) { return c && c[0] === '@' ? (gfxPeek[c.slice(1)] || '#000000') : c; }
+const GFX_PROP = '"Segoe UI", "Helvetica Neue", Arial, sans-serif', GFX_FIXED = 'Consolas, "Courier New", monospace', GFX_PX = 13, GFX_BASE = 13;
+const gfxMet = { roman: [], bold: [], other: 7 };
+function gfxDispatch(m) { gfxChain = gfxChain.then(() => handleMsg(m)).catch(e => console.error(e)); }
+function gfxFit() {
+  if (!gfxOn) return;
+  const s = Math.min(gfxWrap.clientWidth / gfx.width, gfxWrap.clientHeight / gfx.height) || 1;
+  gfxBox.style.width  = Math.floor(gfx.width  * s) + 'px';
+  gfxBox.style.height = Math.floor(gfx.height * s) + 'px';
+  gfx.style.width = gfxLive.style.width = '100%';
+  gfx.style.height = gfxLive.style.height = '100%';
+}
+window.addEventListener('resize', gfxFit);
+function gfxMeasure() {
+  const c = document.createElement('canvas').getContext('2d');
+  const mk = bold => { c.font = (bold ? 'bold ' : '') + GFX_PX + 'px ' + GFX_PROP; const a = []; for (let i = 32; i < 127; i++) a.push(Math.round(c.measureText(String.fromCharCode(i)).width)); return a; };
+  gfxMet.roman = mk(false); gfxMet.bold = mk(true);
+  c.font = GFX_PX + 'px ' + GFX_PROP; gfxMet.other = Math.max(1, Math.round(c.measureText('e').width));
+}
+function gfxInit(m) {
+  gfx.width = gfxLive.width = m.width; gfx.height = gfxLive.height = m.height;
+  gfxCell = { w: m.cellWidth, h: m.cellHeight };
+  gctx.fillStyle = m.bgColor; gctx.fillRect(0, 0, gfx.width, gfx.height);
+  gfxOn = true; out.style.display = 'none'; gfxWrap.classList.add('on'); gfxFit();
+  gfxMeasure(); send({ type: 'gfx-metrics', roman: gfxMet.roman, bold: gfxMet.bold, other: gfxMet.other });
+}
+function gfxReset() {
+  gfxOn = false; gfxReq = null; gfxWrap.classList.remove('on'); out.style.display = '';
+  for (const k in gfxPics) delete gfxPics[k];
+  for (const k in gfxPeek) delete gfxPeek[k];
+}
+function gfxFont(style) {
+  return (style & 4 ? 'italic ' : '') + (style & 2 ? 'bold ' : '') + GFX_PX + 'px ' + (style & 8 ? GFX_FIXED : GFX_PROP);
+}
+function gfxAdv(ch, style) {
+  if (style & 8) return gfxCell.w;
+  const c = ch.charCodeAt(0), t = style & 2 ? gfxMet.bold : gfxMet.roman;
+  return c >= 32 && c <= 126 && t.length === 95 ? t[c - 32] : gfxMet.other;
+}
+function gfxText(c, x, y, style, fg, bg, text) {
+  c.font = gfxFont(style); c.textBaseline = 'alphabetic'; fg = gfxCol(fg); bg = gfxCol(bg);
+  for (let i = 0; i < text.length; i++) {
+    const a = gfxAdv(text[i], style);
+    if (bg) { c.fillStyle = bg; c.fillRect(x, y, a, gfxCell.h); }
+    if (text[i] !== ' ') { c.fillStyle = fg; c.fillText(text[i], x, y + GFX_BASE); }
+    x += a;
+  }
+}
+function gfxScroll(x, y, w, h, dy, color) {
+  gctx.fillStyle = color;
+  if (Math.abs(dy) >= h) { gctx.fillRect(x, y, w, h); return; }
+  if (dy > 0) { gctx.putImageData(gctx.getImageData(x, y + dy, w, h - dy), x, y); gctx.fillRect(x, y + h - dy, w, dy); }
+  else { const d = -dy; gctx.putImageData(gctx.getImageData(x, y, w, h - d), x, y + d); gctx.fillRect(x, y, w, d); }
+}
+let gfxShotN = 0, gfxShotTimer = 0;
+const gfxShotOn = new URLSearchParams(location.search).has('shot');
+function gfxShot(name) { if (!gfxOn) return; gfx.toBlob(b => fetch('/gfx-shot?name=' + (name || 'latest'), { method: 'POST', body: b })); }
+function gfxAutoShot() { if (!gfxShotOn || !gfxOn) return; clearTimeout(gfxShotTimer); gfxShotTimer = setTimeout(() => { gfxShot('latest'); gfxShot('shot-' + (++gfxShotN)); }, 500); }
+window.addEventListener('keydown', e => { if (e.key === 'F9') gfxShot('latest'); });function gfxMakePic(w, h, b64) {
+  const bin = atob(b64), data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < data.length; i++) data[i] = bin.charCodeAt(i);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  cv.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
+  return cv;
+}
+// WinFrotz keeps the pixelated look: integer scale = nearest; otherwise magnify by 2*ceil(scale) (nearest), then smooth down.
+function gfxDrawPic(src, x, y, w, h) {
+  if (!src) return;
+  const sf = w / src.width, k = Number.isInteger(sf) ? 0 : 2 * Math.ceil(sf);
+  if (!k) { gctx.imageSmoothingEnabled = false; gctx.drawImage(src, x, y, w, h); return; }
+  const big = document.createElement('canvas'); big.width = src.width * k; big.height = src.height * k;
+  const bc = big.getContext('2d'); bc.imageSmoothingEnabled = false; bc.drawImage(src, 0, 0, big.width, big.height);
+  gctx.imageSmoothingEnabled = true; gctx.imageSmoothingQuality = 'high'; gctx.drawImage(big, x, y, w, h);
+}async function gfxOps(ops) {
+  for (const op of ops) {
+    const p = op.split('\t');
+    switch (p[0]) {
+      case 'T': gfxText(gctx, +p[1], +p[2], +p[3], p[4], p[5], p.slice(6).join('\t')); break;
+      case 'F': gctx.fillStyle = gfxCol(p[5]); gctx.fillRect(+p[1], +p[2], +p[3], +p[4]); break;
+      case 'K': { const d = gctx.getImageData(+p[2], +p[3], 1, 1).data; gfxPeek[p[1]] = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')'; break; }
+      case 'S': gfxScroll(+p[1], +p[2], +p[3], +p[4], +p[5], gfxCol(p[6])); break;
+      case 'P': gfxPics[p[1]] = gfxMakePic(+p[2], +p[3], p[4]); break;
+      case 'D': gfxDrawPic(gfxPics[p[1]], +p[2], +p[3], +p[4], +p[5]); break;
+    }
+  }
+}
+function gfxClearLive() { lctx.clearRect(0, 0, gfxLive.width, gfxLive.height); }
+function gfxDrawLive() {
+  if (!gfxOn) return;
+  gfxClearLive();
+  if (!gfxReq || charMode) return;
+  const r = gfxReq;
+  let w = 0; for (const ch of inputBuf) w += gfxAdv(ch, r.style);
+  if (inputBuf.length) gfxText(lctx, r.cursorX, r.cursorY, r.style, r.fgColor, r.bgColor, inputBuf);
+  lctx.fillStyle = r.fgColor; lctx.fillRect(r.cursorX + w, r.cursorY + 1, 1, gfxCell.h - 2);
+}
+{ const g = new URLSearchParams(location.search).get('game'); if (g) setTimeout(() => startGame(g), 400); }
 loadStrings(storedLang || null);
 </script>
 </body>

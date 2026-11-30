@@ -1,4 +1,4 @@
-﻿using Skald.IO;
+using Skald.IO;
 using Skald.Memory;
 using Skald.Objects;
 using Skald.Text;
@@ -1000,6 +1000,7 @@ public sealed class ExecutionLoop
         //   65535   = -1 = "the colour it would have inherited" (transparent) -> Default
         // Values 10-15 are reserved/unused; also map to Default rather than an
         // out-of-range ZColor index (which previously crashed the renderer, see Bug #34).
+        if (_io is Skald.IO.IGraphicIO gRaw && gRaw.SetColourRaw(ops.Length > 2 ? (int)(short)ops[2] : -3, ops[0], ops.Length > 1 ? ops[1] : (ushort)1)) return Continue();
         var fg = ResolveSetColourValue(ops[0]);
         var bg = ops.Length > 1 ? ResolveSetColourValue(ops[1]) : ZColor.Default;
         _io.SetColor(fg, bg);

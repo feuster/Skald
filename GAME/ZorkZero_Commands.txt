@@ -1,0 +1,22 @@
+# ZorkZero Befehle, abgeleitet aus GAME\ZorkZero_Walkthrough.txt (STEP 0 + STEP 1; deterministisch, kein Jester)
+# STEP 0: Prolog
+ne
+s
+w
+e
+w
+wait
+hide under table
+get up
+take parchment
+!x
+!x
+# STEP 1: Dimwits Zepter entsorgen
+s
+s
+get sceptre
+n
+n
+e
+n
+put sceptre in cauldron

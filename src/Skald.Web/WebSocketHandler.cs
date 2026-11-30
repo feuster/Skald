@@ -17,9 +17,14 @@ public sealed class WebSocketHandler
     private readonly WebSocketHandlerOptions _opts;
     public WebSocketHandler(WebSocketHandlerOptions opts) => _opts = opts;
 
+    /// <summary>The IO of the most recent session (debug endpoints only).</summary>
+    public static WebSocketIO? CurrentIo { get; private set; }
+
     public async Task HandleAsync(WebSocket ws, CancellationToken ct)
     {
-        await using var io = new WebSocketIO(ws);
+        await using var plainIo = new WebSocketIO(ws);
+        await using var gfxIo   = new WebGraphicIO(ws);   // V6: canvas renderer
+        WebSocketIO io = plainIo;
         io.ScreenWidth  = _opts.DefaultScreenWidth;
         io.ScreenHeight = _opts.DefaultScreenHeight;
 
@@ -39,6 +44,15 @@ public sealed class WebSocketHandler
             var storyData = await File.ReadAllBytesAsync(storyPath, ct);
             if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
 
+            if (storyData[0] == 6)
+            {
+                io = gfxIo;
+                var bw = gameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || gameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
+                // PictureGamma stays off: WinFrotz (Amiga) shows the raw palette
+                gfxIo.WhiteIsGrey  = !bw;
+            }
+
+            CurrentIo = io;
             var machine = CreateMachine(storyData, gameId, io);
             if (machine is null) { await io.SendError(_opts.Localizer.T("Error.InvalidVersion", storyData[0]), ct); return; }
 
@@ -47,6 +61,7 @@ public sealed class WebSocketHandler
 
             // GraphicMachine.SetQuetzal requires _loop (initialised during Boot) -- wire after Boot.
             ConfigurePostBoot(machine, gameId, io);
+            if (io is WebGraphicIO gio) await gio.SendInitAsync(ct);
 
             // gameCts cancels only the game loop -- NOT the WebSocket ReceiveAsync.
             // Cancelling ReceiveAsync via token aborts the WS in ASP.NET Core.
@@ -229,8 +244,8 @@ public sealed class WebSocketHandler
         while (!ct.IsCancellationRequested)
         {
             var step = m.Step();
-            if (!step.IsOk) { io.SendError(step.Error).GetAwaiter().GetResult(); return false; }
-            if (!step.Value) return true;   // @quit
+            if (!step.IsOk) { (io as WebGraphicIO)?.Flush(); io.SendError(step.Error).GetAwaiter().GetResult(); return false; }
+            if (!step.Value) { (io as WebGraphicIO)?.Flush(); return true; }   // @quit
 
             // Safe restart: ReceiveLoop sets _restartPending and unblocks the
             // pending read; we restart here on the game-loop thread after Step()
@@ -298,6 +313,14 @@ public sealed class WebSocketHandler
                         case CommandMessage { Action: "quit" }:
                             io.FeedInput("quit");
                             break;
+
+                        case GfxMetricsMessage gm:
+
+                            (io as WebGraphicIO)?.SetMetrics(gm.Roman, gm.Bold, gm.Other);
+
+                            break;
+
+                        
 
                         case DialogResponseMessage dlg:
                             io.CompleteDialog(dlg.Path);

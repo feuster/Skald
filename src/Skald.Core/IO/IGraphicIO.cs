@@ -88,6 +88,15 @@ public interface IGraphicIO : IZMachineIO
     /// unscaled, consistent with the 1x1 FontPixelWidth/Height default above.
     /// </summary>
     (int width, int height) ScalePictureSize(int nativeWidth, int nativeHeight) => (nativeWidth, nativeHeight);
+    /// <summary>
+    /// Frotz-style per-window colour handling. Hosts that return true receive the RAW set_colour operands
+    /// (0 = keep, 1 = default, 2-12 = palette, 15 = transparent, >=16 = 15-bit true colour) plus the window
+    /// operand (-3 = current window) and apply them with Frotz semantics. false = legacy <see cref="IZMachineIO.SetColor"/> path.
+    /// </summary>
+    bool SetColourRaw(int window, ushort foreground, ushort background) => false;
+
+    /// <summary>Report interpreter number 4 (Amiga, the WinFrotz default) instead of 6 in the header (selects the game's Amiga screen model).</summary>
+    bool AmigaInterpreter => false;
 }
 
 /// <summary>Snapshot of one Z-Machine v6 window for host rendering.</summary>

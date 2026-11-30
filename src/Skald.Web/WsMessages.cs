@@ -12,6 +12,8 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(InputRequestMessage),  "input-request")]
 [JsonDerivedType(typeof(ErrorMessage),         "error")]
 [JsonDerivedType(typeof(GameEndedMessage),     "game-ended")]
+[JsonDerivedType(typeof(GfxInitMessage),       "gfx-init")]
+[JsonDerivedType(typeof(GfxOpsMessage),        "gfx")]
 public abstract record ServerMessage;
 
 public sealed record GameOutputMessage(
@@ -34,8 +36,30 @@ public sealed record ThemeUpdateMessage(string Css) : ServerMessage;
 
 public sealed record InputRequestMessage(
     string Mode,
-    int    TimeoutMs = 0
+    int    TimeoutMs = 0,
+    // Graphics mode only: absolute canvas position/colours for the client-side live echo.
+    int    CursorX = 0,
+    int    CursorY = 0,
+    int    LimitX  = 0,
+    int    Style   = 0,
+    string FgColor = "",
+    string BgColor = ""
 ) : ServerMessage;
+
+/// <summary>Switches the client to the V6 canvas renderer (fixed pixel surface).</summary>
+public sealed record GfxInitMessage(
+    int Width, int Height, int CellWidth, int CellHeight, string FgColor, string BgColor
+) : ServerMessage;
+
+/// <summary>
+/// Batch of canvas draw ops, each a TAB-separated string:
+///   T x y style fg bg text      text run (cell grid, CellWidth per char)
+///   F x y w h color             fill rectangle
+///   S x y w h dy color          scroll rectangle up by dy px (negative = down), vacated area filled with color
+///   P num base64png             register picture (sent once per picture number)
+///   D num x y w h               draw registered picture scaled to w x h
+/// </summary>
+public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
 
@@ -48,6 +72,7 @@ public sealed record GameEndedMessage() : ServerMessage;
 [JsonDerivedType(typeof(InputMessage),          "input")]
 [JsonDerivedType(typeof(DialogResponseMessage), "dialog-response")]
 [JsonDerivedType(typeof(CommandMessage),        "command")]
+[JsonDerivedType(typeof(GfxMetricsMessage),    "gfx-metrics")]
 public abstract record ClientMessage;
 
 public sealed record InputMessage(string Value) : ClientMessage;
@@ -59,3 +84,7 @@ public sealed record CommandMessage(
     string  Action,
     string? Argument = null
 ) : ClientMessage;
+
+
+/// <summary>V6 canvas: advance widths (px) of chars 32..126 in the client's roman/bold fonts, plus the width used for everything else.</summary>
+public sealed record GfxMetricsMessage(int[] Roman, int[] Bold, int Other) : ClientMessage;

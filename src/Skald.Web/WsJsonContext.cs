@@ -17,8 +17,11 @@ namespace Skald.Web;
 [JsonSerializable(typeof(InputRequestMessage))]
 [JsonSerializable(typeof(ErrorMessage))]
 [JsonSerializable(typeof(GameEndedMessage))]
+[JsonSerializable(typeof(GfxInitMessage))]
+[JsonSerializable(typeof(GfxOpsMessage))]
 [JsonSerializable(typeof(ClientMessage))]
 [JsonSerializable(typeof(InputMessage))]
 [JsonSerializable(typeof(DialogResponseMessage))]
 [JsonSerializable(typeof(CommandMessage))]
+[JsonSerializable(typeof(GfxMetricsMessage))]
 internal partial class WsJsonContext : JsonSerializerContext { }

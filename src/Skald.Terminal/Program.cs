@@ -180,6 +180,24 @@ if (webMode)
     });
 
     webApp.MapGet("/play", () => Results.Content(ClientHtml.Page, "text/html; charset=utf-8"));
+// Debug helpers for canvas (V6) comparisons — only active when SKALD_WEBGFX_DEBUG=<output dir> is set.
+if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } gfxDbgDir)
+{
+    Directory.CreateDirectory(gfxDbgDir);
+    webApp.MapPost("/gfx-shot", async (HttpRequest r, string? name) =>
+    {
+        using var ms = new MemoryStream();
+        await r.Body.CopyToAsync(ms);
+        await File.WriteAllBytesAsync(Path.Combine(gfxDbgDir, Path.GetFileName(name ?? "latest") + ".png"), ms.ToArray());
+        return Results.Ok();
+    });
+    webApp.MapPost("/gfx-cmd", async (HttpRequest r) =>
+    {
+        using var sr = new StreamReader(r.Body);
+        Skald.Web.WebSocketHandler.CurrentIo?.FeedInput((await sr.ReadToEndAsync()).TrimEnd('\r', '\n'));
+        return Results.Ok();
+    });
+}
 
     webApp.MapGet("/games", () =>
     {

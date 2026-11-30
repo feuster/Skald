@@ -1,0 +1,83 @@
+# Web-Grafik: V6 im Browser (Canvas) — Stand 2026-11-29
+
+Ziel: ZorkZero (und andere V6-Spiele) mit Grafik im Browser (`Skald.exe --web --port 5050`, `/play?game=ZorkZero`),
+Verhalten pixelgleich zu WinFrotz (Referenz, Interpreter-Nr. 4). Vorher hatte `--web` fuer V6 KEINE Grafik
+(`WebSocketIO` implementierte nur `IZMachineIO`, kein Canvas).
+
+## 1. Architektur
+
+| Datei | Rolle |
+|---|---|
+| `src/Skald.Web/WebGraphicIO.cs` (neu) | `WebGraphicIO : WebSocketIO, IGraphicIO`. Pixelmodell auf dem Server (Fenster 0-7, Cursor, Margins, Wortumbruch, Scrollen), schickt Zeichen-Ops an den Client. |
+| `src/Skald.Web/WebSocketIO.cs` | nicht mehr `sealed`; Print/SetColor/... `virtual`; Hooks `FlushPending()` und `MakeInputRequest()`. |
+| `src/Skald.Web/WsMessages.cs`, `WsJsonContext.cs` | neu: `GfxInitMessage` (`gfx-init`), `GfxOpsMessage` (`gfx`), Client->Server `GfxMetricsMessage` (`gfx-metrics`); `InputRequestMessage` um Cursor/Farbe/Limit erweitert. |
+| `src/Skald.Web/WebSocketHandler.cs` | legt `plainIo` + `gfxIo` an; bei `storyData[0]==6` wird `gfxIo` benutzt; nach Boot `SendInitAsync`; `Flush()` vor Spielende; `CurrentIo` (statisch, nur Debug). |
+| `src/Skald.Web/ClientHtml.cs` | Canvas-Renderer (`#gfx`, `#gfx-live`), `gfxDispatch` (alle WS-Nachrichten seriell), Live-Eingabe-Overlay, Debug-Shots. |
+| `src/Skald.Core/IO/IGraphicIO.cs` | neu: `SetColourRaw(window, fg, bg)` (Default false) und `AmigaInterpreter` (Default false). |
+| `src/Skald.Core/CPU/ExecutionLoop.cs` | `Op_SetColour`: ruft zuerst `IGraphicIO.SetColourRaw` (rohe Operanden, Fensteroperand). Terminal-Pfad unveraendert. |
+| `src/Skald.Graphic/GraphicMachine.cs` | Header 0x1E = 4, wenn `AmigaInterpreter` (oder Journey). |
+| `src/Skald.Terminal/Program.cs` | Debug-Endpunkte (nur mit `SKALD_WEBGFX_DEBUG`). |
+
+### Draw-Ops (`GfxOpsMessage.Ops`, TAB-getrennte Strings)
+- `T x y style fg bg text` Textlauf; Client zeichnet Zeichen fuer Zeichen mit den gemessenen Breiten. `bg` leer = transparent.
+- `F x y w h color` Rechteck fuellen. `S x y w h dy color` Bereich um dy px nach oben schieben (Rest mit color).
+- `P key w h base64(RGBA)` Bild registrieren (Key = SHA1 der Pixel). `D key x y w h` Bild zeichnen.
+- `K n x y` Pixelfarbe des Canvas an (x,y) in Slot `@n` merken (os_peek_colour). Farben `@n` werden clientseitig aufgeloest.
+- Farben: `#RRGGBB` oder `@n`.
+
+### Metrik-Handshake
+Nach `gfx-init` misst der Client Breiten der Zeichen 32..126 (Roman + Bold, `13px "Segoe UI"`-Fallbackkette) und sendet `gfx-metrics`.
+Der Server blockiert beim ersten proportionalen Text bis zu 3 s darauf (Fallback: 7 px). Fixed-Font (Style 8): 7 px pro Zeichen.
+
+## 2. Masse (aus dem WinFrotz-Quelltext `ClaudeTools/WindowsFrotz/src` abgeleitet)
+- WinFrotz: Segoe UI + Consolas, Font Size 10 pt @ 96 DPI = 13 px; Zeilenhoehe 17, Fixed-Zeichenbreite 7 (`FrotzWnd::CreateFonts`).
+- Canvas: 252 x 65 Zellen = **1764 x 1105 px** (Reso 320x200 -> erf = min(1764/320, 1105/200) = 5.5125). Bildgroesse `(int)(native*erf)`, uniform.
+- WinFrotz-Fenster hat 1776x1113 px Client (bildschirmabhaengig, 80 % Arbeitsbereich); deshalb brechen Zeilen minimal anders um.
+- Client skaliert den Canvas per CSS auf das Browserfenster (`gfxFit`).
+
+## 3. Farben (Frotz `z_set_colour`, in `WebGraphicIO.SetColourRaw`)
+- Pro Fenster gespeichert. 0 = behalten, 1 = Default (fg weiss=9, bg schwarz=2), 15 als fg = behalten, 15 als bg = transparent (TRANSPARENT_FLAG angenommen), -1 (0xFFFF) = Pixelfarbe am Cursor (-> `K`-Op).
+- Palette 2..12 = Frotz-`m_colours` (RGB5): schwarz, rot, gruen, gelb, blau, magenta, cyan, weiss, hellgrau (#B5B5B5), mittelgrau, dunkelgrau.
+- Mit Interpreter-Nr. 4 sendet ZorkZero fuer das Textfenster Farbe **10** (= #B5B5B5). Die alte Terminal-Sonderregel "9 als Hintergrund = Grau" gilt nur noch ueber `WhiteIsGrey` (Web: nur noch Fallback).
+
+## 4. Bilder
+`PngDecoder` (Skald.Sound) -> `ApplyAdaptivePalette` (APal-Gemeinschaftspalette, aus Terminal portiert) -> sonst `RemapEgaKeyColours` -> RGBA an den Client.
+Skalierung wie WinFrotz `FrotzGfx::Paint`: ganzzahliger Faktor = Nearest, sonst 2*ceil(Faktor) vergroessern (Nearest) und glatt herunterskalieren (`gfxDrawPic`).
+**Kein Gamma** im Web (`PictureGamma=false`): WinFrotz (Amiga) zeigt die Roh-Palette (Pixelvergleich: Banner 102,34,0 / 170,102,68 / 68,0,0). Das Terminal nutzt weiter Gamma 0.822 (andere Bedingungen, nicht angefasst).
+Nicht portiert: Neuzeichnen adaptiver Bilder bei Palettenwechsel (Terminal Bug #124 / Fenster-7-Replay); im Canvas sind Fenster unabhaengig, evtl. unnoetig, aber ungetestet.
+
+## 5. Zentrale Erkenntnis: Interpreter-Nummer 4
+WinFrotz-Registry `HKCU\Software\David Kinder\Frotz\Interpreter\Number = 4` (Amiga). Skald meldete 6 (MS-DOS) ausser bei Journey.
+Mit 6 weicht ZorkZero ab (eine Zeile mehr/weniger vor "Banquet Hall", Farbe 9 statt 10, dunkler Schatten am Zierbuchstaben fehlt).
+`WebGraphicIO.AmigaInterpreter` ist standardmaessig **true** (Env `SKALD_WEBGFX_INTERP=6` schaltet ab). Terminal-Host unveraendert (meldet weiter 6 fuer Nicht-Journey).
+Bei Amiga zaehlt Frotz den Newline-Countdown am Zeilenanfang (ausser MS-DOS + ZorkZero Release 393 am Ende); `NewlineObserver` wird bei uns nach dem Cursorvorschub gerufen — falls Newline-Interrupts (Text neben Bildern) abweichen, hier suchen.
+
+## 6. Debug- und Vergleichs-Workflow
+Env-Variablen vor dem Start des Servers:
+- `SKALD_WEBGFX_TRACE=<datei>` Trace (SetColourRaw, SetWindow, SetCursor, Layout, DrawPicture).
+- `SKALD_WEBGFX_DEBUG=<ordner>` aktiviert `POST /gfx-cmd` (Body = Befehl, wird als Eingabe eingespeist) und `POST /gfx-shot?name=x` (Canvas-PNG in Originalgroesse).
+- `SKALD_WEBGFX_INTERP=6` Interpreter-Nr. 6 erzwingen.
+
+Ablauf (jeder Aufruf < 30 s, sonst Tool-Timeout; Server mit `Start-Process -PassThru` starten, PID in Datei, nur diese PID beenden):
+1. `dotnet build src\Skald.Terminal\Skald.Terminal.csproj -c Debug` (vorher eigenen Server stoppen, sonst gesperrte Exe).
+2. Server: `Skald.exe --web --port 5050` (WorkingDirectory `C:\ai\Skald`), Edge: `http://localhost:5050/play?game=ZorkZero&shot=1` (`shot=1` speichert nach jeder Eingabe `latest.png` + `shot-N.png`; F9 = manueller Shot).
+3. Befehle: `Invoke-WebRequest -Uri http://localhost:5050/gfx-cmd -Method Post -Body ne -UseBasicParsing`, dazwischen ~1,2 s warten.
+4. WinFrotz: `ClaudeTools\WindowsFrotz\Frotz.exe "C:\ai\Skald\GAME\ZorkZero.z6"` (Blorb daneben), `ClaudeTools\Screenshot.exe --title "Windows Frotz" --onlyfile <png>`.
+5. Dateien in die Claude-Sandbox holen (`copy_file_user_to_claude`), Vergleich mit Python/PIL:
+   WinFrotz-Screenshot 1786x1192 -> Client-Ausschnitt x0=10, y0=57, Breite 1776, Hoehe 1113 -> auf 1764x1105 skalieren (Faktor 0.9932) und mit dem Shot nebeneinander legen / Pixelfarben vergleichen.
+Hinweis: Die Bildansicht (`view`) skaliert gross herunter; Positionen immer numerisch in der Sandbox messen. `create_file` schreibt nur in die Sandbox, Dateien auf der Windows-Platte mit dem Windows-MCP `FileSystem write` schreiben.
+
+## 7. Tests
+- `src/Skald.Tests/ZorkZeroWalkthroughTests.cs`: headless `GraphicMachine` + `SherlockWalkthroughTests.ScriptIO`, Befehle aus `GAME/ZorkZero_Commands.txt` (aus `GAME/ZorkZero_Walkthrough.txt`). Prolog + Schritt 1 deterministisch; Tasten-Eintraege `!x` = "[Hit any key to continue.]" (nach `take parchment` ZWEIMAL). Asserts: Megaboz-Text, "94 YEARS LATER", Zepter +12, Kessel +5. Ende mit `err == "line"` (alle Befehle verbraucht).
+- Dump-Test: `ZORK0_CMDS=<Befehlsdatei>` `ZORK0_OUT=<Transkript>` -> `dotnet test --filter ZorkZero_Dump`.
+- Stand: 408/408 gruen.
+
+## 8. Offene Punkte
+1. Walkthrough ab Schritt 2 ableiten (Jester-Zufall, Save/Restore noetig; ggf. Zufalls-Seed fixieren) und gegen WinFrotz abgleichen.
+2. Fenster-0-Scrollen ueber viele Zuege, `[MORE]`-Prompt, Eingabe-Umbruch bei langen Zeilen im Canvas pruefen.
+3. Arthur/Shogun/Journey im Browser mit Interpreter-Nr. 4 pruefen (Terminal hat dort Sonderbehandlung: BlackWhiteTheme, Fenster-7-Replay, Journey-Rahmen).
+4. ~4 px Linksrand bei WinFrotz (Registry `Left Margin = 4`, Frotz setzt `wp[0].left = option_left_margin` beim Restart) nicht uebernommen.
+5. Text-Rendering: Baseline `y+13` und Zeichen-Advance sind geschaetzt; Feinabgleich der Glyph-Position mit WinFrotz fehlt. Kein Fett-/Kursiv-Vergleich ausser "Banquet Hall" (fett).
+6. Eingabe-Cursor: duenner Strich statt WinFrotz-Block.
+7. `TRANSPARENT_FLAG` wird immer angenommen (nicht aus dem Header gelesen).
+8. Debug-Endpunkte nur mit Env-Variable aktiv; vor Release pruefen, dass sie ohne Env nicht existieren (so implementiert).

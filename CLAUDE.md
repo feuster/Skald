@@ -147,8 +147,11 @@ Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der a
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Tests: 404/404 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
+**Tests: 408/408 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
+**Browser-Grafik fuer V6 (neu 2026-11-29, UNCOMMITTET):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
+Volldokumentation (Architektur, Op-Format, Masse, Farben, Debug-Workflow, Tests, offene Punkte): **`docs/WEB_GRAFIK.md`**. Kernerkenntnis: WinFrotz laeuft mit Interpreter-Nr. 4 (Amiga), Skald meldete 6;
+im Web ist 4 jetzt Standard (`IGraphicIO.AmigaInterpreter`). Neue Tests: `ZorkZeroWalkthroughTests` + `GAME/ZorkZero_Commands.txt` (Prolog + Schritt 1). Naechster Schritt: Walkthrough ab Schritt 2, Scrollen/[MORE] im Canvas, Arthur/Shogun im Web.
 
 **Bugs #87-#122 (v6-Grafik, WinFrotz-Pixelvergleich) alle behoben; Volltext in `CLAUDE_HISTORY.md` ("Ausgelagert 2026-10-10").** Kernlehren:
 - Position/Groesse: echte Fontgroesse + uniforme Skalierung (#88), Subzell-Offset fuer Fenster 1/7 (#121), Fensterursprung AUFRUNDEN, sonst ueberzeichnen breite Saeulen den Text (#122).

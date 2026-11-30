@@ -10,16 +10,16 @@ namespace Skald.Web;
 /// IZMachineIO adapter that routes all Z-Machine output to a WebSocket client
 /// and reads all input from the WebSocket.
 /// </summary>
-public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
+public class WebSocketIO : IZMachineIO, IAsyncDisposable
 {
-    private readonly WebSocket       _ws;
+    protected readonly WebSocket       _ws;
     private readonly SemaphoreSlim   _sendLock = new(1, 1);
     private readonly Channel<string> _inputChannel;
     private          TextStyle       _style = TextStyle.Roman;
     private          ZColor          _fg    = ZColor.Default;
     private          ZColor          _bg    = ZColor.Default;
-    private          TextWriter?     _transcript;
-    private          TextWriter?     _commandRecord;
+    protected          TextWriter?     _transcript;
+    protected          TextWriter?     _commandRecord;
 
     // ── Dialog support ────────────────────────────────────────────────────
     // RunLoop calls RequestDialogAsync via GetAwaiter().GetResult() (sync-over-async
@@ -39,8 +39,8 @@ public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
 
     // ── IZMachineIO ───────────────────────────────────────────────────────
 
-    public int  ScreenWidth    { get; set; } = 80;
-    public int  ScreenHeight   { get; set; } = 25;
+    public virtual int ScreenWidth    { get; set; } = 80;
+    public virtual int ScreenHeight   { get; set; } = 25;
     public bool SupportsColor  => true;
     public bool GameOwnsColors { get; set; }
     /// <summary>
@@ -50,7 +50,7 @@ public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
     /// </summary>
     public bool AllowGameColors { get; set; } = true;
 
-    public void Print(string text)
+    public virtual void Print(string text)
     {
         _transcript?.Write(text);
         SendMessage(new GameOutputMessage(
@@ -60,40 +60,40 @@ public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
             BgColor: _bg.Index != 1 ? _bg.ToCss() : "")).GetAwaiter().GetResult();
     }
 
-    public void PrintLine()
+    public virtual void PrintLine()
     {
         _transcript?.WriteLine();
         SendMessage(new GameOutputMessage(Text: "\n")).GetAwaiter().GetResult();
     }
 
-    public void SetTextStyle(TextStyle style) => _style = style;
+    public virtual void SetTextStyle(TextStyle style) => _style = style;
 
-    public void SetColor(ZColor fg, ZColor bg)
+    public virtual void SetColor(ZColor fg, ZColor bg)
     {
         if (!AllowGameColors) return;
         _fg = fg; _bg = bg;
         GameOwnsColors = true;
     }
 
-    public void ShowStatusLine(string left, string right) =>
+    public virtual void ShowStatusLine(string left, string right) =>
         SendMessage(new StatusLineMessage(left, right)).GetAwaiter().GetResult();
 
-    public void SplitWindow(int lines)  { }
-    public void SetWindow(int window)   { }
-    public void EraseWindow(int window) =>
+    public virtual void SplitWindow(int lines)  { }
+    public virtual void SetWindow(int window)   { }
+    public virtual void EraseWindow(int window) =>
         SendMessage(new GameOutputMessage(Text: "", Clear: true)).GetAwaiter().GetResult();
-    public void SetCursor(int r, int c) { }
-    public void EraseLine() { }
-    public void SetBuffering(bool b)    { }
+    public virtual void SetCursor(int r, int c) { }
+    public virtual void EraseLine() { }
+    public virtual void SetBuffering(bool b)    { }
 
     public void SetTranscript(TextWriter? w)       => _transcript    = w;
     public void SetCommandRecording(TextWriter? w) => _commandRecord = w;
     public void SetCommandPlayback(TextReader? r)  { }
 
-    public async Task<Result<string>> ReadLineAsync(
+    public virtual async Task<Result<string>> ReadLineAsync(
         int maxChars, int timeoutMs = 0, CancellationToken ct = default)
     {
-        await SendMessage(new InputRequestMessage("line", timeoutMs), ct);
+        FlushPending(); await SendMessage(MakeInputRequest("line", timeoutMs), ct);
         try
         {
             using var linked = timeoutMs > 0
@@ -110,10 +110,10 @@ public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
         catch (OperationCanceledException) { return Result<string>.Ok(string.Empty); }
     }
 
-    public async Task<Result<char>> ReadCharAsync(
+    public virtual async Task<Result<char>> ReadCharAsync(
         int timeoutMs = 0, CancellationToken ct = default)
     {
-        await SendMessage(new InputRequestMessage("char", timeoutMs), ct);
+        FlushPending(); await SendMessage(MakeInputRequest("char", timeoutMs), ct);
         try
         {
             using var linked = timeoutMs > 0
@@ -133,6 +133,10 @@ public sealed class WebSocketIO : IZMachineIO, IAsyncDisposable
         }
         catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
     }
+
+    /// <summary>Hook: subclasses flush buffered output before an input request is sent.</summary>
+    protected virtual void FlushPending() { }
+    protected virtual InputRequestMessage MakeInputRequest(string mode, int timeoutMs) => new(mode, timeoutMs);
 
     // ── Input feed ────────────────────────────────────────────────────────
 

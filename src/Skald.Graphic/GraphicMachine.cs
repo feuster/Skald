@@ -310,7 +310,7 @@ public sealed class GraphicMachine : MachinePluginBase
         var isJourney = release == 83 && mem.Header.SerialNumber == "890706";
         _isJourney = isJourney;
         if (_io is IGraphicIO gj) gj.ManualWindow0Scroll = isJourney;
-        _ = mem.WriteByte(0x1E, isJourney ? (byte)4 : (byte)6);
+        _ = mem.WriteByte(0x1E, (isJourney || (_io is IGraphicIO gAmiga && gAmiga.AmigaInterpreter)) ? (byte)4 : (byte)6);
         // Interpreter version 'A'
         _ = mem.WriteByte(0x1F, (byte)'A');
         // Standard revision 1.1
