@@ -113,7 +113,8 @@ public sealed class ExecutionLoop
     private readonly Stack<Stream3Slot> _stream3       = new();
     private          int                _outputStreams  = 0x01;
 
-    private Random _rng = new();
+    // SKALD_RANDOM_SEED fixiert den Seed (Walkthrough-Tests); sonst zeitbasiert
+    private Random _rng = int.TryParse(Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED"), out var _seed) ? new Random(_seed) : new Random();
 
     public ExecutionLoop(
         MemoryManager    mem,
