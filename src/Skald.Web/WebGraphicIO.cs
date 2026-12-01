@@ -115,6 +115,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private void FlushRun()
     {
         if (_run.Length == 0) return;
+        Trace($"T x={_runX} y={_runY} win={_active} LM={_w[_active].LM} CurX={_w[_active].CurX} [{(_run.Length > 24 ? _run.ToString(0, 24) : _run.ToString())}]");
         _ops.Add($"T\t{_runX}\t{_runY}\t{_runStyle}\t{_runFg}\t{_runBg}\t{_run}");
         _run.Clear();
     }
@@ -347,7 +348,9 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
             var w = _w[l.Window];
             w.X = Math.Max(0, l.X - 1); w.Y = Math.Max(0, l.Y - 1);
             w.W = l.Width; w.H = l.Height;
+            var oldLM = w.LM;
             w.LM = l.LeftMargin; w.RM = l.RightMargin;
+            if (w.CurX == oldLM && oldLM != w.LM) w.CurX = w.LM;   // Zeilenanfang folgt dem Rand (WinFrotz: Margin-Reset nach Ueberschrift+Newline, Scullery)
             w.Wrap = l.Wrapping;
             if (l.Window == 0 && w.CurY + CellH > w.H) w.CurY = Math.Max(0, w.H - CellH);
             if (w.CurX < w.LM) w.CurX = w.LM;   // Frotz z_set_margins: protect the margin, move the cursor inside
