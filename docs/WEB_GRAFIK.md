@@ -74,7 +74,7 @@ Hinweis: Die Bildansicht (`view`) skaliert gross herunter; Positionen immer nume
 
 ## 8. Offene Punkte
 1. Walkthrough ab Schritt 2 ableiten (Jester-Zufall, Save/Restore noetig; ggf. Zufalls-Seed fixieren) und gegen WinFrotz abgleichen.
-2. Fenster-0-Scrollen ueber viele Zuege, `[MORE]`-Prompt, Eingabe-Umbruch bei langen Zeilen im Canvas pruefen.
+2. Geprueft (Stand 2026-12-02): Fenster-0-Scrollen ueber 25+ Zuege (Text, Raumbilder, Statuszeile) korrekt; Eingabe wird vom Spiel bei 60 Zeichen abgeschnitten, ein Umbruch tritt bei der Canvas-Breite nicht auf. `[MORE]` bisher nicht ausgeloest (kein Befehl mit mehr Ausgabe als Fensterhoehe getestet).
 3. Arthur/Shogun/Journey im Browser mit Interpreter-Nr. 4 pruefen (Terminal hat dort Sonderbehandlung: BlackWhiteTheme, Fenster-7-Replay, Journey-Rahmen).
 4. ~4 px Linksrand bei WinFrotz (Registry `Left Margin = 4`, Frotz setzt `wp[0].left = option_left_margin` beim Restart) nicht uebernommen.
 5. Text-Rendering: Baseline `y+13` und Zeichen-Advance sind geschaetzt; Feinabgleich der Glyph-Position mit WinFrotz fehlt. Kein Fett-/Kursiv-Vergleich ausser "Banquet Hall" (fett).
