@@ -115,7 +115,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private void FlushRun()
     {
         if (_run.Length == 0) return;
-        Trace($"T x={_runX} y={_runY} win={_active} LM={_w[_active].LM} CurX={_w[_active].CurX} [{(_run.Length > 24 ? _run.ToString(0, 24) : _run.ToString())}]");
+        Trace($"T x={_runX} y={_runY} win={_active} len={_run.Length} st={_runStyle} fg={_runFg} bg={_runBg} LM={_w[_active].LM} CurX={_w[_active].CurX} [{(_run.Length > 24 ? _run.ToString(0, 24) : _run.ToString())}]");
         _ops.Add($"T\t{_runX}\t{_runY}\t{_runStyle}\t{_runFg}\t{_runBg}\t{_run}");
         _run.Clear();
     }
