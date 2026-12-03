@@ -72,6 +72,8 @@ public interface IGraphicIO : IZMachineIO
     /// concept at all.
     /// </summary>
     int FontPixelWidth  => 1;
+    /// <summary>Pixel width of <paramref name="text"/> in the current font/style (V6 stream 3 -> header 0x30). Default: fixed cells.</summary>
+    int TextPixelWidth(string text) => text.Length * FontPixelWidth;
     int FontPixelHeight => 1;
 
     /// <summary>

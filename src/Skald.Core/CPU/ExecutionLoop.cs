@@ -1612,10 +1612,10 @@ public sealed class ExecutionLoop
         {
             var slot = _stream3.Pop();
             var ptr  = slot.WritePtr;
-            var cellW = (_io as Skald.IO.IGraphicIO)?.FontPixelWidth ?? 1;
+            var gio3 = _io as Skald.IO.IGraphicIO; var cellW = gio3?.FontPixelWidth ?? 1;
             foreach (var c in text)
             {
-                if (c != '\n') slot = slot with { PixelWidth = slot.PixelWidth + cellW };
+                if (c != '\n') slot = slot with { PixelWidth = slot.PixelWidth + (gio3 is null ? cellW : gio3.TextPixelWidth(c.ToString())) };
                 var zscii = ZsciiEncoder.CharToZscii(c);
                 if (zscii >= 0) _mem.WriteByte(ptr++, (byte)zscii);
             }

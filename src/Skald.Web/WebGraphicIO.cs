@@ -59,6 +59,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
 
     public int FontPixelWidth  => CellW;
     public int FontPixelHeight => CellH;
+    public int TextPixelWidth(string text) { var w = 0; foreach (var c in text) w += Adv(c, (int)_style); return w; }
     public bool ManualWindow0Scroll { get; set; }
     public bool AmigaInterpreter { get; set; } = Environment.GetEnvironmentVariable("SKALD_WEBGFX_INTERP") != "6";   // WinFrotz default (registry Interpreter\Number = 4)
     public Action<int>? NewlineObserver { get; set; }
