@@ -767,7 +767,12 @@ public sealed class ExecutionLoop
         TraceLog?.Invoke($"Op_SetWindow win={ops[0]}");
         return Continue();
     }
-    private Result<bool> Op_EraseWindow(ushort[] ops)  { _io.EraseWindow((short)ops[0]); Windows?.ResetLineCounts((short)ops[0] < 0 ? -1 : (short)ops[0]); return Continue(); }
+    private Result<bool> Op_EraseWindow(ushort[] ops)
+    {
+        var w = (short)ops[0];
+        if (w == -3 && _mem.Header.Version == 6 && Windows is not null) w = (short)Windows.ActiveWindow;   // Frotz winarg0: V6 -3 = current window
+        _io.EraseWindow(w); Windows?.ResetLineCounts(w < 0 ? -1 : w); return Continue();
+    }
     private Result<bool> Op_SetCursor(ushort[] ops)
     {
         if (ops.Length < 1) return Continue();
