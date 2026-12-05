@@ -310,11 +310,13 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         Trace($"EraseWindow {window}");
         if (window < 0)
         {
+            _w7Pieces.Clear();
             Fill(0, 0, PixW, PixH, Solid(_w[0].Bg));
             foreach (var x in _w) { x.CurX = x.LM; x.CurY = 0; }
             return;
         }
         if (window >= 8) return;
+        if (window == 7) _w7Pieces.Clear();
         var w = _w[window];
         Fill(w.X, w.Y, w.W, w.H, Solid(w.Bg));
         w.CurX = w.LM; w.CurY = 0;
@@ -371,6 +373,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     public void DrawPicture(int picNum, byte[]? pngData, int x, int y)
     {
         FlushWord();
+        Trace($"DrawPictureCall pic={picNum} win={_active} x={x} y={y} data={(pngData?.Length ?? -1)}");
         if (pngData is null || pngData.Length < 24) return;
         if (x >= 0x8000) x = 1;
         if (y >= 0x8000) y = 1;
@@ -383,16 +386,56 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         var py = y == 0 ? w.Y + w.CurY : w.Y + y - 1;
         // Palette handling must run on EVERY draw (indexed pictures update the shared screen palette), the
         // (possibly recoloured) RGBA is sent per draw when it differs from what the client already holds.
+        _paletteChanged = false;
         var prepared = ApplyAdaptivePalette(img, picNum) ?? RemapEgaKeyColours(img);
         if (PictureGamma) prepared = ApplyWinFrotzGamma(prepared);
+        Trace($"DrawPicture pic={picNum} win={_active} x={x} y={y} native={nw}x{nh} -> ({px},{py}) {sw}x{sh}");
+        EmitPicture(prepared, px, py, sw, sh);
+        // Shogun (no APal chunk): window-7 frame pieces (ornament pillars) are painted with the CURRENT shared palette
+        // (WinFrotz: gold in the menu, blue once the storm picture has loaded its palette) -> redraw them on a palette change.
+        if (IsShogun && _adaptive.Count == 0 && img.Indices is not null)
+        {
+            if (_active == 7)
+            {
+                if (x == 1 && y == 1) _w7Pieces.Clear();
+                _w7Pieces.Add((img, px, py, sw, sh));
+            }
+            else if (_paletteChanged)
+                foreach (var pc in _w7Pieces)
+                {
+                    var r = RecolourWithScreenPalette(pc.Img);
+                    if (PictureGamma) r = ApplyWinFrotzGamma(r);
+                    EmitPicture(r, pc.X, pc.Y, pc.W, pc.H);
+                }
+        }
+    }
+
+    /// <summary>Shogun: true when the game's own WinFrotz-style picture mapper applies (pic 3 also draws pic 59 at the right edge, pic 50 draws 61/62).</summary>
+    public bool IsShogun { get; set; }
+    private bool _paletteChanged;
+    private readonly List<(PngDecoder.PngImage Img, int X, int Y, int W, int H)> _w7Pieces = new();
+
+    private void EmitPicture(PngDecoder.PngImage prepared, int px, int py, int sw, int sh)
+    {
         var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(prepared.Pixels));
         if (!_sentPicKeys.Contains(key))
         {
             _sentPicKeys.Add(key);
             AddOp($"P\t{key}\t{prepared.Width}\t{prepared.Height}\t{Convert.ToBase64String(prepared.Pixels)}");
         }
-        Trace($"DrawPicture pic={picNum} win={_active} x={x} y={y} native={nw}x{nh} -> ({px},{py}) {sw}x{sh}");
         AddOp($"D\t{key}\t{px}\t{py}\t{sw}\t{sh}");
+    }
+
+    private PngDecoder.PngImage RecolourWithScreenPalette(PngDecoder.PngImage img)
+    {
+        var p = new byte[img.Pixels.Length];
+        for (var i = 0; i < img.Indices!.Length; i++)
+        {
+            if (img.Pixels[i * 4 + 3] == 0) continue;
+            var c = _screenPalette[img.Indices[i] & 15];
+            p[i * 4] = (byte)(c >> 16); p[i * 4 + 1] = (byte)(c >> 8); p[i * 4 + 2] = (byte)c; p[i * 4 + 3] = 255;
+        }
+        return new PngDecoder.PngImage(img.Width, img.Height, p);
     }
 
     private readonly HashSet<string> _sentPicKeys = new();
@@ -427,7 +470,11 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     {
         var n = Math.Min(16, img.Palette!.Length / 3);
         for (var i = 0; i < n; i++)
-            _screenPalette[i] = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+        {
+            var nc = (uint)((img.Palette[i * 3] << 16) | (img.Palette[i * 3 + 1] << 8) | img.Palette[i * 3 + 2]);
+            if (_screenPalette[i] != nc) _paletteChanged = true;
+            _screenPalette[i] = nc;
+        }
     }
 
     private static PngDecoder.PngImage RemapEgaKeyColours(PngDecoder.PngImage img)

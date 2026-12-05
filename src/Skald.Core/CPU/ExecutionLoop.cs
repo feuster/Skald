@@ -1256,9 +1256,27 @@ public sealed class ExecutionLoop
         var y = ops.Length > 1 ? (int)ops[1] : 0;
         var x = ops.Length > 2 ? (int)ops[2] : 0;
         if (_io is Skald.IO.IGraphicIO g)
-            g.DrawPicture(picNum, GetPictureData?.Invoke(picNum), x, y);
+        {
+            var data = GetPictureData?.Invoke(picNum);
+            // Frotz screen.c z_draw_picture picture mapper (Shogun, Amiga release split into several MCGA pictures):
+            // pic 50 = top picture, 61/62 = left/right borders below it; pic 3 (left pillar) additionally draws pic 59 at the right edge.
+            if (ShogunPictureMap && picNum == 50 && GetPictureDims?.Invoke(50) is { } d50 && GetPictureDims?.Invoke(62) is { } d62)
+            {
+                g.DrawPicture(61, GetPictureData?.Invoke(61), x, y + d50.h);
+                g.DrawPicture(62, GetPictureData?.Invoke(62), x + d50.w - d62.w, y + d50.h);
+            }
+            g.DrawPicture(picNum, data, x, y);
+            if (ShogunPictureMap && picNum == 3 && GetPictureDims?.Invoke(59) is { } d59)
+            {
+                var sw = _mem.ReadWord(0x22).OrDefault(0);
+                if (sw > 0) g.DrawPicture(59, GetPictureData?.Invoke(59), sw - d59.w + 1, y);
+            }
+        }
         return Continue();
     }
+
+    /// <summary>Shogun (V6, Amiga release): apply Frotz's picture mapper (pic 3 -> also pic 59 at the right edge; pic 50 -> 61/62).</summary>
+    public bool ShogunPictureMap { get; set; }
 
     // EXT 0x06 — picture_data picture array -> (branch)
     private Result<bool> Op_PictureData(ushort[] ops)

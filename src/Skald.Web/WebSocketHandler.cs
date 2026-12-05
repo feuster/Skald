@@ -201,6 +201,12 @@ public sealed class WebSocketHandler
     {
         if (machine is not GraphicMachine gm) return;
 
+        if (gameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase))
+        {
+            gm.ShogunPictureMap = true;
+            if (io is WebGraphicIO wgio) wgio.IsShogun = true;
+        }
+
         var opTracePath = Environment.GetEnvironmentVariable("SKALD_WEBGFX_TRACE");
         if (opTracePath is not null && Environment.GetEnvironmentVariable("SKALD_TRACE_OPS") == "1")
             gm.TraceLog = s => { try { File.AppendAllText(opTracePath, "OP " + s + "\n"); } catch { } };

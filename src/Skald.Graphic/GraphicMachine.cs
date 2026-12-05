@@ -44,6 +44,13 @@ public sealed class GraphicMachine : MachinePluginBase
     public void SetSoundPlayer(ISoundPlayer sound)                 => _sound = sound;
     public void SetBlorbResources(Skald.Sound.BlorbResourceMap b)  => _blorb = b;
 
+    private bool _shogunPictureMap;
+    /// <summary>Shogun (Amiga release): Frotz picture mapper (pic 3 also draws pic 59 at the right edge, pic 50 -> 61/62).</summary>
+    public bool ShogunPictureMap
+    {
+        get => _shogunPictureMap;
+        set { _shogunPictureMap = value; if (_loop is not null) _loop.ShogunPictureMap = value; }
+    }
     private Action<string>? _traceLog;
 
     /// <summary>
@@ -116,6 +123,7 @@ public sealed class GraphicMachine : MachinePluginBase
         _loop       = new ExecutionLoop(_mem, _stack, _dispatcher, _objects,
                                         _text, _dict, _io, _sound);
         _loop.TraceLog = _traceLog;
+        _loop.ShogunPictureMap = _shogunPictureMap;
         _undoStack.Clear();
         _loop.OnSaveUndo = () =>
         {
