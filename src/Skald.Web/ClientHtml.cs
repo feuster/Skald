@@ -516,13 +516,15 @@ document.addEventListener('keydown', e => {
   if (charMode) {
     let ch = null;
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ch = e.key;
-    else if (e.key === 'Enter')     ch = '\r';
+    else if (e.key === 'Enter')     ch = '\n';   // CharToZscii: '\n' -> 13 ('\r' has no mapping)
     else if (e.key === ' ')         ch = ' ';
     else if (e.key === 'Escape')    ch = '\x1b';
     else if (e.key === 'Backspace') ch = '\x08';
     else if (e.key === 'Delete')    ch = '\x7f';
-    else if (e.key === 'ArrowUp')   ch = '\x1b[A';
-    else if (e.key === 'ArrowDown') ch = '\x1b[B';
+    else if (e.key === 'ArrowUp')   ch = '\u0081';   // ZSCII cursor keys 129-132 (wie TerminalApp.KeyToReadChar)
+    else if (e.key === 'ArrowLeft')  ch = '\u0083';
+    else if (e.key === 'ArrowRight') ch = '\u0084';
+    else if (e.key === 'ArrowDown') ch = '\u0082';
     if (ch !== null) { e.preventDefault(); charMode = false; submitInput(ch); }
     return;
   }
@@ -563,6 +565,7 @@ mobileInp.addEventListener('input', () => {
 });
 mobileInp.addEventListener('keydown', e => {
   if (!inputEnabled) return;
+  if (charMode) return;   // Char-Modus: der document-Handler sendet die Taste (sonst ging bei Enter inputBuf='' raus)
   if (e.key === 'Enter') { submitInput(inputBuf); e.preventDefault(); }
 });
 

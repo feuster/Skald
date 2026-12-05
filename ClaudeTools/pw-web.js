@@ -18,6 +18,9 @@ const { chromium } = require(root);
   let i = 0;
   for (const c of cmds.split(';;').filter(x => x !== undefined && cmds !== '')) {
     i++;
+    if (c === '<state>') { console.log(JSON.stringify(await p.evaluate(() => ({ inputEnabled, charMode, gfxReq: gfxReq && gfxReq.mode })))); continue; }
+    if (c.startsWith('<c:')) { const [x, y] = c.slice(3, -1).split(',').map(Number); await p.mouse.click(x, y); await p.waitForTimeout(+wait); await p.screenshot({ path: path.join(out, `s${i}.png`) }); console.log(`s${i}: click `+c); continue; }
+    if (c.startsWith('<k:')) { await p.keyboard.press(c.slice(3, -1)); await p.waitForTimeout(+wait); await p.screenshot({ path: path.join(out, `s${i}.png`) }); console.log(`s${i}: key ${c}`); continue; }
     await p.evaluate(async ([c, port]) => {
       await fetch('/gfx-cmd', { method: 'POST', body: c === '<e>' ? '' : (c === '' ? ' ' : c) });
     }, [c, port]);
@@ -27,5 +30,7 @@ const { chromium } = require(root);
   }
   await b.close();
 })();
+
+
 
 
