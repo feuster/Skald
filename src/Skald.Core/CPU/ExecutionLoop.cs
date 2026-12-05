@@ -793,14 +793,16 @@ public sealed class ExecutionLoop
         Windows?.SetCursor(row, col);
         return Continue();
     }
-    private ushort _userTextStyle;
+    // V6: Frotz haelt set_text_style je Fenster (cwp->style) und stellt es bei set_window wieder her (Shogun: Reverse der Statuszeile darf nicht in Fenster 0 durchschlagen).
+    private readonly ushort[] _userTextStyle = new ushort[8];
+    private int StyleWin => _mem.Header.Version == 6 && Windows is not null ? Math.Clamp(Windows.Active, 0, 7) : 0;
     // Bug #98: Frotz refresh_text_style = set_text_style OR window prop 10 of the active window (bold room heading).
     private void ApplyTextStyle()
     {
         var ws = Windows is null ? 0 : Windows.Get(Windows.Active, Skald.Graphics.WindowManager.P_TEXT_STYLE);
-        _io.SetTextStyle((TextStyle)(_userTextStyle | (ushort)(ws & 0xF)));
+        _io.SetTextStyle((TextStyle)(_userTextStyle[StyleWin] | (ushort)(ws & 0xF)));
     }
-    private Result<bool> Op_SetTextStyle(ushort[] ops) { _userTextStyle = ops[0]; ApplyTextStyle(); return Continue(); }
+    private Result<bool> Op_SetTextStyle(ushort[] ops) { _userTextStyle[StyleWin] = ops[0]; ApplyTextStyle(); return Continue(); }
     private Result<bool> Op_InputStream(ushort[] ops)
     {
         // input_stream number (§10.3)
