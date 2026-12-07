@@ -20,3 +20,85 @@ n
 e
 n
 put sceptre in cauldron
+# STEP 2+3: T-Square und Violine (Zufall per SKALD_RANDOM_SEED=1; Befehlszahl nicht aendern, sonst verschiebt sich der Jester)
+s
+w
+s
+s
+sit on throne
+snap fingers
+get up
+s
+get candle
+n
+n
+n
+n
+ring doorbell
+time
+n
+nw
+nw
+u
+turn wheel
+d
+nw
+nw
+ne
+se
+e
+e
+s
+open package
+take perch
+take pigeon
+n
+e
+drop perch
+u
+u
+u
+yawn
+yawn
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+u
+s
+take t-square
+drop pigeon
+@until FrobozzCo HQ : get pigeon
+d
+s
+get on stand
+get off stand
+take violin
+drop pigeon
+@until FrobozzCo HQ : get pigeon
+get perch
+w
+w
+w
+nw
+sw
+se
+se
+se
+se
+s
+e
+put t-square in cauldron
+drop perch
+put violin in cauldron
+i

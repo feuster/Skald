@@ -64,11 +64,15 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     [Fact]
-    public void ZorkZero_Walkthrough_Prolog_und_Schritt1()
+    public void ZorkZero_Walkthrough_Prolog_bis_Schritt3()
     {
         var cmds = Walkthrough();
         if (Find("ZorkZero.z6") is null || cmds is null) { _out.WriteLine("SKIP"); return; }
-        var (t, err, _) = Play(cmds);
+        var old = Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED");
+        Environment.SetEnvironmentVariable("SKALD_RANDOM_SEED", "1");       // Jester/Taube deterministisch
+        string t; string? err;
+        try { (t, err, _) = Play(cmds); }
+        finally { Environment.SetEnvironmentVariable("SKALD_RANDOM_SEED", old); }
         var flat = Regex.Replace(t, @"\s+", " ");
         Assert.Equal("line", err);   // alle Befehle verbraucht, kein Eingabe-Mismatch (Tasten "!x" = "[Hit any key to continue.]")
         Assert.Contains("Show me the one responsible for the statue", flat);       // Prolog: Megaboz erscheint
@@ -77,6 +81,12 @@ public sealed class ZorkZeroWalkthroughTests
         Assert.Contains("You pick up the sceptre. [Your score has just gone up by 12.", flat);   // Schritt 1: Zepter
         Assert.Contains("the sceptre vanishes amidst the vapors", flat);             // ... in den Kessel
         Assert.Contains("[Your score has just gone up by 5.]", flat);
+        Assert.Contains("The portcullis creaks open", flat);                        // Schritt 2: Jester-Raetsel
+        Assert.Contains("sleeping bedbug disappears", flat);
+        Assert.Contains("You pick up the T-square. [Your score has just gone up by 12.", flat);
+        Assert.Contains("You pick up the fancy violin. [Your score has just gone up by 12.", flat);
+        Assert.Contains("the T-square vanishes amidst the vapors", flat);
+        Assert.Contains("the fancy violin vanishes amidst the vapors", flat);       // Schritt 3
     }
 
     [Fact]
