@@ -123,3 +123,6 @@ sdk/
 /tmp_*.png
 
 ClaudeTools/webshots/
+
+# Vendored SharpScaler packages (see nuget.config)
+!libs/nuget/*.nupkg

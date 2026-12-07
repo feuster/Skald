@@ -20,8 +20,7 @@
   "graphics": {
     "mode": "auto",
     "sixelColorLevels": 6,
-    "scale2x": false,
-    "xbrz": false,
+    "scaler": "off",
     "frameOverlay": true
   }
 }

@@ -8,6 +8,31 @@ using Skald.Terminal;
 using Skald.Web;
 using Spectre.Console;
 
+// -h / --help: print usage and exit (before any relaunch, so the text stays in the calling console).
+if (args.Any(a => a is "-h" or "--help" or "-?" or "/?"))
+{
+    Console.WriteLine("""
+        Skald - Z-Machine interpreter (Z-Machine Standard 1.1)
+
+        Usage: Skald [options]
+
+        Options:
+          --story <file>      Terminal mode: start a story directly, skipping the menu
+                              (file name inside the GAME folder, or a path)
+          --web               Run the web interface instead of the terminal UI
+          --port <number>     Web server port (default 5000; a free port is used if it is busy)
+          --lang <code>       UI language: en, de (default: system language)
+          --theme <name>      default, dark, infocom, amber, green, paper, solarized
+          --graphics <mode>   Terminal picture rendering: auto, sixel, halfBlock
+          --scaler <name>     Pixel-art picture scaler (terminal and web):
+                              off, scale2x, mmpx, scalefx, depixel, hqx, xbrz
+          --no-restart        Do not relaunch in Windows Terminal when Sixel is unavailable
+          -h, --help, -?      Show this help
+
+        CLI options override config.json for this run only.
+        """);
+    return;
+}
 // Not in a Sixel-capable terminal (e.g. started by double click -> conhost): restart in Windows Terminal if available.
 if (TerminalRelauncher.TryRelaunchInSixelTerminal(args)) return;
 
@@ -18,8 +43,7 @@ string? lang   = null;
 string? theme  = null;
 string? graphicsMode = null;
 string? storyFile = null;
-bool? scale2x = null;
-bool? xbrz = null;
+string? scaler = null;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -27,10 +51,7 @@ for (var i = 0; i < args.Length; i++)
     if (args[i] == "--lang"     && i + 1 < args.Length) { lang  = args[i + 1]; i++; }
     if (args[i] == "--theme"    && i + 1 < args.Length) { theme = args[i + 1]; i++; }
     if (args[i] == "--graphics" && i + 1 < args.Length) { graphicsMode = args[i + 1]; i++; }
-    if (args[i] == "--scale2x")    { scale2x = true; xbrz = false; }   // scale2x and xbrz are mutually exclusive: last one given wins
-    if (args[i] == "--no-scale2x") scale2x = false;
-    if (args[i] == "--xbrz")       { xbrz = true; scale2x = false; }
-    if (args[i] == "--no-xbrz")    xbrz = false;
+    if (args[i] == "--scaler"   && i + 1 < args.Length) { scaler = args[i + 1]; i++; }   // off|scale2x|mmpx|scalefx|depixel|hqx|xbrz
     if (args[i] == "--story"    && i + 1 < args.Length) { storyFile = args[i + 1]; i++; }
 }
 
@@ -48,11 +69,7 @@ if (theme is not null) config.Theme    = theme;
 if (graphicsMode is not null &&
     Enum.TryParse<GraphicsMode>(graphicsMode, ignoreCase: true, out var gm))
     config.Graphics.Mode = gm;
-if (scale2x is not null) config.Graphics.Scale2x = scale2x.Value;
-if (xbrz is not null) config.Graphics.XBrz = xbrz.Value;
-// Scale2x and xBRZ are mutually exclusive: a CLI request for one switches the other off; both on in config.json -> xBRZ wins.
-if (scale2x == true) config.Graphics.XBrz = false;
-if (config.Graphics.XBrz) config.Graphics.Scale2x = false;
+if (scaler is not null) config.Graphics.Scaler = Skald.Sound.PictureScaler.Normalize(scaler);
 
 // ── Banner ────────────────────────────────────────────────────────────────────
 // Apply theme before any output so the banner already uses the right colours.
@@ -83,6 +100,7 @@ if (webMode)
         GameDirectory   = dirs.GamePath,
         SaveDirectory   = dirs.SavePath,
         AllowGameColors = config.AllowGameColors,
+        Scaler          = config.Graphics.Scaler,
         Localizer       = localizer,
     };
 
@@ -155,6 +173,9 @@ if (webMode)
             Theme:         loc.T("Settings.ColTheme"),
             Language:      loc.T("Settings.ColLanguage"),
             LangSystem:    loc.T("Settings.LangSystem"),
+            Scaler:        loc.T("Settings.ColScaler"),
+            ScalerDefault: loc.T("Settings.ScalerDefault"),
+            FontRestart:   loc.T("Settings.FontRestart"),
             SlotName:      loc.T("Dialog.SlotName"),
             ExistingSlots: loc.T("Dialog.SaveChooseSlot"),
             NoSavesFound:  loc.T("Dialog.NoSaveFiles"));

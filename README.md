@@ -25,6 +25,26 @@ tradition - long before any of it was written down. Like its namesake, Skald rea
 them to life on screen. The name also pays quiet tribute to Infocom's interactive text adventures, works of craft that
 deserve to be heard again.
 
-## Third-Party-Lizenzen
+## Usage
 
-Der optionale xBRZ-Scaler (`Skald.Sound/XBrz.cs`) ist ein Port von Zenjus xBRZ und steht unter GPLv3. Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+```
+Skald [options]
+
+  --story <file>      Terminal mode: start a story directly, skipping the menu
+                      (file name inside the GAME folder, or a path)
+  --web               Run the web interface instead of the terminal UI
+  --port <number>     Web server port (default 5000; a free port is used if it is busy)
+  --lang <code>       UI language: en, de (default: system language)
+  --theme <name>      default, dark, infocom, amber, green, paper, solarized
+  --graphics <mode>   Terminal picture rendering: auto, sixel, halfBlock
+  --scaler <name>     Pixel-art picture scaler (terminal and web):
+                      off, scale2x, mmpx, scalefx, depixel, hqx, xbrz
+  --no-restart        Do not relaunch in Windows Terminal when Sixel is unavailable
+  -h, --help, -?      Show the help
+```
+
+Command-line options override `config.json` for the current run only.
+
+## Third-party licenses
+
+Picture scaling uses the [SharpScaler](https://github.com/feuster/SharpScaler) library. Its xBRZ part (a port of Zenju's xBRZ) is licensed under the GPLv3, so Skald binaries that include it are distributed under GPLv3-compatible terms. Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

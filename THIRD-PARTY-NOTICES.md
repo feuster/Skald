@@ -1,19 +1,16 @@
 # Third-Party Notices
 
-## xBRZ (Skald.Sound/XBrz.cs)
+## SharpScaler (pixel-art picture scalers)
 
-`src/Skald.Sound/XBrz.cs` is a C# port of the xBRZ "scale by rules" upscaler.
+Skald uses [SharpScaler](https://github.com/feuster/SharpScaler) 1.0.0 (package `SharpScaler.All`) for the optional
+picture scalers (Scale2x, MMPX, ScaleFX, Depixelizing, hqx, xBRZ). The packages are vendored in `libs/nuget/`
+(see `nuget.config`) because SharpScaler is not published on nuget.org.
 
-- Original: xBRZ by Zenju, part of the HqMAME project
-- Copyright (C) Zenju (zenju AT gmx DOT de) - All Rights Reserved
-- License: GNU General Public License v3 (http://www.gnu.org/licenses/gpl-3.0), with the author's additional MAME linking exception (see header of the reference sources)
-- Sources: https://sourceforge.net/projects/xbrz/ and https://github.com/janisozaur/xbrz
-- Local reference copy: `docs/xbrz/` (`xbrz.cpp`, `xbrz.h`, `config.h`, `License.txt`)
+- `SharpScaler` (core algorithms): MIT
+- `SharpScaler.Hqx`: LGPL
+- `SharpScaler.Xbrz` (port of xBRZ by Zenju, HqMAME project): GNU General Public License v3
 
-The port is a derivative work and is therefore subject to the GPLv3. Distributing Skald binaries that include
-`XBrz.cs` requires that the combined work is made available under GPLv3-compatible terms (including source).
-The additional MAME exception of the original does not apply to Skald.
+Credits and licence details of the individual algorithms are listed in the SharpScaler repository.
 
-## Scale2x (Skald.Sound/Scale2x.cs)
-
-Implementation of the Scale2x algorithm (https://www.scale2x.it/algorithm), documented in `docs/Scale2x.txt`.
+Because `SharpScaler.All` includes the GPLv3 xBRZ part, distributing Skald binaries requires that the combined work is
+made available under GPLv3-compatible terms (including source).

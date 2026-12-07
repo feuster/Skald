@@ -15,8 +15,17 @@ namespace Skald.Web;
 /// </summary>
 public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
 {
-    public const int CellW = 7, CellH = 17;          // WinFrotz: GetCharWidth('0') of Consolas 13px / line height of Segoe UI 13px
-    private const int Cols = 252, Rows = 65;         // canvas 1764 x 1105 (Reso aspect 1.6, erf 5.5125)
+    /// <summary>Default canvas font size in px (WinFrotz uses 13; 20 reads much better on a 1764 px wide canvas).</summary>
+    public const int DefaultFontPx = 20;
+
+    /// <summary>Canvas font size in px (8-40), chosen by the client's font-size setting when the game starts.</summary>
+    public int FontPx { get; private set; }
+    // Cell size scales with the font (13px = WinFrotz 7 x 17: Consolas '0' width / Segoe UI line height); the canvas stays ~1764 x 1105
+    // (Reso aspect 1.6, erf 5.5125), so a bigger font means fewer columns/rows, not a bigger canvas.
+    public int CellW { get; private set; }
+    public int CellH { get; private set; }
+    private int Cols { get; set; }
+    private int Rows { get; set; }
 
     private sealed class Win
     {
@@ -40,13 +49,24 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private string _runFg = "", _runBg = "";
 
     private int[] _roman = Array.Empty<int>(), _bold = Array.Empty<int>();
-    private int   _other = CellW;
+    private int   _other;
     private readonly ManualResetEventSlim _metricsReady = new(false);
     private static readonly string? TracePath = Environment.GetEnvironmentVariable("SKALD_WEBGFX_TRACE");
 
     public WebGraphicIO(WebSocket ws) : base(ws)
     {
         for (var i = 0; i < _w.Length; i++) _w[i] = new Win();
+        SetFontPx(DefaultFontPx);
+    }
+
+    /// <summary>Sets the canvas font size (clamped to 8-40) and the derived cell/screen geometry. Call before the story boots.</summary>
+    public void SetFontPx(int fontPx)
+    {
+        FontPx = Math.Clamp(fontPx, 8, 40);
+        CellW = (int)Math.Round(7.0 * FontPx / 13);
+        CellH = (int)Math.Round(17.0 * FontPx / 13);
+        Cols = 1764 / CellW; Rows = 1105 / CellH;
+        _other = CellW;
         _w[0].W = PixW; _w[0].H = PixH;
     }
 
@@ -64,8 +84,8 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     public bool AmigaInterpreter { get; set; } = Environment.GetEnvironmentVariable("SKALD_WEBGFX_INTERP") != "6";   // WinFrotz default (registry Interpreter\Number = 4)
     public Action<int>? NewlineObserver { get; set; }
 
-    private static int PixW => Cols * CellW;
-    private static int PixH => Rows * CellH;
+    private int PixW => Cols * CellW;
+    private int PixH => Rows * CellH;
 
     public void SetPictureReference(int resoWidth, int resoHeight)
     {
@@ -415,14 +435,29 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private bool _paletteChanged;
     private readonly List<(PngDecoder.PngImage Img, int X, int Y, int W, int H)> _w7Pieces = new();
 
+    /// <summary>Pixel-art scaler for pictures (SharpScaler family id, <see cref="PictureScaler.Off"/> = none); the client scales the remainder to the target size.</summary>
+    public string Scaler { get; set; } = PictureScaler.Off;
+    private readonly Dictionary<string, (PngDecoder.PngImage Img, string Key)> _scaledPics = new();
+
     private void EmitPicture(PngDecoder.PngImage prepared, int px, int py, int sw, int sh)
     {
-        var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(prepared.Pixels));
-        if (!_sentPicKeys.Contains(key))
+        var src = prepared;
+        string key;
+        if (Scaler != PictureScaler.Off)
         {
-            _sentPicKeys.Add(key);
-            AddOp($"P\t{key}\t{prepared.Width}\t{prepared.Height}\t{Convert.ToBase64String(prepared.Pixels)}");
+            // Scaling is deterministic per (picture, target size): cache it, the scalers can be slow.
+            var ck = $"{Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(prepared.Pixels))}|{Scaler}|{sw}x{sh}";
+            if (!_scaledPics.TryGetValue(ck, out var s))
+            {
+                var img = PictureScaler.Apply(prepared, Scaler, sw, sh);
+                _scaledPics[ck] = s = (img, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(img.Pixels)));
+                Trace($"Scaler {Scaler} {prepared.Width}x{prepared.Height} -> {img.Width}x{img.Height} (target {sw}x{sh})");
+            }
+            (src, key) = s;
         }
+        else key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(prepared.Pixels));
+        if (_sentPicKeys.Add(key))
+            AddOp($"P\t{key}\t{src.Width}\t{src.Height}\t{Convert.ToBase64String(src.Pixels)}");
         AddOp($"D\t{key}\t{px}\t{py}\t{sw}\t{sh}");
     }
 

@@ -89,7 +89,7 @@ Geladen aus `DATA/config.json`.
   "expandAbbreviations": false,
   "allowGameColors": true,
   "sound": { "enabled": true, "volume": 80 },
-  "graphics": { "mode": "auto", "sixelColorLevels": 6, "scale2x": false, "xbrz": false, "frameOverlay": true }
+  "graphics": { "mode": "auto", "sixelColorLevels": 6, "scaler": "off", "frameOverlay": true }
 }
 ```
 
@@ -218,8 +218,7 @@ Erbt `ClassicMachine(version: 5)`, überschreibt `Version` → 8, PackingFactor=
 
 **Modus-Auswahl** (`TerminalGraphicIO.ShouldUseSixel()`), Priorität:
 1. `config.json` `"graphics":{"mode":...}` bzw. CLI `--graphics auto|sixel|halfBlock`
-   Scale2x (scale2x.it, `Skald.Sound.Scale2x`): `graphics.scale2x` (Default false), CLI `--scale2x` / `--no-scale2x`, Settings-Menü "Scale2x-Grafik"; greift in `RenderSixel` vor dem Stretch (nur Upscales, keine Icons)
-   xBRZ (Zenju, `Skald.Sound.XBrz`, GPLv3-Port, Referenz in `docs/xbrz/`, Lizenz siehe `THIRD-PARTY-NOTICES.md`): `graphics.xbrz` (Default false), CLI `--xbrz` / `--no-xbrz`, Settings-Menü "xBRZ-Grafik"; ein Pass mit dem größten ganzzahligen Faktor 2-6 (Rest per Resize), blendet Kanten (neue Zwischenfarben, Sixel quantisiert danach); schließt sich mit Scale2x gegenseitig aus: Umschalter und CLI-Flag (`--xbrz` / `--scale2x`, das zuletzt genannte gilt) schalten den jeweils anderen aus; stehen in config.json beide auf true, gewinnt xBRZ
+    Bild-Scaler (Bibliothek SharpScaler, `Skald.Sound.PictureScaler`; Lizenz siehe `THIRD-PARTY-NOTICES.md`): `graphics.scaler` = `off` (Default) / `scale2x` / `mmpx` / `scalefx` / `depixel` / `hqx` / `xbrz`, CLI `--scaler <id>`, Settings-Menü "Bild-Scaler" (Unterliste mit allen Scalern). Ein Pass mit dem größten ganzzahligen Faktor <= Zielverhältnis (Familie ohne so kleinen Faktor, z. B. ScaleFX: kleinster Faktor bis zum nächsten Integer; Depixel max. 4x; unter Verhältnis 1,5 kein Pass), Rest per Resize. Greift im Terminal in `RenderSixel` vor dem Stretch und im Web (nur V6-Canvas) serverseitig in `WebGraphicIO.EmitPicture` (Cache je Bild+Zielgröße); Web-Einstellung "Picture scaler" im Settings-Dialog (localStorage `sk_scaler`, wird mit `load` gesendet und per Command `scaler` live gewechselt; wirkt nur auf danach gezeichnete Bilder). Alte Config-Keys `scale2x`/`xbrz` werden beim Laden nach `scaler` migriert. Pakete liegen in `libs/nuget/` (`nuget.config`), da SharpScaler nicht auf nuget.org ist.
    Frame-Overlay (nur Journey, Sixel): `graphics.frameOverlay` (Default true) zeichnet Rahmenlinien (1 px), Spaltenbalken (3 px) und die Menue-Auswahl (invertiert) als Sixel-Overlay statt Textglyphen; `false` oder Env `SKALD_FRAME_BG=0` = alter Glyph-Stand; Code `FrameOverlay.cs`
 2. Bei `"auto"` (Default): `SixelCapability.Detect()` — Heuristik über Env-Variablen:
    - **`WT_SESSION` gesetzt → Sixel.** Windows Terminal hat Sixel-Support in Preview 1.22

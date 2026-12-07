@@ -67,14 +67,21 @@ public sealed class GraphicsConfig
     [JsonPropertyName("sixelColorLevels")]
     public int SixelColorLevels { get; set; } = 6;
 
-    /// <summary>Scale2x pixel-art upscaling (scale2x.it) of pictures before the Sixel stretch. Default off.</summary>
+    /// <summary>
+    /// Pixel-art upscaler for pictures (SharpScaler library), terminal and web: "off" (default), "scale2x", "mmpx",
+    /// "scalefx", "depixel", "hqx" or "xbrz". Unknown values count as "off".
+    /// </summary>
+    [JsonPropertyName("scaler")]
+    public string Scaler { get; set; } = "off";
+
+    // Legacy keys (built-in Scale2x/xBRZ, removed): read once so an old config.json keeps its choice; never written back.
     [JsonPropertyName("scale2x")]
-    public bool Scale2x { get; set; } = false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyScale2x { get => null; set { if (value == true && Scaler == "off") Scaler = "scale2x"; } }
 
-    /// <summary>xBRZ pixel-art upscaling (factor 2-6, blends edges) of pictures before the Sixel stretch. Default off; takes precedence over Scale2x.</summary>
     [JsonPropertyName("xbrz")]
-    public bool XBrz { get; set; } = false;
-
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyXBrz { get => null; set { if (value == true) Scaler = "xbrz"; } }
     /// <summary>Journey: Rahmenlinien, Spaltenbalken und Menue-Auswahl als Sixel-Overlay statt Textglyphen (nur mit Sixel-Ausgabe). Default an.</summary>
     [JsonPropertyName("frameOverlay")]
     public bool FrameOverlay { get; set; } = true;

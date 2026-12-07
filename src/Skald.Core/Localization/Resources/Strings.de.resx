@@ -77,10 +77,11 @@
   <data name="Settings.ColVolume"       xml:space="preserve"><value>Lautst&#228;rke</value></data>
   <data name="Settings.ColUndoSlots"    xml:space="preserve"><value>Undo-Slots</value></data>
   <data name="Settings.ColGameColors"   xml:space="preserve"><value>Spielfarben</value></data>
-  <data name="Settings.ColScale2x"      xml:space="preserve"><value>Scale2x-Grafik</value></data>
-  <data name="Settings.ToggleScale2x"   xml:space="preserve"><value>Scale2x-Grafik umschalten</value></data>
-  <data name="Settings.ColXBrz"        xml:space="preserve"><value>xBRZ-Grafik</value></data>
-  <data name="Settings.ToggleXBrz"     xml:space="preserve"><value>xBRZ-Grafik umschalten</value></data>
+  <data name="Settings.ColScaler"       xml:space="preserve"><value>Bild-Scaler</value></data>
+  <data name="Settings.SetScaler"       xml:space="preserve"><value>Bild-Scaler w&#228;hlen</value></data>
+  <data name="Settings.ChangeScaler"    xml:space="preserve"><value>Bild-Scaler:</value></data>
+  <data name="Settings.ScalerDefault"   xml:space="preserve"><value>(Server-Standard)</value></data>
+  <data name="Settings.FontRestart"      xml:space="preserve"><value>Schriftgr&#246;&#223;en&#228;nderung gilt f&#252;r die Bildansicht erst nach Neustart des Spiels.</value></data>
   <data name="Settings.ColFrameOverlay" xml:space="preserve"><value>Journey-Rahmen-Overlay</value></data>
   <data name="Settings.ToggleFrameOverlay" xml:space="preserve"><value>Journey-Rahmen-Overlay umschalten</value></data>
   <data name="Settings.ColErrorLevel"   xml:space="preserve"><value>Fehlerbehandlung</value></data>

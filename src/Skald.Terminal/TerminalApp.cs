@@ -106,8 +106,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColVolume"),     $"{_config.Sound.Volume}");
             table.AddRow(_loc.T("Settings.ColUndoSlots"),  $"{_config.UndoSlots}");
             table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
-            table.AddRow(_loc.T("Settings.ColScale2x"),    _config.Graphics.Scale2x ? on : off);
-            table.AddRow(_loc.T("Settings.ColXBrz"),       _config.Graphics.XBrz ? on : off);
+            table.AddRow(_loc.T("Settings.ColScaler"),     _config.Graphics.Scaler == Skald.Sound.PictureScaler.Off ? off : $"[green]{Skald.Sound.PictureScaler.DisplayName(_config.Graphics.Scaler)}[/]");
             table.AddRow(_loc.T("Settings.ColFrameOverlay"), _config.Graphics.FrameOverlay ? on : off);
             table.AddRow(_loc.T("Settings.ColTheme"),      _config.Theme);
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
@@ -119,8 +118,7 @@ public sealed class TerminalApp
             var setVolume    = _loc.T("Settings.SetVolume");
             var setUndo      = _loc.T("Settings.SetUndoSlots");
             var toggleColors = _loc.T("Settings.ToggleColors");
-            var toggleScale2x = _loc.T("Settings.ToggleScale2x");
-            var toggleXBrz   = _loc.T("Settings.ToggleXBrz");
+            var setScaler    = _loc.T("Settings.SetScaler");
             var toggleFrame  = _loc.T("Settings.ToggleFrameOverlay");
             var setTheme     = _loc.T("Settings.SetTheme");
             var setError     = _loc.T("Settings.SetErrorLevel");
@@ -132,7 +130,7 @@ public sealed class TerminalApp
                     .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
                     .HighlightStyle(new Style(Color.Cyan1))
                     .AddChoices(toggleSound, setVolume, setUndo,
-                                toggleColors, toggleScale2x, toggleXBrz, toggleFrame, setTheme, setError, setLang, back));
+                                toggleColors, setScaler, toggleFrame, setTheme, setError, setLang, back));
 
             if (action == back) break;
 
@@ -165,15 +163,17 @@ public sealed class TerminalApp
                 // re-check AllowGameColors. From the menu there is no running game,
                 // but the config is persisted and takes effect on next launch.
             }
-            else if (action == toggleScale2x)
+            else if (action == setScaler)
             {
-                _config.Graphics.Scale2x = !_config.Graphics.Scale2x;   // persisted; applies to next rendered picture (exclusive with xBRZ)
-                if (_config.Graphics.Scale2x) _config.Graphics.XBrz = false;
-            }
-            else if (action == toggleXBrz)
-            {
-                _config.Graphics.XBrz = !_config.Graphics.XBrz;   // persisted; applies to next rendered picture (exclusive with Scale2x)
-                if (_config.Graphics.XBrz) _config.Graphics.Scale2x = false;
+                // All SharpScaler families in one sub-list; persisted, applies to the next rendered picture (terminal and web).
+                var offLabel = _loc.T("Settings.Off");
+                var names = Skald.Sound.PictureScaler.Families.ToDictionary(f => f.DisplayName, f => f.Id);
+                var chosenScaler = AnsiConsole.Prompt(
+                    new SelectionPrompt<string>()
+                        .Title($"[cyan]{_loc.T("Settings.ChangeScaler")}[/]")
+                        .HighlightStyle(new Style(Color.Cyan1))
+                        .AddChoices(new[] { offLabel }.Concat(names.Keys)));
+                _config.Graphics.Scaler = chosenScaler == offLabel ? Skald.Sound.PictureScaler.Off : names[chosenScaler];
             }
             else if (action == toggleFrame)
             {

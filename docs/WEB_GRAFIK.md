@@ -31,6 +31,7 @@ Der Server blockiert beim ersten proportionalen Text bis zu 3 s darauf (Fallback
 
 ## 2. Masse (aus dem WinFrotz-Quelltext `ClaudeTools/WindowsFrotz/src` abgeleitet)
 - WinFrotz: Segoe UI + Consolas, Font Size 10 pt @ 96 DPI = 13 px; Zeilenhoehe 17, Fixed-Zeichenbreite 7 (`FrotzWnd::CreateFonts`).
+- **Schriftgroesse (Skald-Abweichung von WinFrotz):** Default 20 px (`WebGraphicIO.DefaultFontPx`), statt 13 px. Der Client sendet die Einstellung "Schriftgroesse" mit `load` (`fontPx`, 8-40); der Server skaliert Zellgroesse (13 px = 7 x 17) proportional und haelt die Canvas-Groesse bei ca. 1764 x 1105 (weniger Spalten/Zeilen statt groesserem Canvas), der Client leitet die Canvas-Schrift aus der Zellhoehe ab. Aenderung waehrend des Spiels: Hinweis in der Statuszeile (`snote`), Restart-Button baut dann die Verbindung neu auf (neues Layout); Textspiele wirken live per CSS.
 - Canvas: 252 x 65 Zellen = **1764 x 1105 px** (Reso 320x200 -> erf = min(1764/320, 1105/200) = 5.5125). Bildgroesse `(int)(native*erf)`, uniform.
 - WinFrotz-Fenster hat 1776x1113 px Client (bildschirmabhaengig, 80 % Arbeitsbereich); deshalb brechen Zeilen minimal anders um.
 - Client skaliert den Canvas per CSS auf das Browserfenster (`gfxFit`).

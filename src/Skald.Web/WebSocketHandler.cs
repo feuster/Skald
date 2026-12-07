@@ -50,6 +50,8 @@ public sealed class WebSocketHandler
                 var bw = gameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || gameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
                 // PictureGamma stays off: WinFrotz (Amiga) shows the raw palette
                 gfxIo.WhiteIsGrey  = !bw;
+                gfxIo.Scaler       = ResolveScaler(loadCmd.Scaler);
+                gfxIo.SetFontPx(loadCmd.FontPx ?? WebGraphicIO.DefaultFontPx);   // client font-size setting
             }
 
             CurrentIo = io;
@@ -231,6 +233,10 @@ public sealed class WebSocketHandler
         };
     }
 
+    /// <summary>Client choice (empty/null = use the server config value) as a canonical scaler id.</summary>
+    private string ResolveScaler(string? clientChoice)
+        => Skald.Sound.PictureScaler.Normalize(string.IsNullOrWhiteSpace(clientChoice) ? _opts.Scaler : clientChoice);
+
     private static string? FindStoryFile(string dir, string gameId)
     {
         // Prefer higher Z-Machine versions when multiple files share the same
@@ -320,6 +326,11 @@ public sealed class WebSocketHandler
                             io.FeedInput(cmd.Argument);
                             break;
 
+                        case CommandMessage { Action: "scaler" } cmd:
+                            // Settings change during a running game: applies to every picture drawn from now on.
+                            if (io is WebGraphicIO sg) sg.Scaler = ResolveScaler(cmd.Argument);
+                            break;
+
                         case CommandMessage { Action: "quit" }:
                             io.FeedInput("quit");
                             break;
@@ -376,6 +387,8 @@ public sealed class WebSocketHandlerOptions
     public int       DefaultScreenHeight { get; init; } = 25;
     /// <summary>Mirrors InterpreterConfig.AllowGameColors (default: true).</summary>
     public bool      AllowGameColors     { get; init; } = true;
+    /// <summary>Mirrors GraphicsConfig.Scaler: pixel-art scaler for V6 pictures (SharpScaler family id, "off" = none).</summary>
+    public string    Scaler              { get; init; } = "off";
     /// <summary>Localizer for UI strings (error messages, dialog prompts).</summary>
     public ILocalizer Localizer          { get; init; } = NullLocalizer.Instance;
 }

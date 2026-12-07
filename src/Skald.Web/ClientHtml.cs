@@ -210,6 +210,7 @@ public static class ClientHtml
 <div id="sbar">
   <span id="sl">Ready</span>
   <span id="sr"></span>
+  <span id="snote" style="color:#e3b341;margin-left:14px"></span>
 </div>
 
 <!-- ── Output + inline input ── -->
@@ -270,8 +271,8 @@ public static class ClientHtml
     <div class="mbody">
       <div class="srow">
         <span class="slbl" id="lbl-font-size">Font size</span>
-        <input type="range" id="s-sz" min="12" max="22" value="15">
-        <span class="sval" id="s-sz-v">15px</span>
+        <input type="range" id="s-sz" min="12" max="28" value="20">
+        <span class="sval" id="s-sz-v">20px</span>
       </div>
       <div class="srow">
         <span class="slbl" id="lbl-font">Font</span>
@@ -305,6 +306,19 @@ public static class ClientHtml
         <span class="slbl" id="lbl-line-height">Line height</span>
         <input type="range" id="s-lh" min="12" max="22" step="1" value="15">
         <span class="sval" id="s-lh-v">1.5</span>
+      </div>
+      <div class="srow">
+        <span class="slbl" id="lbl-scaler">Picture scaler</span>
+        <select id="s-scaler">
+          <option value="">(server default)</option>
+          <option value="off">off</option>
+          <option value="scale2x">Scale2x</option>
+          <option value="mmpx">MMPX</option>
+          <option value="scalefx">ScaleFX</option>
+          <option value="depixel">Depixelizing</option>
+          <option value="hqx">hqx</option>
+          <option value="xbrz">xBRZ</option>
+        </select>
       </div>
     </div>
     <div class="mftr"><button id="modal-close-settings" class="btn-s" data-close="settings-modal">Close</button></div>
@@ -365,7 +379,7 @@ function applySetting(k, v) {
   if (k==='theme') applyTheme(v);
 }
 function loadSettings() {
-  const S = { sz:15, ff:"'Courier New',Courier,monospace", lh:15, theme:'dark', lang:'' };
+  const S = { sz:20, ff:"'Courier New',Courier,monospace", lh:15, theme:'dark', lang:'', scaler:'' };
   for (const k of Object.keys(S)) {
     const v = localStorage.getItem('sk_'+k);
     if (v !== null) S[k] = (k==='sz'||k==='lh') ? +v : v;
@@ -375,11 +389,14 @@ function loadSettings() {
   applySetting('lh',S.lh); $('s-lh').value=S.lh; $('s-lh-v').textContent=(S.lh/10).toFixed(1);
   applySetting('theme',S.theme); $('s-theme').value=S.theme;
   $('s-lang').value=S.lang;
+  $('s-scaler').value=S.scaler;
 }
-$('s-sz').addEventListener('input', e => { applySetting('sz',e.target.value); $('s-sz-v').textContent=e.target.value+'px'; localStorage.setItem('sk_sz',e.target.value); });
+$('s-sz').addEventListener('input', e => { applySetting('sz',e.target.value); $('s-sz-v').textContent=e.target.value+'px'; localStorage.setItem('sk_sz',e.target.value); updateFontNote(); });
 $('s-ff').addEventListener('change', e => { applySetting('ff',e.target.value); localStorage.setItem('sk_ff',e.target.value); });
 $('s-theme').addEventListener('change', e => { applySetting('theme',e.target.value); localStorage.setItem('sk_theme',e.target.value); });
 $('s-lh').addEventListener('input', e => { applySetting('lh',e.target.value); $('s-lh-v').textContent=(e.target.value/10).toFixed(1); localStorage.setItem('sk_lh',e.target.value); });
+// Picture scaler: sent with 'load' and applied live to every picture drawn afterwards (pictures already on screen are not redrawn).
+$('s-scaler').addEventListener('change', e => { localStorage.setItem('sk_scaler', e.target.value); send({type:'command',action:'scaler',argument:e.target.value}); });
 $('s-lang').addEventListener('change', e => {
   localStorage.setItem('sk_lang', e.target.value);
   loadStrings(e.target.value || null);
@@ -420,6 +437,13 @@ function showOverlay(msg) {
 }
 
 // ── Connect & play ────────────────────────────────────────────────────────
+// V6 canvas: the font size is fixed when the game starts (server lays out the text), so a changed setting needs a restart.
+let gameFontPx = 0, fontRestartText = 'Font size applies to the picture view after restarting the game.';
+function curFontPx() { return Number($('s-sz').value) || 20; }
+function updateFontNote() {
+  const n = $('snote'), pending = gfxOn && gameFontPx && curFontPx() !== gameFontPx;
+  n.textContent = pending ? fontRestartText : '';
+}
 function startGame(id) {
   if (!id) return;
   curGame=id; gameEnded=false; clearLiveInput();
@@ -428,7 +452,8 @@ function startGame(id) {
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen = () => {
-    send({type:'command',action:'load',argument:id});
+    gameFontPx = curFontPx(); updateFontNote();
+    send({type:'command',action:'load',argument:id,scaler:localStorage.getItem('sk_scaler')||'',fontPx:gameFontPx});
     overlay.style.display='none'; gameCtrls.classList.add('on');
     gameSel.value=id; sl.textContent=id;
   };
@@ -669,7 +694,11 @@ restoreBtn.addEventListener('click',()=>{
   if(!inputEnabled)return;
   inputBuf='restore'; updateLiveSpan(); setTimeout(()=>submitInput('restore'),50);
 });
-restartBtn.addEventListener('click',()=>{ clearOut(); send({type:'command',action:'restart'}); });
+restartBtn.addEventListener('click',()=>{
+  // Canvas games: a changed font size needs a fresh connection (new layout); otherwise a normal in-place restart.
+  if (gfxOn && gameFontPx && curFontPx() !== gameFontPx && curGame) { if (ws) { ws.close(); ws = null; } startGame(curGame); return; }
+  clearOut(); send({type:'command',action:'restart'});
+});
 settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
 
@@ -742,6 +771,9 @@ function applyStrings(s) {
   const lt  = $('lbl-theme');      if (lt  && s.theme)      lt.textContent  = s.theme;
   const ll  = $('lbl-language');   if (ll  && s.language)   ll.textContent  = s.language;
   const llh = $('lbl-line-height'); if (llh && s.lineHeight) llh.textContent = s.lineHeight;
+  if (s.fontRestart) fontRestartText = s.fontRestart;
+  const lsc = $('lbl-scaler');      if (lsc && s.scaler)     lsc.textContent = s.scaler;
+  const scDef = $('s-scaler').querySelector('option[value=""]'); if (scDef && s.scalerDefault) scDef.textContent = s.scalerDefault;
   const lsn = $('lbl-slot-name');  if (lsn && s.slotName)   lsn.textContent = s.slotName.replace(':','');
   // Status bar default text
   if (s.ready && sl.textContent === 'Ready') sl.textContent = s.ready;
@@ -758,7 +790,7 @@ const gctx = gfx.getContext('2d', { willReadFrequently: true }), lctx = gfxLive.
 let gfxOn = false, gfxCell = { w: 7, h: 17 }, gfxReq = null, gfxChain = Promise.resolve();
 const gfxPics = {}, gfxPeek = {};   // gfxPeek: '@n' colour slots sampled from the canvas (os_peek_colour)
 function gfxCol(c) { return c && c[0] === '@' ? (gfxPeek[c.slice(1)] || '#000000') : c; }
-const GFX_PROP = '"Segoe UI", "Helvetica Neue", Arial, sans-serif', GFX_FIXED = 'Consolas, "Courier New", monospace', GFX_PX = 13, GFX_BASE = 13;
+const GFX_PROP = '"Segoe UI", "Helvetica Neue", Arial, sans-serif', GFX_FIXED = 'Consolas, "Courier New", monospace', GFX_PX_DEFAULT = 13; let GFX_PX = 13, GFX_BASE = 13;
 const gfxMet = { roman: [], bold: [], other: 7 };
 function gfxDispatch(m) { gfxChain = gfxChain.then(() => handleMsg(m)).catch(e => console.error(e)); }
 function gfxFit() {
@@ -779,12 +811,13 @@ function gfxMeasure() {
 function gfxInit(m) {
   gfx.width = gfxLive.width = m.width; gfx.height = gfxLive.height = m.height;
   gfxCell = { w: m.cellWidth, h: m.cellHeight };
+  GFX_PX = GFX_BASE = Math.max(8, Math.round(GFX_PX_DEFAULT * m.cellHeight / 17));   // font follows the server's cell height (17 = 13px)
   gctx.fillStyle = m.bgColor; gctx.fillRect(0, 0, gfx.width, gfx.height);
   gfxOn = true; out.style.display = 'none'; gfxWrap.classList.add('on'); gfxFit();
   gfxMeasure(); send({ type: 'gfx-metrics', roman: gfxMet.roman, bold: gfxMet.bold, other: gfxMet.other });
 }
 function gfxReset() {
-  gfxOn = false; gfxReq = null; gfxWrap.classList.remove('on'); out.style.display = '';
+  gfxOn = false; gfxReq = null; gfxWrap.classList.remove('on'); out.style.display = ''; updateFontNote();
   for (const k in gfxPics) delete gfxPics[k];
   for (const k in gfxPeek) delete gfxPeek[k];
 }

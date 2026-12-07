@@ -43,6 +43,9 @@ public sealed record StringsResponse(
     string Theme,
     string Language,
     string LangSystem,
+    string Scaler,
+    string ScalerDefault,
+    string FontRestart,
     // Save/Load modal labels
     string SlotName,
     string ExistingSlots,

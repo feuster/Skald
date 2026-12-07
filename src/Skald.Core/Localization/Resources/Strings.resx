@@ -79,10 +79,11 @@
   <data name="Settings.ColVolume"      xml:space="preserve"><value>Volume</value></data>
   <data name="Settings.ColUndoSlots"   xml:space="preserve"><value>Undo slots</value></data>
   <data name="Settings.ColGameColors"  xml:space="preserve"><value>Game colors</value></data>
-  <data name="Settings.ColScale2x"     xml:space="preserve"><value>Scale2x graphics</value></data>
-  <data name="Settings.ToggleScale2x"  xml:space="preserve"><value>Toggle Scale2x graphics</value></data>
-  <data name="Settings.ColXBrz"        xml:space="preserve"><value>xBRZ graphics</value></data>
-  <data name="Settings.ToggleXBrz"     xml:space="preserve"><value>Toggle xBRZ graphics</value></data>
+  <data name="Settings.ColScaler"       xml:space="preserve"><value>Picture scaler</value></data>
+  <data name="Settings.SetScaler"       xml:space="preserve"><value>Change picture scaler</value></data>
+  <data name="Settings.ChangeScaler"    xml:space="preserve"><value>Picture scaler:</value></data>
+  <data name="Settings.ScalerDefault"   xml:space="preserve"><value>(server default)</value></data>
+  <data name="Settings.FontRestart"      xml:space="preserve"><value>Font size changes apply to the picture view after restarting the game.</value></data>
   <data name="Settings.ColFrameOverlay" xml:space="preserve"><value>Journey frame overlay</value></data>
   <data name="Settings.ToggleFrameOverlay" xml:space="preserve"><value>Toggle Journey frame overlay</value></data>
   <data name="Settings.ColErrorLevel"  xml:space="preserve"><value>Error level</value></data>

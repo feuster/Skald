@@ -82,7 +82,9 @@ public sealed record DialogResponseMessage(string? Path) : ClientMessage;
 
 public sealed record CommandMessage(
     string  Action,
-    string? Argument = null
+    string? Argument = null,
+    string? Scaler   = null,  // optional on 'load': client's picture scaler choice (empty = server default)
+    int?    FontPx   = null   // optional on 'load': client's font-size setting, used for the V6 canvas
 ) : ClientMessage;
 
 
