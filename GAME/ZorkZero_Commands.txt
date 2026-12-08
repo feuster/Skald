@@ -1,4 +1,4 @@
-# ZorkZero Befehle, abgeleitet aus GAME\ZorkZero_Walkthrough.txt (STEP 0 + STEP 1; deterministisch, kein Jester)
+# ZorkZero Befehle, abgeleitet aus GAME\ZorkZero_Walkthrough.txt (STEP 0-6; Zufall per SKALD_RANDOM_SEED=1 fixiert)
 # STEP 0: Prolog
 ne
 s
@@ -101,4 +101,63 @@ e
 put t-square in cauldron
 drop perch
 put violin in cauldron
+i
+# STEP 4-6: Metronom (Folterkammer), Schraubenzieher (Labor), Hantel (Gym); Rueckweg je per Taube zum Barsch in der Banquet Hall
+s
+w
+s
+s
+s
+s
+e
+d
+s
+sw
+open iron maiden
+open water chamber
+open snake pit
+take metronome
+drop pigeon
+@until Banquet Hall : get pigeon
+put metronome in cauldron
+i
+s
+w
+d
+n
+take screwdriver
+drop pigeon
+@until Banquet Hall : get pigeon
+put screwdriver in cauldron
+w
+n
+nw
+nw
+nw
+nw
+sw
+open locker
+take key
+drop pigeon
+@until Banquet Hall : get pigeon
+drop all but key
+s
+w
+w
+sw
+unlock door with key
+open door
+drop key
+w
+s
+take dumbbell
+n
+e
+ne
+e
+e
+n
+put dumbbell in cauldron
+get all but perch
+@until (moved a few feet|You pick up) : get pigeon
 i

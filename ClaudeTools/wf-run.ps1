@@ -1,12 +1,12 @@
-param([int]$From=1,[int]$To=100000,[double]$Wait=1.2,[switch]$Start,[int]$Seg=1,[string]$Dir='C:\ai\Skald\ClaudeTools\WindowsFrotz',[string]$Progress='C:\ai\Skald\ClaudeTools\wf-progress.txt')
+param([int]$From=1,[int]$To=100000,[double]$Wait=1.2,[switch]$Start,[int]$Seg=1,[string]$Dir='C:\ai\Skald\ClaudeTools\WindowsFrotz',[string]$Progress='C:\ai\Skald\ClaudeTools\wf-progress.txt',[string]$Cmds='C:\ai\Skald\sherlock-cmds.txt',[string]$Prefix='sherlock-wf')
 . C:\ai\Skald\ClaudeTools\wf-lib.ps1
-$c=Get-Content C:\ai\Skald\sherlock-cmds.txt | ?{ $_ -ne '' -and $_[0] -ne '#' }
-function LogName($n){ "sherlock-wf-$n.log" }
-function AllLogs{ (Get-ChildItem "$Dir\sherlock-wf-*.log" | sort Name | %{ Get-Content $_.FullName -Raw }) -join "`n" }
+$c=Get-Content $Cmds | ?{ $_ -ne '' -and $_[0] -ne '#' }
+function LogName($n){ "$Prefix-$n.log" }
+function AllLogs{ (Get-ChildItem "$Dir\$Prefix-*.log" | sort Name | %{ Get-Content $_.FullName -Raw }) -join "`n" }
 function Send($x){ if($x.StartsWith('!')){ WFKey ($(if($x.Length -gt 1){$x[1]}else{[char]13})) $Wait } else { WF $x $Wait } }
-function Rescript{ $script:Seg++; $s=WFScriptOn (LogName $script:Seg); if($s -ne 'script an'){ Set-Content $Progress "FEHLER Script: $s"; exit 1 } }
+function Rescript{ $script:Seg++; $s=WFScriptOn "$Dir\$(LogName $script:Seg)"; if($s -ne 'script an'){ Set-Content $Progress "FEHLER Script: $s"; exit 1 } }
 if($Start){ WFKey ([char]13) 1 }
-$s=WFScriptOn (LogName $Seg); if($s -ne 'script an'){ Set-Content $Progress "FEHLER Script: $s"; exit 1 }
+$s=WFScriptOn "$Dir\$(LogName $Seg)"; if($s -ne 'script an'){ Set-Content $Progress "FEHLER Script: $s"; exit 1 }
 for($i=$From;$i -le [Math]::Min($To,$c.Count);$i++){
   $x=$c[$i-1]; Set-Content $Progress "Zeile $i : $x"
   if($x.StartsWith('@if ')){

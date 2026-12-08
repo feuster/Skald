@@ -205,6 +205,68 @@ public sealed class ZStackTests
     }
 
     [Fact]
+    public void Serialise_UsesQuetzalFrameLayout()
+    {
+        // Quetzal 1.4 §4.4: flags bits 0-3 = locals, bit 4 = discard; byte 6 = mask of supplied arguments
+        var s = new ZStack();
+        s.PushFrame(0x012345, 0x07, 2, 3);
+        s.PushFrame(0x020000, 0xFF, 1, 0);   // call_vn: discard result
+        var b = s.SerialiseFrames();
+        Assert.Equal(new byte[] { 0x01, 0x23, 0x45, 0x03, 0x07, 0x03, 0x00, 0x00 }, b[..8]);
+        Assert.Equal(new byte[] { 0x02, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00 }, b[14..22]);
+        Assert.Equal(22, b.Length);
+    }
+
+    [Fact]
+    public void SerialiseDeserialise_DummyFrame_KeepsEvalOutsideRoutines()
+    {
+        // V1-5: values pushed outside any routine live in a leading all-zero frame (Quetzal 1.4 §4.11)
+        var s = new ZStack();
+        s.Push(0x1234);
+        s.PushFrame(0x001000, 0x01, 0, 1);
+        s.Push(0x5678);
+        var b = s.SerialiseFrames(dummyFrame: true);
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 0, 0, 0x00, 0x01, 0x12, 0x34 }, b[..10]);
+
+        var s2 = new ZStack();
+        Assert.True(s2.DeserialiseFrames(b, dummyFrame: true).IsOk);
+        Assert.Equal(1, s2.FrameDepth);
+        Assert.Equal(0x5678, s2.Pop());
+        s2.PopFrame();
+        Assert.Equal(0x1234, s2.Pop());
+    }
+
+    [Fact]
+    public void Deserialise_LegacySkaldLayout_StillLoads()
+    {
+        // Saves written before the fix: flags nibble = arg count, byte 6 = local count, no dummy frame
+        var legacy = new byte[]
+        {
+            0x00, 0x10, 0x00,   // returnPC
+            0x01,               // legacy: 1 argument
+            0x03,               // store variable
+            0x02,               // legacy: 2 locals (as Quetzal arg mask 0b10 invalid -> fallback)
+            0x00, 0x00,
+            0xAA, 0xAA, 0xBB, 0xBB,
+        };
+        var s = new ZStack();
+        Assert.True(s.DeserialiseFrames(legacy, dummyFrame: true).IsOk);
+        Assert.Equal(1, s.CurrentFrame.ArgumentCount);
+        Assert.Equal(0xAAAA, s.GetLocal(1));
+        Assert.Equal(0xBBBB, s.GetLocal(2));
+    }
+
+    [Fact]
+    public void Deserialise_FrameValidator_RejectsImplausibleFrames()
+    {
+        var s = new ZStack();
+        s.PushFrame(0x001000, 0x01, 0, 0);
+        var b = s.SerialiseFrames();
+        Assert.False(new ZStack().DeserialiseFrames(b, frameValid: (pc, sv) => false).IsOk);
+        Assert.True(new ZStack().DeserialiseFrames(b, frameValid: (pc, sv) => pc == 0x001000 && sv == 0x01).IsOk);
+    }
+
+    [Fact]
     public void Deserialise_EmptyBytes_EmptyStack()
     {
         var s = new ZStack();

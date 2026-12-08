@@ -9,7 +9,7 @@ namespace Skald.Tests;
 /// <summary>
 /// ZorkZero-Walkthrough (GAME\ZorkZero_Commands.txt, abgeleitet aus GAME\ZorkZero_Walkthrough.txt) headless gegen
 /// GraphicMachine (V6, Blorb falls vorhanden). Ueberspringt automatisch, wenn ZorkZero.z6 fehlt.
-/// Dump-Test: ZORK0_CMDS=<Befehlsdatei> ZORK0_OUT=<Transkript>.
+/// Dump-Test: ZORK0_CMDS=<Befehlsdatei> ZORK0_OUT=<Transkript>, optional ZORK0_SAVEDIR=<Ordner> (Befehl "save" schreibt dorthin).
 /// </summary>
 public sealed class ZorkZeroWalkthroughTests
 {
@@ -29,7 +29,7 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     /// <summary>Spielt die Befehle; Transkript = Fenster-0-Text je Prompt, Fehler/Ende in err.</summary>
-    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds)
+    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds, string? saveDir = null)
     {
         var io = new SherlockWalkthroughTests.ScriptIO();
         foreach (var c in cmds) io.Inputs.Enqueue(c);
@@ -43,6 +43,8 @@ public sealed class ZorkZeroWalkthroughTests
         }
         var boot = machine.Boot(File.ReadAllBytes(Find("ZorkZero.z6")!));
         Assert.True(boot.IsOk, boot.Error);
+        // "save" schreibt <saveDir>\ZorkZero_autosave.qzl (Quetzal, z.B. fuer den Abgleich ab einem Zwischenstand in WinFrotz)
+        if (saveDir is not null) machine.SetQuetzal(new Skald.Persistence.QuetzalService(saveDir), "ZorkZero");
         string? err = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (long steps = 0; steps < 200_000_000; steps++)
@@ -63,7 +65,7 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     [Fact]
-    public void ZorkZero_Walkthrough_Prolog_bis_Schritt3()
+    public void ZorkZero_Walkthrough_Prolog_bis_Schritt6()
     {
         var cmds = Walkthrough();
         if (Find("ZorkZero.z6") is null || cmds is null) { _out.WriteLine("SKIP"); return; }
@@ -86,6 +88,14 @@ public sealed class ZorkZeroWalkthroughTests
         Assert.Contains("You pick up the fancy violin. [Your score has just gone up by 12.", flat);
         Assert.Contains("the T-square vanishes amidst the vapors", flat);
         Assert.Contains("the fancy violin vanishes amidst the vapors", flat);       // Schritt 3
+        Assert.Contains("a metronome falls from the shadowy recesses", flat);       // Schritt 4: Folterkammer
+        Assert.Contains("the metronome vanishes amidst the vapors", flat);
+        Assert.Contains("You pick up the screwdriver. [Your score has just gone up by 12.", flat);   // Schritt 5: Labor
+        Assert.Contains("the screwdriver vanishes amidst the vapors", flat);
+        Assert.Contains("A faint click indicates that the door is now unlocked.", flat);              // Schritt 6: West Hall
+        Assert.Contains("You pick up the dumbbell. [Your score has just gone up by 12.", flat);
+        Assert.Contains("the dumbbell vanishes amidst the vapors", flat);
+        Assert.Contains("it is now bubbling very actively", flat);
     }
 
     [Fact]
@@ -95,7 +105,8 @@ public sealed class ZorkZeroWalkthroughTests
         var o = Environment.GetEnvironmentVariable("ZORK0_OUT");
         if (Find("ZorkZero.z6") is null || string.IsNullOrEmpty(f) || string.IsNullOrEmpty(o)) { _out.WriteLine("SKIP"); return; }
         var cmds = File.ReadAllLines(f).Where(x => x.Length > 0 && x[0] != '#');
-        var (t, err, score) = Play(cmds);
+        var saveDir = Environment.GetEnvironmentVariable("ZORK0_SAVEDIR");
+        var (t, err, score) = Play(cmds, string.IsNullOrEmpty(saveDir) ? null : saveDir);
         File.WriteAllText(o, t + "\n[ERR=" + err + " SCORE=" + score + "]\n");
     }
 }

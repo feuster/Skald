@@ -251,10 +251,14 @@ public sealed class GraphicMachine : MachinePluginBase
         // Transcript bit (Flags2 bit 0) survives @restore (Z-Machine Standard 1.1 §8.6.1.3).
         var transcriptOn = (_mem.ReadWord(0x10).OrDefault(0) & 0x0001) != 0;
 
+        // Stack first: a malformed chunk then fails without touching memory (the check only reads code bytes)
+        var mem = _mem;
+        var sr = _stack.DeserialiseFrames(snapshot.StackData, dummyFrame: false,   // V6: no dummy frame (Quetzal 1.4)
+            (pc, sv) => mem.ReadByte(pc).IsOk && (sv == 0xFF || mem.ReadByte(pc - 1).OrDefault(0) == sv));
+        if (!sr.IsOk) return sr;
+
         var r = _mem.RestoreDynamic(snapshot.DynamicMemory);
         if (!r.IsOk) return r;
-
-        _stack.DeserialiseFrames(snapshot.StackData);
         _loop.PC = snapshot.ProgramCounter;
 
         if (transcriptOn)

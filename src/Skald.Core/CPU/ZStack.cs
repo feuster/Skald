@@ -109,101 +109,106 @@ public sealed class ZStack
     // ── Quetzal deserialisation ───────────────────────────────────────────
 
     /// <summary>
-    /// Restores the call stack from a Quetzal Stks binary chunk.
-    /// Mirrors the format produced by SerialiseFrames().
-    ///
-    /// Per-frame layout (Quetzal 1.4 §4.4):
-    ///   3 bytes: return PC (big-endian)
-    ///   1 byte:  flags (bit4=discard result, bits0-3=arg count)
-    ///   1 byte:  store variable
-    ///   1 byte:  number of locals
-    ///   2 bytes: eval-stack count for this frame (big-endian)
-    ///   locals × 2 bytes (big-endian)
-    ///   eval values × 2 bytes (big-endian)
+    /// Restores the call stack from a Quetzal Stks binary chunk (format of <see cref="SerialiseFrames"/>).
+    /// <paramref name="dummyFrame"/>: true for V1-5/V8, whose chunk starts with a faked frame (all zero) that only
+    /// carries the evaluation stack used outside any routine (Quetzal 1.4 §4.11; V6 has none).
+    /// Falls back to the legacy Skald layout (before 2026-12: arg count in the flags nibble, local count in
+    /// byte 6, no dummy frame) so older Skald saves still load. <paramref name="frameValid"/> (pc, store variable or
+    /// 0xFF) rejects implausible frames like Frotz does (function frames: byte before the return PC = store variable),
+    /// so a legacy chunk is not misread as Quetzal.
     /// </summary>
-    public Result DeserialiseFrames(byte[] stks)
+    public Result DeserialiseFrames(byte[] stks, bool dummyFrame = false, Func<int, byte, bool>? frameValid = null)
     {
-        Reset();
-        var pos = 0;
+        if (TryParse(stks, legacy: false, dummyFrame, frameValid, out var frames, out var baseEval) ||
+            TryParse(stks, legacy: true, dummyFrame: false, frameValid, out frames, out baseEval))
+        {
+            Reset();
+            foreach (var v in baseEval) _evalStack[_evalTop++] = v;
+            foreach (var (pc, store, args, locals, eval) in frames)
+            {
+                _frames[_frameTop++] = new CallFrame(pc, store, args, locals, _evalTop);
+                foreach (var v in eval) _evalStack[_evalTop++] = v;
+            }
+            return Result.Ok();
+        }
+        return Result.Fail("Stks chunk malformed (neither Quetzal 1.4 nor legacy Skald layout).");
+    }
 
+    private bool TryParse(byte[] stks, bool legacy, bool dummyFrame, Func<int, byte, bool>? frameValid,
+                          out List<(int Pc, byte Store, byte Args, ushort[] Locals, ushort[] Eval)> frames,
+                          out ushort[] baseEval)
+    {
+        frames = new(); baseEval = Array.Empty<ushort>();
+        var pos = 0; var evalTotal = 0;
+        ushort Word(int at) => (ushort)((stks[at] << 8) | stks[at + 1]);
+        if (dummyFrame && stks.Length > 0)
+        {
+            if (stks.Length < 8) return false;
+            for (var i = 0; i < 6; i++) if (stks[i] != 0) return false;
+            var n = Word(6); pos = 8;
+            if (pos + n * 2 > stks.Length) return false;
+            baseEval = new ushort[n];
+            for (var i = 0; i < n; i++, pos += 2) baseEval[i] = Word(pos);
+            evalTotal = n;
+        }
         while (pos < stks.Length)
         {
-            if (pos + 8 > stks.Length)
-                return Result.Fail($"Stks chunk truncated at offset {pos}.");
-
-            // Return PC — 3 bytes big-endian
+            if (pos + 8 > stks.Length) return false;
             var returnPC = (stks[pos] << 16) | (stks[pos + 1] << 8) | stks[pos + 2];
-            pos += 3;
-
-            // Flags
-            var flags    = stks[pos++];
-            var argCount = (byte)(flags & 0x0F);
-            var discard  = (flags & 0x10) != 0;
-
-            var storeVar   = stks[pos++];
-            var localCount = stks[pos++];
-
-            // Eval count — 2 bytes big-endian
-            var evalCount = (stks[pos] << 8) | stks[pos + 1];
-            pos += 2;
-
-            if (discard) storeVar = 0xFF;
-
-            // Read locals
-            if (pos + localCount * 2 > stks.Length)
-                return Result.Fail($"Stks chunk truncated reading locals at offset {pos}.");
-
+            var flags    = stks[pos + 3];
+            var storeVar = stks[pos + 4];
+            var b6       = stks[pos + 5];
+            var evalCount = Word(pos + 6);
+            pos += 8;
+            int localCount, argCount;
+            if (legacy) { argCount = flags & 0x0F; localCount = b6; }
+            else
+            {
+                // Quetzal: flags bits 0-3 = number of locals, byte 6 = mask of supplied arguments (bit 0 = arg 1)
+                localCount = flags & 0x0F;
+                if ((b6 & (b6 + 1)) != 0) return false;   // only contiguous argument lists (Frotz rejects others too)
+                argCount = System.Numerics.BitOperations.PopCount(b6);
+            }
+            if ((flags & 0x10) != 0) storeVar = 0xFF;   // discard result: internal sentinel
+            if (frameValid is not null && !frameValid(returnPC, storeVar)) return false;
+            if (pos + (localCount + evalCount) * 2 > stks.Length) return false;
+            if (frames.Count >= _frames.Length || (evalTotal += evalCount) > _evalStack.Length) return false;
             var locals = new ushort[localCount];
-            for (var i = 0; i < localCount; i++)
-            {
-                locals[i] = (ushort)((stks[pos] << 8) | stks[pos + 1]);
-                pos += 2;
-            }
-
-            if (pos + evalCount * 2 > stks.Length)
-                return Result.Fail($"Stks chunk truncated reading eval stack at offset {pos}.");
-
-            // Push the frame
-            if (_frameTop >= _frames.Length)
-                return Result.Fail("Stks deserialisation: call stack overflow.");
-
-            _frames[_frameTop++] = new CallFrame(
-                returnPC:      returnPC,
-                storeVariable: storeVar,
-                argumentCount: argCount,
-                locals:        locals,
-                evalBase:      _evalTop);
-
-            // Push eval values belonging to this frame
-            for (var i = 0; i < evalCount; i++)
-            {
-                if (_evalTop >= _evalStack.Length)
-                    return Result.Fail("Stks deserialisation: eval stack overflow.");
-                _evalStack[_evalTop++] = (ushort)((stks[pos] << 8) | stks[pos + 1]);
-                pos += 2;
-            }
+            for (var i = 0; i < localCount; i++, pos += 2) locals[i] = Word(pos);
+            var eval = new ushort[evalCount];
+            for (var i = 0; i < evalCount; i++, pos += 2) eval[i] = Word(pos);
+            frames.Add((returnPC, storeVar, (byte)argCount, locals, eval));
         }
-
-        return Result.Ok();
+        return true;
     }
 
     // ── Quetzal serialisation (Stks chunk) ───────────────────────────────
 
     /// <summary>
-    /// Serialises the full call stack into Quetzal Stks binary format.
+    /// Serialises the call stack as a Quetzal 1.4 Stks chunk (§4.4), readable by other interpreters (Frotz).
     ///
-    /// Per-frame layout (Quetzal 1.4 §4.4):
-    ///   3 bytes: return PC (big-endian)
-    ///   1 byte:  flags (bit4=discard result, bits0–3=arg count)
-    ///   1 byte:  store variable
-    ///   1 byte:  number of locals
-    ///   2 bytes: eval-stack count for this frame (big-endian)
-    ///   locals × 2 bytes (big-endian)
-    ///   eval values × 2 bytes (big-endian)
+    /// Per frame:
+    ///   3 bytes: return PC (big-endian; for functions the address after the store byte)
+    ///   1 byte:  flags (bits 0-3 = number of locals, bit 4 = discard result)
+    ///   1 byte:  store variable (0 when discarding)
+    ///   1 byte:  arguments supplied (bit 0 = argument 1, ...)
+    ///   2 bytes: eval-stack words used by this frame (big-endian)
+    ///   locals x 2 bytes, then eval values x 2 bytes
+    /// <paramref name="dummyFrame"/>: true for V1-5/V8: a leading all-zero frame carries the evaluation stack used
+    /// outside any routine (Quetzal 1.4 §4.11); V6 starts with the main routine's frame instead.
     /// </summary>
-    public byte[] SerialiseFrames()
+    public byte[] SerialiseFrames(bool dummyFrame = false)
     {
         var buf = new List<byte>();
+        void AddWord(int v) { buf.Add((byte)(v >> 8)); buf.Add((byte)v); }
+
+        if (dummyFrame)
+        {
+            var baseCount = _frameTop > 0 ? _frames[0].EvalBase : _evalTop;
+            buf.AddRange(new byte[6]);
+            AddWord(baseCount);
+            for (var j = 0; j < baseCount; j++) AddWord(_evalStack[j]);
+        }
 
         for (var i = 0; i < _frameTop; i++)
         {
@@ -214,39 +219,21 @@ public sealed class ZStack
             var evalEnd   = i < _frameTop - 1 ? _frames[i + 1].EvalBase : _evalTop;
             var evalCount = evalEnd - evalStart;
 
-            // Return PC — 3 bytes big-endian
             buf.Add((byte)(f.ReturnPC >> 16));
             buf.Add((byte)(f.ReturnPC >>  8));
             buf.Add((byte) f.ReturnPC);
 
-            // Flags: bit4 = discard result, bits0–3 = arg count
-            byte flags = (byte)(f.ArgumentCount & 0x0F);
+            byte flags = (byte)(f.Locals.Length & 0x0F);
             if (f.StoreVariable == 0xFF) flags |= 0x10;
             buf.Add(flags);
 
-            // Quetzal 1.4 §4.4: store variable is undefined when discarding;
-            // write 0x00 (not 0xFF, our internal sentinel) for cross-interpreter compatibility.
+            // store variable is undefined when discarding; write 0x00 (not 0xFF, our internal sentinel)
             buf.Add(f.StoreVariable == 0xFF ? (byte)0x00 : f.StoreVariable);
-            buf.Add((byte)f.Locals.Length);
+            buf.Add((byte)((1 << Math.Min((int)f.ArgumentCount, 7)) - 1));
 
-            // Eval count — 2 bytes big-endian
-            buf.Add((byte)(evalCount >> 8));
-            buf.Add((byte) evalCount);
-
-            // Locals
-            foreach (var l in f.Locals)
-            {
-                buf.Add((byte)(l >> 8));
-                buf.Add((byte) l);
-            }
-
-            // Eval slice for this frame
-            for (var j = 0; j < evalCount; j++)
-            {
-                var v = _evalStack[evalStart + j];
-                buf.Add((byte)(v >> 8));
-                buf.Add((byte) v);
-            }
+            AddWord(evalCount);
+            foreach (var l in f.Locals) AddWord(l);
+            for (var j = 0; j < evalCount; j++) AddWord(_evalStack[evalStart + j]);
         }
 
         return buf.ToArray();

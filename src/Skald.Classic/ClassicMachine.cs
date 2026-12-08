@@ -127,7 +127,7 @@ public class ClassicMachine : MachinePluginBase
 
         return Result<MachineSnapshot>.Ok(new MachineSnapshot(
             DynamicMemory:  Memory.SnapshotDynamic(),
-            StackData:      Stack.SerialiseFrames(),
+            StackData:      Stack.SerialiseFrames(dummyFrame: true),   // Quetzal: V1-5/V8 start with a dummy frame
             ProgramCounter: Loop.PC,
             Timestamp:      DateTime.UtcNow));
     }
@@ -150,7 +150,9 @@ public class ClassicMachine : MachinePluginBase
         Stack.Reset();
         if (snapshot.StackData.Length > 0)
         {
-            var sr = Stack.DeserialiseFrames(snapshot.StackData);
+            var mem = Memory;
+            var sr = Stack.DeserialiseFrames(snapshot.StackData, dummyFrame: true,
+                (pc, sv) => mem.ReadByte(pc).IsOk && (sv == 0xFF || mem.ReadByte(pc - 1).OrDefault(0) == sv));
             if (!sr.IsOk) return sr;
         }
         Loop.PC = snapshot.ProgramCounter;
