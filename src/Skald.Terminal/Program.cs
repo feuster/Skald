@@ -74,7 +74,7 @@ if (scaler is not null) config.Graphics.Scaler = Skald.Sound.PictureScaler.Norma
 if (!Console.IsOutputRedirected)
 {
     var (themeFg, themeBg) = TerminalApp.GetThemeColors(config.Theme);
-    TerminalApp.ApplyThemeAnsi(themeFg, themeBg);
+    TerminalApp.ApplyThemeAnsi(themeFg, themeBg, explicitBg: false);
 }
 AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
 

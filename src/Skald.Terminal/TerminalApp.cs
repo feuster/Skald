@@ -239,11 +239,16 @@ public sealed class TerminalApp
     private static void ApplyTheme(string theme)
     {
         var (fg, bg) = GetThemeColors(theme);
-        ApplyThemeAnsi(fg, bg);
+        ApplyThemeAnsi(fg, bg, explicitBg: false);
     }
 
-    /// <summary>Writes ANSI SGR codes to set fg/bg and clears the screen.</summary>
-    internal static void ApplyThemeAnsi(string fgHex, string bgHex)
+    /// <summary>
+    /// Writes ANSI SGR codes to set fg/bg and clears the screen.
+    /// <paramref name="explicitBg"/> false: Hintergrund nur per OSC 11 + SGR 49 (Menue). Windows Terminal
+    /// zeichnet bei Transparenz/Acrylic Zellen mit Standardhintergrund und den Rand um das Raster
+    /// durchscheinend, Zellen mit SGR 48 deckend -> sonst uneinheitlicher Hintergrund.
+    /// </summary>
+    internal static void ApplyThemeAnsi(string fgHex, string bgHex, bool explicitBg = true)
     {
         static (int r, int g, int b) Hex(string h) {
             h = h.TrimStart('#');
@@ -255,7 +260,7 @@ public sealed class TerminalApp
         var (br, bg2, bb) = Hex(bgHex);
         SetTerminalDefaultColors(fgHex, bgHex);
         Console.Write($"\x1b[38;2;{fr};{fg2};{fb}m");
-        Console.Write($"\x1b[48;2;{br};{bg2};{bb}m");
+        Console.Write(explicitBg ? $"\x1b[48;2;{br};{bg2};{bb}m" : "\x1b[49m");
         Console.Write("\x1b[2J\x1b[H");
     }
 
