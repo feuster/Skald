@@ -179,6 +179,25 @@ Verweise in diesem Dokument:
 - **Temporaere Dateien** (Startskripte, PIDs, Screenshots) in den Session-Scratchpad legen, nicht ins Repo.
 - `ClaudeTools\wf-live.ps1`: Default-Pfade zeigen auf das geloeschte `webshots\sg5` -> `-Q`/`-Out` angeben.
 
+### 0.2.2 Gemma als Berater (lokales Ollama)
+
+Lokal laeuft Ollama (`http://localhost:11434`) mit `gemma4:e4b` (ausserdem installiert: `gemma4:31b`,
+`qwen3.8:27b`). Gemma bei geeigneten Aufgaben konsultieren: unabhaengige Code-Reviews, Fehleranalyse,
+Pruefung von Implementierungsvorschlaegen, alternative Loesungsansaetze, Analyse groesserer Codebereiche.
+
+**Regeln:**
+1. Claude bleibt der Haupt-Agent.
+2. Gemma wird bei geeigneten Aufgaben konsultiert.
+3. Gemma den notwendigen Kontext mitgeben (Code, Diff, Fehlermeldung im Prompt).
+4. Antworten von Gemma kritisch bewerten.
+5. Vorschlaege nicht ungeprueft uebernehmen (gegen Code, Build und Tests pruefen).
+6. Claude entscheidet ueber die endgueltige Umsetzung.
+7. Gemma darf keine Aenderungen am Projekt eigenstaendig durchfuehren (nur Text rein, Text raus).
+
+**Aufruf:** `ClaudeTools\ask-gemma.ps1 -PromptFile <datei> [-Model gemma4:e4b] [-NumCtx 32768]`
+(HTTP-API, `stream=false`, `temperature 0.2`; Prompt-Datei im Scratchpad). Interaktiv: `ollama run gemma4:e4b`.
+Dauer ca. 20 s bei ~1,4k Token Prompt. Dem Benutzer jeweils melden, was Gemma meinte und wie Claude es bewertet.
+
 ---
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
