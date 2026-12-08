@@ -11,8 +11,13 @@ namespace Skald.Tests;
 /// GraphicMachine (V6, Blorb falls vorhanden). Ueberspringt automatisch, wenn ZorkZero.z6 fehlt.
 /// Dump-Test: ZORK0_CMDS=<Befehlsdatei> ZORK0_OUT=<Transkript>, optional ZORK0_SAVEDIR=<Ordner> (Befehl "save" schreibt dorthin).
 /// </summary>
+[Collection(nameof(ZorkZeroWalkthroughTests))]
 public sealed class ZorkZeroWalkthroughTests
 {
+    /// <summary>SKALD_RANDOM_SEED ist prozessweit: nicht parallel zu anderen Tests laufen lassen (sonst erben z.B. Starcross-Tests den Seed).</summary>
+    [CollectionDefinition(nameof(ZorkZeroWalkthroughTests), DisableParallelization = true)]
+    public sealed class SerialCollection { }
+
     private readonly ITestOutputHelper _out;
     public ZorkZeroWalkthroughTests(ITestOutputHelper output) => _out = output;
 
@@ -55,7 +60,7 @@ public sealed class ZorkZeroWalkthroughTests
             if (io.Exhausted is not null) break;
             if ((steps & 0xFFFF) == 0 && sw.Elapsed.TotalSeconds > 60) { err = "TIMEOUT"; break; }
         }
-        return (io.Transcript.ToString() + "\n" + io.Pending, err ?? io.Exhausted, io.Score);
+        return (io.Transcript.ToString() + "\n" + io.Pending + "\n[UPPER: " + io.Upper + "]", err ?? io.Exhausted, io.Score);
     }
 
     private static IEnumerable<string>? Walkthrough()
@@ -65,7 +70,7 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     [Fact]
-    public void ZorkZero_Walkthrough_Prolog_bis_Schritt8()
+    public void ZorkZero_Walkthrough_Komplett()
     {
         var cmds = Walkthrough();
         if (Find("ZorkZero.z6") is null || cmds is null) { _out.WriteLine("SKIP"); return; }
@@ -102,6 +107,63 @@ public sealed class ZorkZeroWalkthroughTests
         Assert.Contains("Here's the key!\" The jester", flat);                       // Schritt 8: Jester-Raetsel im Solar
         Assert.Contains("The armor opens and a lance falls out!", flat);
         Assert.Contains("the lance vanishes amidst the vapors", flat);
+        Assert.Contains("You're now wearing the pair of goggles.", flat);            // Schritt 9 (Bettwanze vorher per yawn)
+        Assert.Contains("It tilts to the right. The small louvered door swings silently shut.", flat);   // Tuerme geloest
+        Assert.Contains("You pick up the manuscript. [Your score has just gone up by 12.", flat);
+        Assert.Contains("the manuscript vanishes amidst the vapors", flat);
+        Assert.Contains("A secret doorway to the north slides open.", flat);       // Schritt 10: Peggleboz
+        Assert.Contains("He removes the bill and hands it to you.", flat);
+        Assert.Contains("the zorkmid bill vanishes amidst the vapors", flat);
+        Assert.Contains("Wishyfoo Territory", flat);                                   // Schritt 11: Tuerraetsel
+        Assert.Contains("It's a treasure chest!", flat);
+        Assert.Contains("the gaudy crown vanishes amidst the vapors", flat);
+        Assert.Contains("Three undertrumps after a Trebled Fromp discard!", flat);   // Schritt 12: Fanucci
+        Assert.Contains("Sitting at the base of the wall is a stoppered glass flask", flat);
+        Assert.Contains("the stoppered glass flask filled with liquid vanishes amidst the vapors", flat);
+        Assert.Contains("you feel yourself rising out of the oubliette", flat);        // Schritt 13: triplet
+        Assert.Contains("Go to the head of the class!", flat);                         // ... music
+        Assert.Contains("the diploma vanishes amidst the vapors", flat);
+        Assert.Contains("You pick up the saddle.", flat);                              // Schritt 14
+        Assert.Contains("the saddle vanishes amidst the vapors", flat);
+        Assert.Contains("I'm very impressed; you passed my test!", flat);              // Schritt 15: Walnuss
+        Assert.Contains("you've turned me into your biggest fan!", flat);              // Snarfem
+        Assert.Contains("the fan vanishes amidst the vapors", flat);
+        Assert.Contains("Guards, throw this wise guy outta here!", flat);                // Schritt 16: Inquisition
+        Assert.Contains("You take the moby ruby from the waldo.", flat);               // Bathysphaere
+        Assert.Contains("Glacier", flat);                                               // Orakel
+        Assert.Contains("a beautiful young maiden, in peaceful sleep", flat);
+        Assert.Contains("the scale model vanishes amidst the vapors", flat);
+        Assert.Contains("You tie the rope to the spire", flat);                        // Schritt 17: Orakel -> Crag
+        Assert.Contains("the landscape vanishes amidst the vapors", flat);
+        Assert.Contains("the easel vanishes amidst the vapors", flat);                // Schritt 18
+        Assert.Contains("There's now a passage leading northwest from the room.", flat); // Schritt 19: Baustelle
+        Assert.Contains("You're now wearing the hardhat.", flat);                      // Soldat
+        Assert.Contains("Mine Entrance", flat);                                         // Orakel
+        Assert.Contains("the quill pen vanishes amidst the vapors", flat);
+        Assert.Contains("the silk tie vanishes amidst the vapors", flat);              // Schritt 20
+        Assert.Contains("That's my proper appellation; the finest in the nation!", flat); // Schritt 21: Jester-Name
+        Assert.Contains("The bomb silently explodes", flat);
+        Assert.Contains("A vial appears in front of you.", flat);                      // Hexen
+        Assert.Contains("Yum! Your hunger fades.", flat);                              // Gumboz-Fluch
+        Assert.Contains("\"Gloop! Gloop! Gloop!\" The four-gloop vial is now filled to the brim.", flat); // 6 Gloops
+        Assert.Contains("It tilts to the left.", flat);                                 // Tuerme zum linken Stift
+        Assert.Contains("A little fungus trots up and says, \"That's me!\"", flat);
+        Assert.Contains("You pick up the hunk of brogmoid ear wax.", flat);
+        Assert.Contains("The enchantment begone!", flat);
+        Assert.Contains("the wooden club vanishes amidst the vapors", flat);
+        Assert.Contains("the brass lantern vanishes amidst the vapors", flat);         // Schritt 22
+        Assert.Contains("Your fingers are just long enough to touch the elixir.", flat); // Schritt 23: Elixier
+        Assert.Contains("Zee ingredients for Borphbelly Stew and a Nice Lunch Spot", flat); // Fuchs-Hahn-Wurm
+        Assert.Contains("A seam appears in the cliff wall", flat);                     // Sechskantblock
+        Assert.Contains("You pick up the rusty key.", flat);                           // Ring/Saphir
+        Assert.Contains("Zilbeetha and her lover recede from sight", flat);            // Orb auf dem Altar
+        Assert.Contains("You pick up the ladder.", flat);
+        Assert.Contains("You pick up the even larger fly.", flat);                     // Truhe
+        Assert.Contains("the spyglass vanishes amidst the vapors", flat);              // Otto
+        Assert.Contains("the seaman's cap vanishes amidst the vapors", flat);          // Schritt 24
+        Assert.Contains("As you utter the sacred word, time resumes its normal motion!", flat); // Schritt 25
+        Assert.Contains("You have scored 1000 points (out of 1000)", flat);
+        Assert.Contains("Dungeon Master", flat);
     }
 
     [Fact]

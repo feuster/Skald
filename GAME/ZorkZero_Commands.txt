@@ -219,3 +219,1392 @@ drop pigeon
 @until Banquet Hall : get pigeon
 put lance in cauldron
 i
+# STEP 9: Manuskript; Jester-Bettwanze nach Schritt 8 (Seed 1) -> yawn; Tuerme von Bozbar = 63 Tastenzuege (Gewicht, Stift), danach Taste fuer [Hit any key]
+yawn
+s
+se
+e
+e
+e
+u
+open north door
+n
+n
+wear goggles
+s
+s
+open south door
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!4
+!r
+!1
+!r
+!2
+!c
+!1
+!c
+!3
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!5
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!3
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!4
+!l
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!6
+!r
+!1
+!r
+!2
+!c
+!1
+!c
+!3
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!4
+!c
+!1
+!c
+!2
+!l
+!1
+!l
+!3
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!5
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!4
+!r
+!1
+!r
+!2
+!c
+!1
+!c
+!3
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!x
+open north door
+n
+e
+take manuscript
+drop pigeon
+@until Banquet Hall : get pigeon
+put manuscript in cauldron
+i
+# STEP 10: Zorkmid-Schein; Peggleboz = 19 Tastenzuege (von, nach), X verlaesst das Spiel; Versteck (Hut, Schuh ...) ist Zufall -> @re
+s
+w
+w
+sw
+w
+n
+play peggleboz
+!q
+!g
+!s
+!q
+!h
+!r
+!u
+!l
+!i
+!k
+!t
+!i
+!e
+!j
+!o
+!g
+!a
+!e
+!f
+!n
+!m
+!o
+!l
+!j
+!p
+!f
+!f
+!c
+!b
+!d
+!d
+!k
+!q
+!g
+!e
+!j
+!o
+!g
+!x
+n
+@re the bill -- (?:under|in) the jester's (\w+) => point at $1
+remove nose
+drop nose
+remove goggles
+drop goggles
+drop pigeon
+@until Banquet Hall : get pigeon
+put bill in cauldron
+i
+# STEP 11: Krone; Tuerinschriften (Logikraetsel) sind Zufall, fuer Seed 1: rechte Tuer = Wishyfoo; Tafel-Richtungen per @re
+s
+w
+d
+sw
+s
+s
+w
+w
+sw
+sw
+sw
+se
+ne
+open right door
+take shovel
+drop pigeon
+@until Banquet Hall : get pigeon
+w
+n
+nw
+nw
+nw
+nw
+stand on stump
+read slate
+@re "Stand at the oldest and mightiest elm around\. Jump (\w+ \w+) then => jump $1
+@re "Stand at the oldest and mightiest elm around\. Jump \w+ \w+ then jump (\w+ \w+)\. => jump $1
+dig ground with shovel
+open chest
+take crown
+drop slate
+drop shovel
+drop pigeon
+@until Banquet Hall : get pigeon
+put crown in cauldron
+i
+# STEP 12: Flasche; Fanucci (Tasten): Enter = Ziehen bis der Jester Trebled Fromps ablegt (Seed 1: nach 16 Tasten), dann 3x UNDERTRUMP (r d d Enter, Kartennummer) ohne Fehlversuch dazwischen; Karte 2 ist bei Seed 1 der Jester (nicht undertrumpfbar)
+s
+w
+d
+sw
+s
+s
+w
+w
+sw
+w
+w
+w
+n
+sit
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!r
+!d
+!d
+!
+!1
+!
+!r
+!d
+!d
+!
+!3
+!
+!r
+!d
+!d
+!
+!4
+!
+take broom
+stand
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+s
+s
+s
+s
+e
+d
+s
+se
+sweep webs
+drop broom
+take flask
+drop pigeon
+@until Banquet Hall : get pigeon
+put flask in cauldron
+i
+# STEP 13: Diplom; Jester-Raetsel triplet (Oubliette) und music (Bruecke), Comicseite am Suedufer nehmen (wird spaeter gebraucht)
+s
+w
+s
+s
+s
+s
+e
+d
+s
+d
+wear cap
+@until jester appears : wait
+triplet
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+se
+e
+get on dock
+get on yacht
+push green button
+wait
+get off
+g
+w
+w
+music
+e
+take paper
+get on dock
+get on yacht
+push yellow button
+drop pigeon
+@until Banquet Hall : get pigeon
+put diploma in cauldron
+# STEP 14: Sattel; Rueckweg aus dem Stall = s, w (Walkthrough sagt falsch 'west and south')
+s
+w
+d
+se
+e
+get on dock
+get on yacht
+push blue button
+wait
+get off
+g
+e
+n
+take saddle
+s
+w
+get on dock
+get on yacht
+push yellow button
+drop pigeon
+@until Banquet Hall : get pigeon
+put saddle in cauldron
+i
+# STEP 15: Faecher; Walnuss-Raetsel, Luftschiff (@until stop), Snarfem = Nim per Tasten (Haufen, Anzahl, Taste fuer [Hit any key]); Startstapel 3,2,5,6 (Bild 74+n), Zuege fuer Seed 1 per Nim-XOR berechnet
+s
+se
+e
+e
+take wand
+drop pigeon
+@until Banquet Hall : get pigeon
+e
+d
+take walnut
+u
+w
+w
+w
+point wand at lobster
+take nutcracker
+s
+sw
+w
+w
+open walnut with nutcracker
+show walnut to jester
+eat walnut
+drop shell
+drop nutcracker
+w
+get in
+push right button
+@until comes to a stop : wait
+get out
+s
+e
+s
+!
+!1
+!2
+!
+!3
+!4
+!
+!4
+!1
+!
+!2
+!1
+!
+!3
+!1
+!
+take fan
+n
+w
+n
+get in
+push left button
+drop pigeon
+@until Banquet Hall : get pigeon
+put fan in cauldron
+drop wand
+i
+# STEP 16: Modell; Inquisition (@until bis die eigene Nummer kommt, Wachen bringen einen hinaus), Clownsnase vom Jester ablegen, Bathysphaere, Raetsel bookkeeper, Muenze -> Mautschranke, Kugeln, Platte und Traumkugel per @re, Orakel fuehrt bei Seed 1 direkt zum Gletscher
+s
+w
+d
+sw
+s
+s
+w
+w
+sw
+w
+w
+drop pigeon
+n
+take ticket
+open box
+take repellent
+@until ugly grin : wait
+executioner, behead me
+drop ticket
+remove nose
+drop nose
+@until Banquet Hall : get pigeon
+s
+w
+d
+se
+e
+get on dock
+get on yacht
+push white button
+throw repellent into lake
+d
+open door
+get in
+close door
+move lever down
+turn light on
+put hand in hole
+@until bottom : wait
+take ruby
+move lever up
+@until hold : wait
+remove hand
+open door
+get out
+take ruby
+u
+push yellow button
+get off
+g
+w
+w
+take toboggan
+drop pigeon
+@until Banquet Hall : get pigeon
+w
+n
+nw
+nw
+nw
+nw
+ne
+se
+e
+n
+bookkeeper
+take coin
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+sw
+s
+s
+s
+put coin in basket
+s
+e
+d
+get orbs
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+se
+e
+s
+open trap door
+d
+read paper
+@re look under the (\w+) slab in the Crypt => look under $1 slab
+drop paper
+d
+put ruby in depression
+enter oracle
+drop toboggan
+ride toboggan
+look at reflection of milky orb
+look at reflection of fiery orb
+look at reflection of smoky orb
+look at reflection of glittery orb
+@re reflection of (\w+) orb, a different vision => throw $1 orb west
+get up
+drop orbs
+nw
+sw
+@re reflection of (\w+) orb, a different vision => take $1 orb
+w
+take model
+drop pigeon
+@until Banquet Hall : get pigeon
+put model in cauldron
+@re reflection of (\w+) orb, a different vision => drop $1 orb
+i
+# STEP 17: Landschaft; Orakelziel wechselt alle 2 Zuege (Mine, Crag, Glacier, Delta, ...); 6x wait vor dem Aufbruch, damit es nach Zoo-Seil-Taube auf Crag steht (Seed 1)
+get perch
+get wand
+s
+se
+e
+s
+d
+d
+drop perch
+wait
+wait
+wait
+wait
+wait
+wait
+u
+u
+n
+w
+nw
+w
+d
+se
+drop pigeon
+point wand at snake
+open cage
+take rope
+@until Oracle : get pigeon
+enter oracle
+d
+tie rope to spire
+d
+take easel
+drop pigeon
+@until Oracle : get pigeon
+get perch
+u
+u
+n
+w
+nw
+n
+drop wand
+get landscape
+put landscape in cauldron
+# STEP 18: Staffelei
+put easel in cauldron
+i
+# STEP 19: Federkiel; Passagen holen, Umhang, Baustelle (Passagen NW in 38, N in 22), Soldat bringt Hardhat; Orakel nach 1 Wartezug = Mine (Seed 1), Krawatte gleich mitnehmen
+s
+w
+d
+drop perch
+d
+n
+get all
+s
+u
+u
+s
+s
+s
+s
+w
+u
+u
+w
+s
+get cloak
+drop pigeon
+@until Lower Hall : get pigeon
+get perch
+sw
+s
+w
+w
+sw
+se
+w
+w
+n
+ne
+n
+put nw-se passage on nw wall
+nw
+ne
+put passage on n wall
+n
+ne
+w
+sw
+sw
+sw
+w
+nw
+drop perch
+wear cloak
+nw
+w
+w
+drop pigeon
+remove cloak
+drop cloak
+get pigeon
+soldier, go n then nw
+drop pigeon
+get pigeon
+wear hardhat
+soldier, go se then s
+drop pigeon
+get pigeon
+get perch from soldier
+i
+se
+e
+ne
+ne
+ne
+e
+sw
+s
+sw
+se
+s
+sw
+s
+e
+e
+nw
+ne
+e
+e
+n
+ne
+u
+e
+n
+drop perch
+s
+se
+e
+s
+d
+d
+wait
+enter oracle
+e
+e
+n
+nw
+get quill
+se
+s
+sw
+w
+w
+sw
+se
+e
+u
+drop candle
+e
+look in nest
+get tie
+w
+get candle
+drop pigeon
+@until Banquet Hall : get pigeon
+put pen in cauldron
+# STEP 20: Krawatte
+put tie in cauldron
+i
+# STEP 21: Keule (7 Teilschritte). 21.1: Jester-Mittelname aus dem Lexikon (Text in Fenster 1, bei Seed 1 Urgwitz; jede Taste verlaesst die Ansicht), Bombe, Laterne, Orakel nach 1 Wartezug = Mine, Hexen
+s
+se
+e
+n
+look up jester
+!x
+!q
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+sw
+s
+s
+e
+urgwitz
+get bomb
+w
+n
+n
+ne
+d
+d
+throw bomb
+get lantern
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+se
+e
+s
+d
+d
+wait
+enter oracle
+w
+sw
+se
+e
+u
+e
+se
+turn lantern on
+cough
+sickly witch, hello
+take vial
+# 21.2: Lichtquellen zurueck, Futter, Zauberstab; Orakel nach 1 Wartezug = Statue; Gumboz-Phiole
+turn lantern off
+nw
+w
+d
+get all
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+u
+s
+s
+open bag
+get food from bag
+drop pigeon
+@until Banquet Hall : get pigeon
+get wand
+s
+se
+e
+s
+d
+d
+wait
+enter oracle
+sw
+se
+e
+ne
+take vial
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+w
+# 21.3: Hungerfluch: Flamingo erstarren lassen, in die linke Kabine, selbst Flamingo werden, essen
+point wand at flamingo
+get flamingo
+e
+d
+n
+n
+put flamingo in left booth
+enter right booth
+@until squawk : wait
+push black button
+eat food
+# 21.4: Kamel, Oase, 6 Gloops abmessen
+@until no longer a flamingo : wait
+wear cap
+get nine-gloop vial
+get four-gloop vial
+get lantern
+get candle
+@until Banquet Hall : get pigeon
+s
+w
+d
+se
+e
+get on dock
+get on yacht
+push green button
+wait
+get off
+get off
+s
+w
+ride camel
+e
+n
+w
+e
+s
+s
+sw
+se
+se
+ne
+get off camel
+fill 9 vial
+pour 9 vial into 4 vial
+empty 4 vial
+pour 9 vial into 4 vial
+empty 4 vial
+pour 9 vial into 4 vial
+fill 9 vial
+pour 9 vial into 4 vial
+# 21.5: Tuerme von Bozbar zum linken Stift (63 Zuege laut Walkthrough)
+drop 4 vial
+ride camel
+sw
+nw
+nw
+ne
+n
+get off camel
+n
+get on dock
+get on yacht
+push yellow button
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+se
+e
+e
+e
+u
+open south door
+!1
+!c
+!2
+!l
+!1
+!l
+!3
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!4
+!l
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!5
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!3
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!4
+!c
+!1
+!c
+!2
+!l
+!1
+!l
+!3
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!6
+!l
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!4
+!r
+!1
+!r
+!2
+!c
+!1
+!c
+!3
+!r
+!1
+!l
+!2
+!r
+!1
+!r
+!5
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!3
+!c
+!1
+!r
+!2
+!c
+!1
+!c
+!4
+!l
+!1
+!l
+!2
+!r
+!1
+!r
+!3
+!l
+!1
+!c
+!2
+!l
+!1
+!l
+!x
+# 21.5b: Becher, Bettwanze per yawn, Brogmoid-Ohr; Cousin-Name per @re
+open north door
+n
+w
+get cup
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+yawn
+d
+d
+d
+d
+ne
+d
+d
+w
+w
+u
+sip potion
+listen to fungus
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+se
+e
+s
+d
+d
+# 21.6: Statue, Fungus-Cousin, Ohrenschmalz
+enter oracle
+sw
+w
+u
+u
+u
+u
+u
+u
+sip potion
+@re long lost cousin, (\w+) => say $1
+get little fungus
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+d
+d
+d
+d
+ne
+d
+d
+w
+w
+u
+drop little fungus
+in
+get wax
+drop cup
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+se
+e
+s
+d
+d
+wait
+enter oracle
+w
+sw
+se
+e
+u
+e
+se
+turn lantern on
+give vial to sickly witch
+# 21.7: Ohrenschmalz an die Hexe (vorher Orakel nach 1 Wartezug = Mine, Phiole), Keule im Stadion
+give wax to sickly witch
+turn lantern off
+nw
+w
+d
+get lantern
+get candle
+w
+nw
+get club
+drop pigeon
+@until Banquet Hall : get pigeon
+put club in cauldron
+i
+# STEP 22: Laterne
+put lantern in cauldron
+# STEP 23: Fernrohr (7 Teilschritte). 23.1: Amulett, Kies 3x per Rutsche (Grotte dunkel -> @until auf Teleport-Text), Elixier
+get perch
+s
+w
+d
+se
+e
+get on dock
+get on yacht
+push green button
+wait
+get off
+get off
+s
+e
+ne
+n
+e
+wear amulet
+push boulder
+n
+drop perch
+d
+@until You blink : get pigeon
+d
+@until You blink : get pigeon
+d
+get all gravel
+get candle
+@until Grotto : get pigeon
+ne
+put all gravel in bowl
+touch elixir
+# 23.2: Fliegen in Savanne und auf dem Parapet
+sw
+s
+w
+s
+sw
+get fly
+w
+n
+get on dock
+get on yacht
+push yellow button
+wait
+get off
+get off
+w
+nw
+u
+s
+s
+s
+s
+w
+u
+u
+u
+u
+get fly
+drop pigeon
+@until You blink : get pigeon
+s
+w
+n
+# 23.3: Hahn, Fuchs, Wurm; Luftschiff nach Fenshire, Fuchs-Hahn-Wurm-Raetsel ueber den Treibsand
+get rooster
+s
+s
+get fox
+drop pigeon
+@until You blink : get pigeon
+get perch
+d
+get all but glove
+get pigeon
+u
+u
+e
+n
+drop perch
+w
+n
+get worm
+s
+s
+w
+sw
+w
+w
+get in
+push right button
+drop pigeon
+@until comes to a stop : wait
+get out
+drop large fly
+drop larger fly
+drop candle
+s
+e
+n
+@until Bring over zee ingredients : wait
+drop fox
+drop worm
+n
+drop rooster
+s
+get fox
+n
+drop fox
+get rooster
+s
+drop rooster
+get worm
+n
+drop worm
+s
+get rooster
+n
+# 23.4: Sechskantblock (Amulett 0 Augen, ohne Blinken im selben Zug), Ring; Jester-Alligator (alles faellt hin, Muetze/Amulett wieder anziehen); Amulett 3 Augen, Saphir, rostiger Schluessel
+get all
+get in
+push left button
+@until You blink : get pigeon
+s
+se
+e
+s
+d
+d
+remove nose
+drop nose
+@until None of its four eyes are open\.(?![\s\S]*blink) : look at amulet
+enter oracle
+sw
+put block in hole
+s
+get sapphire
+drop pigeon
+@until You blink : get pigeon
+w
+n
+nw
+nw
+nw
+nw
+ne
+se
+e
+e
+e
+e
+n
+get ring
+drop pigeon
+@until You blink : get pigeon
+@until no longer a candidate : wait
+get all but perch
+@until Taken|already have : get pigeon
+wear cap
+wear amulet
+s
+se
+e
+s
+d
+d
+@until Three of its four eyes are open\.(?![\s\S]*blink) : look at amulet
+enter oracle
+sw
+se
+s
+d
+wear ring
+get sapphire
+remove ring
+get all but pigeon
+wear cap
+wear amulet
+# 23.5: Orb auf den Altar, Blume, Bettwanze per yawn, Luftschiff, Vase, Stehleiter
+drop ring
+drop sapphire
+@until You blink : get pigeon
+s
+se
+e
+s
+d
+d
+@until None of its four eyes are open\.(?![\s\S]*blink) : look at amulet
+enter oracle
+se
+d
+put orb on altar
+get flower
+drop pigeon
+@until You blink : get pigeon
+s
+w
+yawn
+w
+sw
+w
+w
+get in
+push right button
+@until comes to a stop : wait
+get out
+s
+e
+put flower in vase
+e
+get stepladder
+drop pigeon
+@until You blink : get pigeon
+s
+se
+e
+s
+d
+d
+@until Three of its four eyes are open\.(?![\s\S]*blink) : look at amulet
+enter oracle
+sw
+s
+w
+# 23.6/23.7: Megaboz-Huette (3 Augen), Truhenfliege, Notizbuch; Delta (2 Augen), Otto, Fernrohr
+drop stepladder
+get on stepladder
+open trap door
+u
+unlock trunk with key
+open trunk
+get fly
+drop key
+get notebook from trunk
+drop pigeon
+@until You blink : get pigeon
+s
+se
+e
+s
+d
+d
+@until Two of its four eyes are open\.(?![\s\S]*blink) : look at amulet
+enter oracle
+sw
+sw
+nw
+n
+ne
+ne
+get fly
+sw
+nw
+sw
+give all flies to otto
+ask otto for spyglass
+take spyglass
+drop pigeon
+@until You blink : get pigeon
+put spyglass in cauldron
+# STEP 24: Muetze
+remove cap
+put cap in cauldron
+# STEP 25: Zauberwort aus dem Notizbuch (@re), Spielende 1000 Punkte
+w
+n
+nw
+nw
+nw
+nw
+nw
+read notebook
+@re a single word, "(\w+)\." => $1
+nw
+!x
