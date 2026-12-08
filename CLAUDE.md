@@ -143,6 +143,42 @@ Vorgehensweise und Verifikationsschritte: **CLAUDE_HISTORY.md, Abschnitt "Git-Re
 Die fruehere Git-Historie selbst enthaelt die Alt-Artefakte weiterhin, nur der aktuelle Stand
 (HEAD) ist bereinigt.
 
+**GitHub CLI verfuegbar:** `gh` 2.106 unter `C:\Program Files\GitHub CLI\gh.exe`, angemeldet als
+`feuster` (Keyring, HTTPS). In manchen Shells nicht im PATH -> vollen Pfad nutzen
+(`& 'C:\Program Files\GitHub CLI\gh.exe' ...`). Fuer Issues, PRs, CI-Status.
+
+**PUSH-REGEL: NIEMALS ohne vorherige Nachfrage pushen** (`git push`, `gh pr create`, alles was
+`origin` veraendert). Der Benutzer pusht in der Regel selbst. Committen nur auf Anweisung; danach
+melden, wie viele Commits `origin/main` voraus sind, und den Push dem Benutzer ueberlassen.
+
+### 0.2.1 Arbeiten mit Claude Code (statt Claude Desktop)
+
+Das Projekt wurde bis 2026-12-08 in Claude Desktop mit Windows-MCP entwickelt. In Claude Code
+(CLI) sind alle Workflows verfuegbar (am 2026-12-08 praktisch verifiziert: Terminal-Skald,
+WinFrotz, Web-Client, je Start + Eingabe + Screenshot). Ersetzungen fuer die `Windows-MCP:*`-
+Verweise in diesem Dokument:
+
+| Claude Desktop | Claude Code |
+|---|---|
+| `Windows-MCP:PowerShell` | eingebautes PowerShell-Tool (Bash-Tool fuer POSIX) |
+| `Windows-MCP:FileSystem` / `Filesystem:*` | Read / Edit / Write / Grep / Glob |
+| `Windows-MCP:App mode=resize` | Groesse beim Start: `wt.exe -w new --size 140,40 ...`; spaeter user32 `MoveWindow` |
+| Screenshot ansehen | `ClaudeTools\Screenshot.exe --title "<Titel>" --onlyfile <voller Pfad>.png`, PNG dann mit Read oeffnen |
+
+- **Terminal-Skald:** temporaere `.ps1` (Fenstertitel `pwsh` setzen, `$env:SKALD_AUTOMATION_PORT="5199"`,
+  `Set-Location bin\Debug\net10.0\win-x64`, `.\Skald.exe --story <Datei>`), Start per
+  `Start-Process wt.exe -ArgumentList '-w','new','--size','140,40','pwsh','-NoProfile','-File',<ps1>`.
+  Direkt `Skald.exe` statt `dotnet run` startet in Sekunden. Steuerung per TCP 5199 (Zeile ->
+  `OK ...`, `SCREENDUMP` -> Bildschirmtext). PID merken und gezielt beenden.
+- **WinFrotz:** `Start-Process ClaudeTools\WindowsFrotz\Frotz.exe <Story> -PassThru`, Eingabe per
+  `PostMessage WM_CHAR` (`wf-lib.ps1`), Screenshot mit Titel `Windows Frotz`.
+- **Web-Client:** Server mit `SKALD_WEBGFX_DEBUG=<Ordner>` starten (sonst kein `/gfx-cmd`, Eingaben
+  aus `pw-web.js` gehen ins Leere und es kommen 404-Fehler), dann `node ClaudeTools\pw-web.js <Spiel> <outdir> "cmd;;cmd"`.
+  Playwright liegt global unter `%APPDATA%\npm\node_modules\@playwright\cli`.
+- **Python/PIL:** Default-`python` (3.15) hat kein Pillow -> `py -3.13` (Pillow 12.2) fuer Bildvergleiche.
+- **Temporaere Dateien** (Startskripte, PIDs, Screenshots) in den Session-Scratchpad legen, nicht ins Repo.
+- `ClaudeTools\wf-live.ps1`: Default-Pfade zeigen auf das geloeschte `webshots\sg5` -> `-Q`/`-Out` angeben.
+
 ---
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
