@@ -1,4 +1,4 @@
-# ZorkZero Befehle, abgeleitet aus GAME\ZorkZero_Walkthrough.txt (STEP 0-6; Zufall per SKALD_RANDOM_SEED=1 fixiert)
+# ZorkZero Befehle, abgeleitet aus GAME\ZorkZero_Walkthrough.txt (STEP 0-8; Zufall per SKALD_RANDOM_SEED=1 fixiert)
 # STEP 0: Prolog
 ne
 s
@@ -160,4 +160,62 @@ n
 put dumbbell in cauldron
 get all but perch
 @until (moved a few feet|You pick up) : get pigeon
+i
+# STEP 7: Aktienzertifikat (Handschuh aus dem Kleiderschrank, Tresor mit Drehknopf 1)
+s
+w
+s
+s
+s
+s
+w
+u
+u
+w
+s
+wear glove
+drop pigeon
+@until Banquet Hall : get pigeon
+s
+w
+d
+d
+turn dial to 1
+remove glove
+drop glove
+open vault door
+s
+take certificate
+drop pigeon
+@until Banquet Hall : get pigeon
+put certificate in cauldron
+# STEP 8: Lanze; Jester-Raetsel "y" (Seed 1: Alligator-Streich, alles faellt -> warten, aufheben)
+s
+w
+s
+s
+s
+s
+w
+u
+u
+take key
+y
+@until no longer a candidate : wait
+get all but pigeon
+@until Banquet Hall : get pigeon
+s
+se
+unlock door with key
+open door
+drop key
+e
+n
+touch armor
+g
+g
+take lance
+drop pigeon
+@until Banquet Hall : get pigeon
+put lance in cauldron
 i

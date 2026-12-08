@@ -65,7 +65,7 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     [Fact]
-    public void ZorkZero_Walkthrough_Prolog_bis_Schritt6()
+    public void ZorkZero_Walkthrough_Prolog_bis_Schritt8()
     {
         var cmds = Walkthrough();
         if (Find("ZorkZero.z6") is null || cmds is null) { _out.WriteLine("SKIP"); return; }
@@ -96,6 +96,12 @@ public sealed class ZorkZeroWalkthroughTests
         Assert.Contains("You pick up the dumbbell. [Your score has just gone up by 12.", flat);
         Assert.Contains("the dumbbell vanishes amidst the vapors", flat);
         Assert.Contains("it is now bubbling very actively", flat);
+        Assert.Contains("A faint click ripples up your arm.", flat);                // Schritt 7: Tresor mit Handschuh
+        Assert.Contains("You pick up the stock certificate. [Your score has just gone up by 12.", flat);
+        Assert.Contains("the stock certificate vanishes amidst the vapors", flat);
+        Assert.Contains("Here's the key!\" The jester", flat);                       // Schritt 8: Jester-Raetsel im Solar
+        Assert.Contains("The armor opens and a lance falls out!", flat);
+        Assert.Contains("the lance vanishes amidst the vapors", flat);
     }
 
     [Fact]
