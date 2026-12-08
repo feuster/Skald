@@ -1,0 +1,1436 @@
+{
+  ".config/dotnet-tools.json": {
+    "mtime": 1794069856.2563074,
+    "seen": 1796741283.710723,
+    "ast_hash": "bf4579c93dec7e012db6c29788b05d64",
+    "semantic_hash": "bf4579c93dec7e012db6c29788b05d64"
+  },
+  "ClaudeTools/SixelLayerTest/Program.cs": {
+    "mtime": 1794069856.2604241,
+    "seen": 1796741283.710723,
+    "ast_hash": "4e840331dde9d4afe476b7e05e516ff0",
+    "semantic_hash": "4e840331dde9d4afe476b7e05e516ff0"
+  },
+  "ClaudeTools/SixelLayerTest/SixelLayerTest.csproj": {
+    "mtime": 1794069856.2604241,
+    "seen": 1796741283.710723,
+    "ast_hash": "1608c0af043d4432731068dde0478a55",
+    "semantic_hash": "1608c0af043d4432731068dde0478a55"
+  },
+  "ClaudeTools/WindowsFrotz/src/Blorb/blorb.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "38503cb36532fc13d77bf665842b5e76",
+    "semantic_hash": "38503cb36532fc13d77bf665842b5e76"
+  },
+  "ClaudeTools/WindowsFrotz/src/Blorb/blorblib.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "9683a61a9eaa5de9665262a1bf162d1e",
+    "semantic_hash": "9683a61a9eaa5de9665262a1bf162d1e"
+  },
+  "ClaudeTools/WindowsFrotz/src/Blorb/blorblow.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "e4c458584400e76991e1f2c00f8a02c1",
+    "semantic_hash": "e4c458584400e76991e1f2c00f8a02c1"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/buffer.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "7e48ba15f06b90d12100b89b00d47946",
+    "semantic_hash": "7e48ba15f06b90d12100b89b00d47946"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/err.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "a6c6c5601b6ab42862315029707d8078",
+    "semantic_hash": "a6c6c5601b6ab42862315029707d8078"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/fastmem.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "60f583b882dd040f215b82af56ff1416",
+    "semantic_hash": "60f583b882dd040f215b82af56ff1416"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/files.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "649e815e47ee781518ce28baff59f394",
+    "semantic_hash": "649e815e47ee781518ce28baff59f394"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/frotz.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "6a868a3d8175aa437e3c00c44c3ca5e5",
+    "semantic_hash": "6a868a3d8175aa437e3c00c44c3ca5e5"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/getopt.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "39f634897e1cff6738c8b7b557729963",
+    "semantic_hash": "39f634897e1cff6738c8b7b557729963"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/getopt.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "ba683a1247ea8c368883c5fcef1985e4",
+    "semantic_hash": "ba683a1247ea8c368883c5fcef1985e4"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/hotkey.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "3e35e2a570e6185b4394a79e110e1c98",
+    "semantic_hash": "3e35e2a570e6185b4394a79e110e1c98"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/input.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "05f05ecd7d82e06e8d05aa95b663fd85",
+    "semantic_hash": "05f05ecd7d82e06e8d05aa95b663fd85"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/main.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "fe12d580f74de5d986e82f9e023f91f9",
+    "semantic_hash": "fe12d580f74de5d986e82f9e023f91f9"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/math.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "94166f6d34f22c47d65243a0d05804dd",
+    "semantic_hash": "94166f6d34f22c47d65243a0d05804dd"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/object.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "dd3db27efb010328a90f023c336d1790",
+    "semantic_hash": "dd3db27efb010328a90f023c336d1790"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/process.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "9fb63c0a89f6972321891dcc923c5170",
+    "semantic_hash": "9fb63c0a89f6972321891dcc923c5170"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/quetzal.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "141b6ba49575c6bd8770cbdb66bd1c08",
+    "semantic_hash": "141b6ba49575c6bd8770cbdb66bd1c08"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/random.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "b68fb58f73f5507df8116d335543cab6",
+    "semantic_hash": "b68fb58f73f5507df8116d335543cab6"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/redirect.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "6785ca5bf3e2fb751bad105660e13f42",
+    "semantic_hash": "6785ca5bf3e2fb751bad105660e13f42"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/screen.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "f354759b38e1989e20fdfe16ad56f06a",
+    "semantic_hash": "f354759b38e1989e20fdfe16ad56f06a"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/sound.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "2b3b1e298cb5b9a2a57c26f054e37de3",
+    "semantic_hash": "2b3b1e298cb5b9a2a57c26f054e37de3"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/stream.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "e43f6f51c7fcc6c342f75992d6d071ae",
+    "semantic_hash": "e43f6f51c7fcc6c342f75992d6d071ae"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/table.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "d2f009369baaa59152a5ce64ac82f3e4",
+    "semantic_hash": "d2f009369baaa59152a5ce64ac82f3e4"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/text.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "11f12253eb019de475d0cee87c498aad",
+    "semantic_hash": "11f12253eb019de475d0cee87c498aad"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/variable.c": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "b33babfad7aa2edc1bcafa4889280377",
+    "semantic_hash": "b33babfad7aa2edc1bcafa4889280377"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/Frotz.sln": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "79cefe1a274fff5add557b5d8940ba04",
+    "semantic_hash": "79cefe1a274fff5add557b5d8940ba04"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzApp.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "4f6f69782b2d579972f9237d55b9f858",
+    "semantic_hash": "4f6f69782b2d579972f9237d55b9f858"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzApp.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "0c199d53d78f59ee274638a21193d305",
+    "semantic_hash": "0c199d53d78f59ee274638a21193d305"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzCore.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "bc70c89e579e884597d18c9fa4b02739",
+    "semantic_hash": "bc70c89e579e884597d18c9fa4b02739"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzDeutsch/Translation.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "83fbdebad8da79b38be648df5b609fd5",
+    "semantic_hash": "83fbdebad8da79b38be648df5b609fd5"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzDeutsch/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "de6a8d14f109ecf55c4811dffff002c2",
+    "semantic_hash": "de6a8d14f109ecf55c4811dffff002c2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzDialogs.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "8ac2187cf003b7b61974d5c520affa96",
+    "semantic_hash": "8ac2187cf003b7b61974d5c520affa96"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzDialogs.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "395277a6e0393f56f60a576feb9ba273",
+    "semantic_hash": "395277a6e0393f56f60a576feb9ba273"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzEspa\u00f1ol/Translation.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "83fbdebad8da79b38be648df5b609fd5",
+    "semantic_hash": "83fbdebad8da79b38be648df5b609fd5"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzEspa\u00f1ol/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "de6a8d14f109ecf55c4811dffff002c2",
+    "semantic_hash": "de6a8d14f109ecf55c4811dffff002c2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzFrameWnd.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "84c5fc68f1779d12be9339500bb86c42",
+    "semantic_hash": "84c5fc68f1779d12be9339500bb86c42"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzFrameWnd.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "0a19197eec8d34f4889cfca0d3a6fe44",
+    "semantic_hash": "0a19197eec8d34f4889cfca0d3a6fe44"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzFran\u00e7ais/Translation.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "83fbdebad8da79b38be648df5b609fd5",
+    "semantic_hash": "83fbdebad8da79b38be648df5b609fd5"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzFran\u00e7ais/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "de6a8d14f109ecf55c4811dffff002c2",
+    "semantic_hash": "de6a8d14f109ecf55c4811dffff002c2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzGfx.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "5fec5ea09291ed4a170f5b6c2c147c07",
+    "semantic_hash": "5fec5ea09291ed4a170f5b6c2c147c07"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzGfx.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "6e5da6034725ea3e4d7e6f9709149e4c",
+    "semantic_hash": "6e5da6034725ea3e4d7e6f9709149e4c"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzItaliano/Translation.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "83fbdebad8da79b38be648df5b609fd5",
+    "semantic_hash": "83fbdebad8da79b38be648df5b609fd5"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzItaliano/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "de6a8d14f109ecf55c4811dffff002c2",
+    "semantic_hash": "de6a8d14f109ecf55c4811dffff002c2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzRussian/Translation.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "6a782c393d698da5376bd71caf4e5828",
+    "semantic_hash": "6a782c393d698da5376bd71caf4e5828"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzRussian/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "de6a8d14f109ecf55c4811dffff002c2",
+    "semantic_hash": "de6a8d14f109ecf55c4811dffff002c2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzSound.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "2907aa65dd05b06158ed1008d8b33d48",
+    "semantic_hash": "2907aa65dd05b06158ed1008d8b33d48"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzSound.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "06115a5ad4a1fa740fc7d25572bc149a",
+    "semantic_hash": "06115a5ad4a1fa740fc7d25572bc149a"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzWnd.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "106384f53e0b23ca81359ead892764af",
+    "semantic_hash": "106384f53e0b23ca81359ead892764af"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/FrotzWnd.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "8ca41fac3c1bdbef1a7a7df2f69259be",
+    "semantic_hash": "8ca41fac3c1bdbef1a7a7df2f69259be"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/Patches.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "76b96e801d253fde1c3547831b40e4d2",
+    "semantic_hash": "76b96e801d253fde1c3547831b40e4d2"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/StdAfx.cpp": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "59ed8d816c857bf13d967c2d8c673ed8",
+    "semantic_hash": "59ed8d816c857bf13d967c2d8c673ed8"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/StdAfx.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "7b0f73777cbf373bf1a8a8138f856523",
+    "semantic_hash": "7b0f73777cbf373bf1a8a8138f856523"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/Frotz.css": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "35fb3269c853bda11f0cfcf00996c94b",
+    "semantic_hash": "35fb3269c853bda11f0cfcf00996c94b"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/resource.h": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.710723,
+    "ast_hash": "2e3bde8d80c08f0b49bf85a0a811482e",
+    "semantic_hash": "2e3bde8d80c08f0b49bf85a0a811482e"
+  },
+  "ClaudeTools/fallback-screenshot.ps1": {
+    "mtime": 1794069856.2614303,
+    "seen": 1796741283.710723,
+    "ast_hash": "b2e780aeab4eb439a4420bb5eefe4c9b",
+    "semantic_hash": "b2e780aeab4eb439a4420bb5eefe4c9b"
+  },
+  "ClaudeTools/focus-skald.ps1": {
+    "mtime": 1794163413.462395,
+    "seen": 1796741283.710723,
+    "ast_hash": "1fcc7c0f95ab5b9a02d9c2dad464acb3",
+    "semantic_hash": "1fcc7c0f95ab5b9a02d9c2dad464acb3"
+  },
+  "ClaudeTools/jframe.ps1": {
+    "mtime": 1795276086.6653273,
+    "seen": 1796741283.710723,
+    "ast_hash": "f37fd2980296fe0a6dd399375998efe3",
+    "semantic_hash": "f37fd2980296fe0a6dd399375998efe3"
+  },
+  "ClaudeTools/jkeys.ps1": {
+    "mtime": 1795153267.05838,
+    "seen": 1796741283.710723,
+    "ast_hash": "6742055ac01ecdf9ee97fcf5ed66cfea",
+    "semantic_hash": "6742055ac01ecdf9ee97fcf5ed66cfea"
+  },
+  "ClaudeTools/jpix.ps1": {
+    "mtime": 1795153485.1820836,
+    "seen": 1796741283.710723,
+    "ast_hash": "bfe71a4ac306f4dd30276fe280796021",
+    "semantic_hash": "bfe71a4ac306f4dd30276fe280796021"
+  },
+  "ClaudeTools/jplay.ps1": {
+    "mtime": 1795213033.3626225,
+    "seen": 1796741283.710723,
+    "ast_hash": "db75a21b235700c26fdf04023d923019",
+    "semantic_hash": "db75a21b235700c26fdf04023d923019"
+  },
+  "ClaudeTools/jtest.ps1": {
+    "mtime": 1795153267.0697281,
+    "seen": 1796741283.710723,
+    "ast_hash": "887b9be9444aa2f419bf17c17e7ac06d",
+    "semantic_hash": "887b9be9444aa2f419bf17c17e7ac06d"
+  },
+  "ClaudeTools/launch-arthur-q.ps1": {
+    "mtime": 1794599625.8966708,
+    "seen": 1796741283.710723,
+    "ast_hash": "0a7825afe15abf5f50f0829bb0671796",
+    "semantic_hash": "0a7825afe15abf5f50f0829bb0671796"
+  },
+  "ClaudeTools/launch-arthur.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "5103cdee354265835c8e70d09e268aa6",
+    "semantic_hash": "5103cdee354265835c8e70d09e268aa6"
+  },
+  "ClaudeTools/launch-banner-debug-halfblock.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "7bbd70cad7acfedf0ad6bf0b76c51990",
+    "semantic_hash": "7bbd70cad7acfedf0ad6bf0b76c51990"
+  },
+  "ClaudeTools/launch-banner-debug.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "47f641dd798a4ff3b45f95211aec2e00",
+    "semantic_hash": "47f641dd798a4ff3b45f95211aec2e00"
+  },
+  "ClaudeTools/launch-bug53-auto.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "49885a3fce4bdf61ea9ec98d6a19014b",
+    "semantic_hash": "49885a3fce4bdf61ea9ec98d6a19014b"
+  },
+  "ClaudeTools/launch-bug53.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "78c70f896fb4ad84df26044cacffcfd7",
+    "semantic_hash": "78c70f896fb4ad84df26044cacffcfd7"
+  },
+  "ClaudeTools/launch-journey.ps1": {
+    "mtime": 1795367074.0211782,
+    "seen": 1796741283.710723,
+    "ast_hash": "4d962b5b1da897708f3dc1a10f3bd1ec",
+    "semantic_hash": "4d962b5b1da897708f3dc1a10f3bd1ec"
+  },
+  "ClaudeTools/launch-menu.ps1": {
+    "mtime": 1794765720.7225273,
+    "seen": 1796741283.710723,
+    "ast_hash": "d9f39fcdc801550c7b793e14398a40fc",
+    "semantic_hash": "d9f39fcdc801550c7b793e14398a40fc"
+  },
+  "ClaudeTools/launch-sherlock.ps1": {
+    "mtime": 1795731149.7655678,
+    "seen": 1796741283.710723,
+    "ast_hash": "db082deb2ecc118584e942c9751cc656",
+    "semantic_hash": "db082deb2ecc118584e942c9751cc656"
+  },
+  "ClaudeTools/launch-shogun-dbg.ps1": {
+    "mtime": 1794548087.0770404,
+    "seen": 1796741283.710723,
+    "ast_hash": "2133eef1cfd6b0d496009a120fb4d94f",
+    "semantic_hash": "2133eef1cfd6b0d496009a120fb4d94f"
+  },
+  "ClaudeTools/launch-shogun-s2x.ps1": {
+    "mtime": 1794676939.1779122,
+    "seen": 1796741283.710723,
+    "ast_hash": "311a3a109dc164888c3995285ef1dd92",
+    "semantic_hash": "311a3a109dc164888c3995285ef1dd92"
+  },
+  "ClaudeTools/launch-shogun-trace.ps1": {
+    "mtime": 1794501691.8778994,
+    "seen": 1796741283.710723,
+    "ast_hash": "99f2591630e6b9b60aaecf00821c9fc9",
+    "semantic_hash": "99f2591630e6b9b60aaecf00821c9fc9"
+  },
+  "ClaudeTools/launch-shogun.ps1": {
+    "mtime": 1794163146.3600292,
+    "seen": 1796741283.710723,
+    "ast_hash": "ec11a411b750b25d5508bd71e35ade29",
+    "semantic_hash": "ec11a411b750b25d5508bd71e35ade29"
+  },
+  "ClaudeTools/launch-shogun2.ps1": {
+    "mtime": 1794418032.978117,
+    "seen": 1796741283.710723,
+    "ast_hash": "d20988f2120ea8a73a4b343ea02d9660",
+    "semantic_hash": "d20988f2120ea8a73a4b343ea02d9660"
+  },
+  "ClaudeTools/launch-starcross.ps1": {
+    "mtime": 1795862379.875508,
+    "seen": 1796741283.710723,
+    "ast_hash": "18da8585302ea25d7266306109684d74",
+    "semantic_hash": "18da8585302ea25d7266306109684d74"
+  },
+  "ClaudeTools/launch-zorkzero-auto.ps1": {
+    "mtime": 1794746905.6854432,
+    "seen": 1796741283.710723,
+    "ast_hash": "14335aa04ae9d2ba286284c5e8656c1e",
+    "semantic_hash": "14335aa04ae9d2ba286284c5e8656c1e"
+  },
+  "ClaudeTools/launch-zorkzero-trace.ps1": {
+    "mtime": 1794069856.2619388,
+    "seen": 1796741283.710723,
+    "ast_hash": "093a1530b330ce01511f28b35ca1059f",
+    "semantic_hash": "093a1530b330ce01511f28b35ca1059f"
+  },
+  "ClaudeTools/launch-zz-q.ps1": {
+    "mtime": 1794765622.9563324,
+    "seen": 1796741283.710723,
+    "ast_hash": "32646b2068731cbe9e826f5d04936edc",
+    "semantic_hash": "32646b2068731cbe9e826f5d04936edc"
+  },
+  "ClaudeTools/launch-zz-verify.ps1": {
+    "mtime": 1794069856.2629428,
+    "seen": 1796741283.710723,
+    "ast_hash": "2cce1750e9826b693853ffa0e716a861",
+    "semantic_hash": "2cce1750e9826b693853ffa0e716a861"
+  },
+  "ClaudeTools/montage.ps1": {
+    "mtime": 1794069856.2629428,
+    "seen": 1796741283.710723,
+    "ast_hash": "19631688e0db905363047ba0ebaf301a",
+    "semantic_hash": "19631688e0db905363047ba0ebaf301a"
+  },
+  "ClaudeTools/pw-live.js": {
+    "mtime": 1796588862.5996864,
+    "seen": 1796741283.710723,
+    "ast_hash": "3a256c434d1cdb382b5b435ea809438b",
+    "semantic_hash": "3a256c434d1cdb382b5b435ea809438b"
+  },
+  "ClaudeTools/pw-web.js": {
+    "mtime": 1796363013.898343,
+    "seen": 1796741283.710723,
+    "ast_hash": "c0764f363d8bb83ad80adefadef7c0d3",
+    "semantic_hash": "c0764f363d8bb83ad80adefadef7c0d3"
+  },
+  "ClaudeTools/route-sk.ps1": {
+    "mtime": 1794069856.2634556,
+    "seen": 1796741283.710723,
+    "ast_hash": "b29024bcdcbbca538de2b8223130efd8",
+    "semantic_hash": "b29024bcdcbbca538de2b8223130efd8"
+  },
+  "ClaudeTools/run-cmds.ps1": {
+    "mtime": 1794069856.2634556,
+    "seen": 1796741283.710723,
+    "ast_hash": "90d7ce5a3715eecf25e75203f3fb22fe",
+    "semantic_hash": "90d7ce5a3715eecf25e75203f3fb22fe"
+  },
+  "ClaudeTools/sg-lib.ps1": {
+    "mtime": 1794652720.6350193,
+    "seen": 1796741283.710723,
+    "ast_hash": "db9e1b2a8556591237e31a56eb10d7d1",
+    "semantic_hash": "db9e1b2a8556591237e31a56eb10d7d1"
+  },
+  "ClaudeTools/sh-compare.ps1": {
+    "mtime": 1795815780.8278775,
+    "seen": 1796741283.710723,
+    "ast_hash": "471706806f7496de7553ca3fd9468174",
+    "semantic_hash": "471706806f7496de7553ca3fd9468174"
+  },
+  "ClaudeTools/shrun.ps1": {
+    "mtime": 1795586371.219833,
+    "seen": 1796741283.710723,
+    "ast_hash": "90d646daafd1485d8d46eca674468f56",
+    "semantic_hash": "90d646daafd1485d8d46eca674468f56"
+  },
+  "ClaudeTools/test-sixel-aspect.ps1": {
+    "mtime": 1795411847.246907,
+    "seen": 1796741283.710723,
+    "ast_hash": "5fde442dd6f9da9551766e9043d34bf1",
+    "semantic_hash": "5fde442dd6f9da9551766e9043d34bf1"
+  },
+  "ClaudeTools/test-sixel-bg.ps1": {
+    "mtime": 1795345346.8381836,
+    "seen": 1796741283.710723,
+    "ast_hash": "8a08da5677bcfb552db0587121e8ce6b",
+    "semantic_hash": "8a08da5677bcfb552db0587121e8ce6b"
+  },
+  "ClaudeTools/test-sixel-bg2.ps1": {
+    "mtime": 1795345505.9475737,
+    "seen": 1796741283.710723,
+    "ast_hash": "3a22211ebfd75018e59d9bfbff37d42a",
+    "semantic_hash": "3a22211ebfd75018e59d9bfbff37d42a"
+  },
+  "ClaudeTools/test-sixel-overlay.ps1": {
+    "mtime": 1795344576.1075654,
+    "seen": 1796741283.710723,
+    "ast_hash": "50ef56891ba4e579d9ff3688087c4879",
+    "semantic_hash": "50ef56891ba4e579d9ff3688087c4879"
+  },
+  "ClaudeTools/test-sixel-scale.ps1": {
+    "mtime": 1795345327.211803,
+    "seen": 1796741283.710723,
+    "ast_hash": "a69745a29f571979eab1576aaa2a43c5",
+    "semantic_hash": "a69745a29f571979eab1576aaa2a43c5"
+  },
+  "ClaudeTools/wf-lib.ps1": {
+    "mtime": 1795731566.502566,
+    "seen": 1796741283.710723,
+    "ast_hash": "e1924009e5759967d864559716333ac5",
+    "semantic_hash": "e1924009e5759967d864559716333ac5"
+  },
+  "ClaudeTools/wf-live.ps1": {
+    "mtime": 1796588889.9655435,
+    "seen": 1796741283.710723,
+    "ast_hash": "af630491ea4855a8abbf5e058446caec",
+    "semantic_hash": "af630491ea4855a8abbf5e058446caec"
+  },
+  "ClaudeTools/wf-run.ps1": {
+    "mtime": 1795815173.2182367,
+    "seen": 1796741283.710723,
+    "ast_hash": "89a943b53bb0f84cbdeded8caec25d93",
+    "semantic_hash": "89a943b53bb0f84cbdeded8caec25d93"
+  },
+  "ClaudeTools/zdis.py": {
+    "mtime": 1795041029.3200593,
+    "seen": 1796741283.710723,
+    "ast_hash": "3199da24d2c49e06dc649f96c6a23620",
+    "semantic_hash": "3199da24d2c49e06dc649f96c6a23620"
+  },
+  "ClaudeTools/zz-lib.ps1": {
+    "mtime": 1794069856.2634556,
+    "seen": 1796741283.710723,
+    "ast_hash": "1e81dc5f1ff7418f65a36b348e96b5ff",
+    "semantic_hash": "1e81dc5f1ff7418f65a36b348e96b5ff"
+  },
+  "ClaudeTools/zz-send.ps1": {
+    "mtime": 1794069856.2634556,
+    "seen": 1796741283.710723,
+    "ast_hash": "5ba3a41794f74551ae0ca5223001a30a",
+    "semantic_hash": "5ba3a41794f74551ae0ca5223001a30a"
+  },
+  "Skald.sln": {
+    "mtime": 1794069856.3121343,
+    "seen": 1796741283.7112312,
+    "ast_hash": "8d67b11fdf629ba8ca9be4d06969f5cc",
+    "semantic_hash": "8d67b11fdf629ba8ca9be4d06969f5cc"
+  },
+  "global.json": {
+    "mtime": 1794069856.3157556,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5ad6c4ee91ed2401995c0e277ca29811",
+    "semantic_hash": "5ad6c4ee91ed2401995c0e277ca29811"
+  },
+  "installer/build-appimage.sh": {
+    "mtime": 1794069856.3162632,
+    "seen": 1796741283.7112312,
+    "ast_hash": "bfb962ec8476c0ad2cee15d93063ec3d",
+    "semantic_hash": "bfb962ec8476c0ad2cee15d93063ec3d"
+  },
+  "installer/build-msi.ps1": {
+    "mtime": 1794069856.3162632,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a466980287d5dfbb67bc04134d71402b",
+    "semantic_hash": "a466980287d5dfbb67bc04134d71402b"
+  },
+  "src/Skald.Classic/ClassicMachine.cs": {
+    "mtime": 1795586315.9573438,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9ce457d3d4987b80903244c2212cd716",
+    "semantic_hash": "9ce457d3d4987b80903244c2212cd716"
+  },
+  "src/Skald.Classic/Skald.Classic.csproj": {
+    "mtime": 1794069856.318298,
+    "seen": 1796741283.7112312,
+    "ast_hash": "3b6299a32cb4656f730fbb4492f2c845",
+    "semantic_hash": "3b6299a32cb4656f730fbb4492f2c845"
+  },
+  "src/Skald.Core/CPU/ExecutionLoop.cs": {
+    "mtime": 1796501114.0395083,
+    "seen": 1796741283.7112312,
+    "ast_hash": "4cd160d2051fa3a29087d7325a794abd",
+    "semantic_hash": "4cd160d2051fa3a29087d7325a794abd"
+  },
+  "src/Skald.Core/CPU/MachinePluginBase.cs": {
+    "mtime": 1794069856.3193016,
+    "seen": 1796741283.7112312,
+    "ast_hash": "2ba4cc719ffd85c5133d1b3b4e2e1317",
+    "semantic_hash": "2ba4cc719ffd85c5133d1b3b4e2e1317"
+  },
+  "src/Skald.Core/CPU/OpcodeDispatcher.cs": {
+    "mtime": 1794069856.3198042,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b1e4f074936f96e010b15285ac25b041",
+    "semantic_hash": "b1e4f074936f96e010b15285ac25b041"
+  },
+  "src/Skald.Core/CPU/ZStack.cs": {
+    "mtime": 1794069856.320346,
+    "seen": 1796741283.7112312,
+    "ast_hash": "eb2648a6dc75c75c47838ac856269d70",
+    "semantic_hash": "eb2648a6dc75c75c47838ac856269d70"
+  },
+  "src/Skald.Core/Config/AppDirectoryService.cs": {
+    "mtime": 1794069856.3208559,
+    "seen": 1796741283.7112312,
+    "ast_hash": "4e8c59255bfeb65b3a4d8d5edc712b75",
+    "semantic_hash": "4e8c59255bfeb65b3a4d8d5edc712b75"
+  },
+  "src/Skald.Core/Config/InterpreterConfig.cs": {
+    "mtime": 1796624876.5036273,
+    "seen": 1796741283.7112312,
+    "ast_hash": "7f90d5bf618414e5354c735e39577650",
+    "semantic_hash": "7f90d5bf618414e5354c735e39577650"
+  },
+  "src/Skald.Core/Config/RuntimeErrorPolicy.cs": {
+    "mtime": 1794069856.321872,
+    "seen": 1796741283.7112312,
+    "ast_hash": "ce42bab6221e3c7624ecc1d41f363817",
+    "semantic_hash": "ce42bab6221e3c7624ecc1d41f363817"
+  },
+  "src/Skald.Core/Config/config.default.json": {
+    "mtime": 1796624876.534272,
+    "seen": 1796741283.7112312,
+    "ast_hash": "0619ea85ecd500a64094a20f82e64297",
+    "semantic_hash": "0619ea85ecd500a64094a20f82e64297"
+  },
+  "src/Skald.Core/IO/IGraphicIO.cs": {
+    "mtime": 1796276851.724319,
+    "seen": 1796741283.7112312,
+    "ast_hash": "0c6984bf4debc18da9a89e53cbd89308",
+    "semantic_hash": "0c6984bf4debc18da9a89e53cbd89308"
+  },
+  "src/Skald.Core/IO/ISoundPlayer.cs": {
+    "mtime": 1794069856.322378,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6e2994193773b8420fe078f8c38fbe39",
+    "semantic_hash": "6e2994193773b8420fe078f8c38fbe39"
+  },
+  "src/Skald.Core/IO/IZMachineIO.cs": {
+    "mtime": 1795257337.5440352,
+    "seen": 1796741283.7112312,
+    "ast_hash": "dacbbb0988994bacd10771d53350589a",
+    "semantic_hash": "dacbbb0988994bacd10771d53350589a"
+  },
+  "src/Skald.Core/Localization/ILocalizer.cs": {
+    "mtime": 1794069856.322889,
+    "seen": 1796741283.7112312,
+    "ast_hash": "3a9b7cb23596fd29a237146c8181d7d8",
+    "semantic_hash": "3a9b7cb23596fd29a237146c8181d7d8"
+  },
+  "src/Skald.Core/Localization/NullLocalizer.cs": {
+    "mtime": 1794069856.322889,
+    "seen": 1796741283.7112312,
+    "ast_hash": "121ebcf6f6c3db34bb857fa258bd340a",
+    "semantic_hash": "121ebcf6f6c3db34bb857fa258bd340a"
+  },
+  "src/Skald.Core/Memory/MemoryManager.cs": {
+    "mtime": 1794069856.3254592,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b53b872461ef076e02c3544db150fb33",
+    "semantic_hash": "b53b872461ef076e02c3544db150fb33"
+  },
+  "src/Skald.Core/Memory/ZHeader.cs": {
+    "mtime": 1794069856.3259711,
+    "seen": 1796741283.7112312,
+    "ast_hash": "f7c5800e7ac202d9d6a18ec6bcb72a71",
+    "semantic_hash": "f7c5800e7ac202d9d6a18ec6bcb72a71"
+  },
+  "src/Skald.Core/Objects/ObjectTree.cs": {
+    "mtime": 1794069856.3264825,
+    "seen": 1796741283.7112312,
+    "ast_hash": "33bd8a1da4a5146ba8486be83c72faf0",
+    "semantic_hash": "33bd8a1da4a5146ba8486be83c72faf0"
+  },
+  "src/Skald.Core/Result.cs": {
+    "mtime": 1794069856.3264825,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9cfce83dd56290a3e011a4c43b1f747f",
+    "semantic_hash": "9cfce83dd56290a3e011a4c43b1f747f"
+  },
+  "src/Skald.Core/Skald.Core.csproj": {
+    "mtime": 1794069856.3264825,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9a18a1f8ae07112537e8b5a6e3718bf6",
+    "semantic_hash": "9a18a1f8ae07112537e8b5a6e3718bf6"
+  },
+  "src/Skald.Core/Text/DictionaryParser.cs": {
+    "mtime": 1796742084.4650114,
+    "seen": 1796742984.4759336,
+    "ast_hash": "8a929b86466b930daa20caef882ddde8",
+    "semantic_hash": "8a929b86466b930daa20caef882ddde8"
+  },
+  "src/Skald.Core/Text/ZsciiEncoder.cs": {
+    "mtime": 1794851688.0102718,
+    "seen": 1796741283.7112312,
+    "ast_hash": "c0bf920c3b942769f0c9cc918b7fc125",
+    "semantic_hash": "c0bf920c3b942769f0c9cc918b7fc125"
+  },
+  "src/Skald.Core/WindowManager.cs": {
+    "mtime": 1794696358.2449114,
+    "seen": 1796741283.7112312,
+    "ast_hash": "437fde22e108a40a04c82f0361164cce",
+    "semantic_hash": "437fde22e108a40a04c82f0361164cce"
+  },
+  "src/Skald.Graphic/GraphicMachine.cs": {
+    "mtime": 1796501157.437428,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b9b4103ede1668d84c195463f0e57c7e",
+    "semantic_hash": "b9b4103ede1668d84c195463f0e57c7e"
+  },
+  "src/Skald.Graphic/Skald.Graphic.csproj": {
+    "mtime": 1794069856.3284988,
+    "seen": 1796741283.7112312,
+    "ast_hash": "c7acc907bd7cea62ad7d1a610b9246c4",
+    "semantic_hash": "c7acc907bd7cea62ad7d1a610b9246c4"
+  },
+  "src/Skald.Large/LargeMachine.cs": {
+    "mtime": 1796742084.4608705,
+    "seen": 1796742984.4759336,
+    "ast_hash": "0d93599944a05944b5201650d2afc07f",
+    "semantic_hash": "0d93599944a05944b5201650d2afc07f"
+  },
+  "src/Skald.Large/Skald.Large.csproj": {
+    "mtime": 1794069856.3295221,
+    "seen": 1796741283.7112312,
+    "ast_hash": "f14bc03d2707d56c97dcae51cdf04ac2",
+    "semantic_hash": "f14bc03d2707d56c97dcae51cdf04ac2"
+  },
+  "src/Skald.Persistence/QuetzalService.cs": {
+    "mtime": 1794069856.330062,
+    "seen": 1796741283.7112312,
+    "ast_hash": "36243272b542b8ee5a44ec196ead5c5e",
+    "semantic_hash": "36243272b542b8ee5a44ec196ead5c5e"
+  },
+  "src/Skald.Persistence/Skald.Persistence.csproj": {
+    "mtime": 1794069856.330062,
+    "seen": 1796741283.7112312,
+    "ast_hash": "cef9a8b81b307fac799bcc414651ffef",
+    "semantic_hash": "cef9a8b81b307fac799bcc414651ffef"
+  },
+  "src/Skald.Persistence/ThemeService.cs": {
+    "mtime": 1794069856.331066,
+    "seen": 1796741283.7112312,
+    "ast_hash": "722149aa8022ae24351a63ec6f7417a6",
+    "semantic_hash": "722149aa8022ae24351a63ec6f7417a6"
+  },
+  "src/Skald.Sound/BlorbResourceMap.cs": {
+    "mtime": 1794069856.331066,
+    "seen": 1796741283.7112312,
+    "ast_hash": "e103454df97fa7a1e36118c09ecda34f",
+    "semantic_hash": "e103454df97fa7a1e36118c09ecda34f"
+  },
+  "src/Skald.Sound/ImageCompositor.cs": {
+    "mtime": 1794069856.331568,
+    "seen": 1796741283.7112312,
+    "ast_hash": "8ee005eb1ca9ec5e171ee8b3a5b334be",
+    "semantic_hash": "8ee005eb1ca9ec5e171ee8b3a5b334be"
+  },
+  "src/Skald.Sound/PictureScaler.cs": {
+    "mtime": 1796624868.3660474,
+    "seen": 1796741283.7112312,
+    "ast_hash": "c2c6e93c4d2e18e1f32d6bd8ee1ae52e",
+    "semantic_hash": "c2c6e93c4d2e18e1f32d6bd8ee1ae52e"
+  },
+  "src/Skald.Sound/PngDecoder.cs": {
+    "mtime": 1796742084.4655254,
+    "seen": 1796742984.4759336,
+    "ast_hash": "964d0f7366f5dba12d9d8c48fec54ef3",
+    "semantic_hash": "964d0f7366f5dba12d9d8c48fec54ef3"
+  },
+  "src/Skald.Sound/SixelEncoder.cs": {
+    "mtime": 1794069856.3325732,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9ef92489c8bf14d674140c9c482405ad",
+    "semantic_hash": "9ef92489c8bf14d674140c9c482405ad"
+  },
+  "src/Skald.Sound/Skald.Sound.csproj": {
+    "mtime": 1796624832.6657271,
+    "seen": 1796741283.7112312,
+    "ast_hash": "013e43228aa4946e725147ed4fad121a",
+    "semantic_hash": "013e43228aa4946e725147ed4fad121a"
+  },
+  "src/Skald.Sound/SoundPlayerFactory.cs": {
+    "mtime": 1794069856.333083,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9fc290c8f66fc5a904a4a9d1f7f76ed3",
+    "semantic_hash": "9fc290c8f66fc5a904a4a9d1f7f76ed3"
+  },
+  "src/Skald.Sound/SoundPlayers.cs": {
+    "mtime": 1794069856.333083,
+    "seen": 1796741283.7112312,
+    "ast_hash": "98c214935ae3197dfec053492f7b4751",
+    "semantic_hash": "98c214935ae3197dfec053492f7b4751"
+  },
+  "src/Skald.Terminal/AssemblyInfo.cs": {
+    "mtime": 1794069856.333083,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6292e33de8bc38b0602c58dbf1bbca78",
+    "semantic_hash": "6292e33de8bc38b0602c58dbf1bbca78"
+  },
+  "src/Skald.Terminal/AutomationSocket.cs": {
+    "mtime": 1794069856.334091,
+    "seen": 1796741283.7112312,
+    "ast_hash": "67c863d49ec5490e4065bdec66aaea66",
+    "semantic_hash": "67c863d49ec5490e4065bdec66aaea66"
+  },
+  "src/Skald.Terminal/ConfigLoader.cs": {
+    "mtime": 1794069856.3346105,
+    "seen": 1796741283.7112312,
+    "ast_hash": "764203995cdea1329cb0b3be24fd69d4",
+    "semantic_hash": "764203995cdea1329cb0b3be24fd69d4"
+  },
+  "src/Skald.Terminal/FrameOverlay.cs": {
+    "mtime": 1796742084.466033,
+    "seen": 1796742984.4759336,
+    "ast_hash": "d9d00cd2aa5e113117a18885e3dd7ba1",
+    "semantic_hash": "d9d00cd2aa5e113117a18885e3dd7ba1"
+  },
+  "src/Skald.Terminal/IoTrace.cs": {
+    "mtime": 1794069856.3346105,
+    "seen": 1796741283.7112312,
+    "ast_hash": "99948acdb5489bddebcdbdbd544a8d3d",
+    "semantic_hash": "99948acdb5489bddebcdbdbd544a8d3d"
+  },
+  "src/Skald.Terminal/Program.cs": {
+    "mtime": 1796742124.596164,
+    "seen": 1796742984.4759336,
+    "ast_hash": "72eae978cd00a5306f93b38f8b03c570",
+    "semantic_hash": "72eae978cd00a5306f93b38f8b03c570"
+  },
+  "src/Skald.Terminal/ResxLocalizer.cs": {
+    "mtime": 1794069856.3356204,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6ba16297bdd9fadc483b70daef69d190",
+    "semantic_hash": "6ba16297bdd9fadc483b70daef69d190"
+  },
+  "src/Skald.Terminal/SixelCapability.cs": {
+    "mtime": 1794069856.3356204,
+    "seen": 1796741283.7112312,
+    "ast_hash": "05e36ff928d2778dee9876522132cbda",
+    "semantic_hash": "05e36ff928d2778dee9876522132cbda"
+  },
+  "src/Skald.Terminal/Skald.Terminal.csproj": {
+    "mtime": 1794069856.3361962,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6e30da0820a7274e94d770f4ed12769a",
+    "semantic_hash": "6e30da0820a7274e94d770f4ed12769a"
+  },
+  "src/Skald.Terminal/TerminalApp.cs": {
+    "mtime": 1796624953.5957482,
+    "seen": 1796741283.7112312,
+    "ast_hash": "21f110f88cd5f218f8ed7466d766a461",
+    "semantic_hash": "21f110f88cd5f218f8ed7466d766a461"
+  },
+  "src/Skald.Terminal/TerminalGraphicIO.cs": {
+    "mtime": 1796742084.4665449,
+    "seen": 1796742984.4759336,
+    "ast_hash": "d091caa10b9c0117e91b46684c01c7e7",
+    "semantic_hash": "d091caa10b9c0117e91b46684c01c7e7"
+  },
+  "src/Skald.Terminal/TerminalRelauncher.cs": {
+    "mtime": 1794893449.9544723,
+    "seen": 1796741283.7112312,
+    "ast_hash": "34da6c32b7d18f13da4f14dd03f90bd6",
+    "semantic_hash": "34da6c32b7d18f13da4f14dd03f90bd6"
+  },
+  "src/Skald.Tests/BlorbResourceMapTests.cs": {
+    "mtime": 1796742084.4665449,
+    "seen": 1796742984.4759336,
+    "ast_hash": "d31d9893fee1a1f6dabca4511ff69b9c",
+    "semantic_hash": "d31d9893fee1a1f6dabca4511ff69b9c"
+  },
+  "src/Skald.Tests/ClassicMachineIntegrationTests.cs": {
+    "mtime": 1796742084.4618855,
+    "seen": 1796742984.4759336,
+    "ast_hash": "193bc923a88908a69cb21c202ad1de4d",
+    "semantic_hash": "193bc923a88908a69cb21c202ad1de4d"
+  },
+  "src/Skald.Tests/DictionaryParserTests.cs": {
+    "mtime": 1796742084.4683535,
+    "seen": 1796742984.4759336,
+    "ast_hash": "620a24b7174a2f80950b91a83e6480e0",
+    "semantic_hash": "620a24b7174a2f80950b91a83e6480e0"
+  },
+  "src/Skald.Tests/ExecutionLoopTests.cs": {
+    "mtime": 1794069856.3387384,
+    "seen": 1796741283.7112312,
+    "ast_hash": "08a8db2f066c14c6bea38dffa82c377a",
+    "semantic_hash": "08a8db2f066c14c6bea38dffa82c377a"
+  },
+  "src/Skald.Tests/FrameOverlayTests.cs": {
+    "mtime": 1795558545.4621305,
+    "seen": 1796741283.7112312,
+    "ast_hash": "18e0c3d0e112b6136ac9d21ba088491b",
+    "semantic_hash": "18e0c3d0e112b6136ac9d21ba088491b"
+  },
+  "src/Skald.Tests/FullPipelineTests.cs": {
+    "mtime": 1796742084.4618855,
+    "seen": 1796742984.4759336,
+    "ast_hash": "15844cbb8755733ec682e1296a853f8d",
+    "semantic_hash": "15844cbb8755733ec682e1296a853f8d"
+  },
+  "src/Skald.Tests/GameLoopTests.cs": {
+    "mtime": 1796742084.4683535,
+    "seen": 1796742984.4759336,
+    "ast_hash": "f854be5340c9f47251ed85463720e277",
+    "semantic_hash": "f854be5340c9f47251ed85463720e277"
+  },
+  "src/Skald.Tests/GraphicMachineHeaderTests.cs": {
+    "mtime": 1794069856.3402493,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a2fd99ec6b19dea79f28a72274043da8",
+    "semantic_hash": "a2fd99ec6b19dea79f28a72274043da8"
+  },
+  "src/Skald.Tests/GraphicMachineRestartTests.cs": {
+    "mtime": 1794069856.3402493,
+    "seen": 1796741283.7112312,
+    "ast_hash": "20d4072206c85e26681cb2dc11df92c8",
+    "semantic_hash": "20d4072206c85e26681cb2dc11df92c8"
+  },
+  "src/Skald.Tests/ImageCompositorTests.cs": {
+    "mtime": 1794069856.3402493,
+    "seen": 1796741283.7112312,
+    "ast_hash": "519b70b395c0f2315b91aaf4f2348f96",
+    "semantic_hash": "519b70b395c0f2315b91aaf4f2348f96"
+  },
+  "src/Skald.Tests/JourneyWalkthroughTests.cs": {
+    "mtime": 1796742084.4683535,
+    "seen": 1796742984.4759336,
+    "ast_hash": "85d3d0071469cf7d3d1e0e5e168d3df2",
+    "semantic_hash": "85d3d0071469cf7d3d1e0e5e168d3df2"
+  },
+  "src/Skald.Tests/LargeMachineTests.cs": {
+    "mtime": 1796742084.4623923,
+    "seen": 1796742984.4759336,
+    "ast_hash": "c45c812ef94e3da8a264142689effae2",
+    "semantic_hash": "c45c812ef94e3da8a264142689effae2"
+  },
+  "src/Skald.Tests/LocaleDetectorTests.cs": {
+    "mtime": 1794069856.341253,
+    "seen": 1796741283.7112312,
+    "ast_hash": "faeacbb3329d9f8c91da9a1f74179c3a",
+    "semantic_hash": "faeacbb3329d9f8c91da9a1f74179c3a"
+  },
+  "src/Skald.Tests/MemoryManagerTests.cs": {
+    "mtime": 1794069856.341253,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b5b5919b434a4541bea590738dc46dc9",
+    "semantic_hash": "b5b5919b434a4541bea590738dc46dc9"
+  },
+  "src/Skald.Tests/MockIO.cs": {
+    "mtime": 1794069856.3417556,
+    "seen": 1796741283.7112312,
+    "ast_hash": "527974b1600c2e5f3a3b4f0b75fffa04",
+    "semantic_hash": "527974b1600c2e5f3a3b4f0b75fffa04"
+  },
+  "src/Skald.Tests/NullSoundPlayerTests.cs": {
+    "mtime": 1794069856.3417556,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5f0c5debdb70393a962cabe67cb86683",
+    "semantic_hash": "5f0c5debdb70393a962cabe67cb86683"
+  },
+  "src/Skald.Tests/ObjectTreeTests.cs": {
+    "mtime": 1794069856.3422618,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6978fcd0036245c2f7bb116ed921cee9",
+    "semantic_hash": "6978fcd0036245c2f7bb116ed921cee9"
+  },
+  "src/Skald.Tests/PictureScalerTests.cs": {
+    "mtime": 1796625003.6088824,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a49e8569a90c4c507e9ee2934d33e682",
+    "semantic_hash": "a49e8569a90c4c507e9ee2934d33e682"
+  },
+  "src/Skald.Tests/PngDecoderTests.cs": {
+    "mtime": 1794069856.3422618,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b58b7a235942246960cec7e61080a296",
+    "semantic_hash": "b58b7a235942246960cec7e61080a296"
+  },
+  "src/Skald.Tests/PrintOpcodeTests.cs": {
+    "mtime": 1796742084.4623923,
+    "seen": 1796742984.4759336,
+    "ast_hash": "a6d49c71c858a3e19361e577f43bc2d1",
+    "semantic_hash": "a6d49c71c858a3e19361e577f43bc2d1"
+  },
+  "src/Skald.Tests/QuetzalServiceTests.cs": {
+    "mtime": 1794069856.3427696,
+    "seen": 1796741283.7112312,
+    "ast_hash": "18829217e70fc94488ce559852f72eb6",
+    "semantic_hash": "18829217e70fc94488ce559852f72eb6"
+  },
+  "src/Skald.Tests/RealStoryTests.cs": {
+    "mtime": 1794069856.3437762,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a4c5e87b7af291499fd18ee3aafdf7c2",
+    "semantic_hash": "a4c5e87b7af291499fd18ee3aafdf7c2"
+  },
+  "src/Skald.Tests/ResultTests.cs": {
+    "mtime": 1794069856.3437762,
+    "seen": 1796741283.7112312,
+    "ast_hash": "7e27c2ac715451b1b5526382490c4e07",
+    "semantic_hash": "7e27c2ac715451b1b5526382490c4e07"
+  },
+  "src/Skald.Tests/RuntimeErrorPolicyTests.cs": {
+    "mtime": 1794069856.344293,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b51f2dfdf3497bd8389d37beb9095040",
+    "semantic_hash": "b51f2dfdf3497bd8389d37beb9095040"
+  },
+  "src/Skald.Tests/SherlockWalkthroughTests.cs": {
+    "mtime": 1796742084.4693568,
+    "seen": 1796742984.4759336,
+    "ast_hash": "8a446eb47a3a7b4436bc107e7a556f1f",
+    "semantic_hash": "8a446eb47a3a7b4436bc107e7a556f1f"
+  },
+  "src/Skald.Tests/ShogunWalkthroughTests.cs": {
+    "mtime": 1794894818.7377882,
+    "seen": 1796741283.7112312,
+    "ast_hash": "c27e6d700bbaa1f1d086ac1f479dbad7",
+    "semantic_hash": "c27e6d700bbaa1f1d086ac1f479dbad7"
+  },
+  "src/Skald.Tests/SixelCapabilityTests.cs": {
+    "mtime": 1794069856.344293,
+    "seen": 1796741283.7112312,
+    "ast_hash": "68254f8bf89d438d958fc8d6f0d58562",
+    "semantic_hash": "68254f8bf89d438d958fc8d6f0d58562"
+  },
+  "src/Skald.Tests/SixelEncoderTests.cs": {
+    "mtime": 1794069856.344293,
+    "seen": 1796741283.7112312,
+    "ast_hash": "65f8e78cb303f20f4da0b8b73ac23a45",
+    "semantic_hash": "65f8e78cb303f20f4da0b8b73ac23a45"
+  },
+  "src/Skald.Tests/Skald.Tests.csproj": {
+    "mtime": 1794069856.344293,
+    "seen": 1796741283.7112312,
+    "ast_hash": "21adc86964264ce1dc86537b30b7ed61",
+    "semantic_hash": "21adc86964264ce1dc86537b30b7ed61"
+  },
+  "src/Skald.Tests/SpecComplianceTests.cs": {
+    "mtime": 1796742084.462907,
+    "seen": 1796742984.4759336,
+    "ast_hash": "397af34e897fe856f6a94c2a2746e182",
+    "semantic_hash": "397af34e897fe856f6a94c2a2746e182"
+  },
+  "src/Skald.Tests/StarcrossWalkthroughTests.cs": {
+    "mtime": 1796742084.462907,
+    "seen": 1796742984.4759336,
+    "ast_hash": "c3e0f849b07c6f37d844963438d7fa42",
+    "semantic_hash": "c3e0f849b07c6f37d844963438d7fa42"
+  },
+  "src/Skald.Tests/TerminalIOTests.cs": {
+    "mtime": 1796742124.6406026,
+    "seen": 1796742984.4759336,
+    "ast_hash": "ed032fdf505ed603bddb4d09c59c30df",
+    "semantic_hash": "ed032fdf505ed603bddb4d09c59c30df"
+  },
+  "src/Skald.Tests/VariableAccessTests.cs": {
+    "mtime": 1794069856.3458066,
+    "seen": 1796741283.7112312,
+    "ast_hash": "924a1fc564724cf43ed0cc7c8271cd58",
+    "semantic_hash": "924a1fc564724cf43ed0cc7c8271cd58"
+  },
+  "src/Skald.Tests/WindowManagerTests.cs": {
+    "mtime": 1794696759.650548,
+    "seen": 1796741283.7112312,
+    "ast_hash": "1f20db25ab47c59046e223b7b7973873",
+    "semantic_hash": "1f20db25ab47c59046e223b7b7973873"
+  },
+  "src/Skald.Tests/ZHeaderTests.cs": {
+    "mtime": 1794069856.347317,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5a796d95b9fc19baa6449cad28c91593",
+    "semantic_hash": "5a796d95b9fc19baa6449cad28c91593"
+  },
+  "src/Skald.Tests/ZStackTests.cs": {
+    "mtime": 1794069856.347317,
+    "seen": 1796741283.7112312,
+    "ast_hash": "3658790cc1a1eb1465b3c146efebe1d5",
+    "semantic_hash": "3658790cc1a1eb1465b3c146efebe1d5"
+  },
+  "src/Skald.Tests/ZorkZeroWalkthroughTests.cs": {
+    "mtime": 1796742084.4639761,
+    "seen": 1796742984.4759336,
+    "ast_hash": "917aa271b080722c58160969522ab43b",
+    "semantic_hash": "917aa271b080722c58160969522ab43b"
+  },
+  "src/Skald.Tests/ZsciiEncoderTests.cs": {
+    "mtime": 1794069856.347317,
+    "seen": 1796741283.7112312,
+    "ast_hash": "d9226d6f46d60951593a479c3a1701ce",
+    "semantic_hash": "d9226d6f46d60951593a479c3a1701ce"
+  },
+  "src/Skald.Web/AppJsonContext.cs": {
+    "mtime": 1796683605.8582618,
+    "seen": 1796741283.7112312,
+    "ast_hash": "81172c6c312ffff01b31b0537edeaef2",
+    "semantic_hash": "81172c6c312ffff01b31b0537edeaef2"
+  },
+  "src/Skald.Web/ClientHtml.cs": {
+    "mtime": 1796683695.922798,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a4fb1842c9389c6fbf5ad0da8054a288",
+    "semantic_hash": "a4fb1842c9389c6fbf5ad0da8054a288"
+  },
+  "src/Skald.Web/Program.cs": {
+    "mtime": 1794069856.3488307,
+    "seen": 1796741283.7112312,
+    "ast_hash": "7c9cc5f4510e4bc17cf84de5d69237d9",
+    "semantic_hash": "7c9cc5f4510e4bc17cf84de5d69237d9"
+  },
+  "src/Skald.Web/Properties/launchSettings.json": {
+    "mtime": 1794069856.3503435,
+    "seen": 1796741283.7112312,
+    "ast_hash": "0119778d6b0b60e38eafde4da8be5eaf",
+    "semantic_hash": "0119778d6b0b60e38eafde4da8be5eaf"
+  },
+  "src/Skald.Web/Skald.Web.csproj": {
+    "mtime": 1794069856.3503435,
+    "seen": 1796741283.7112312,
+    "ast_hash": "568e305b25e05e31b35ae7a58e0ffbaf",
+    "semantic_hash": "568e305b25e05e31b35ae7a58e0ffbaf"
+  },
+  "src/Skald.Web/WebGraphicIO.cs": {
+    "mtime": 1796742084.4650114,
+    "seen": 1796742984.4759336,
+    "ast_hash": "be0248f973b924702e14db13b1fd8100",
+    "semantic_hash": "be0248f973b924702e14db13b1fd8100"
+  },
+  "src/Skald.Web/WebSocketHandler.cs": {
+    "mtime": 1796742084.4639761,
+    "seen": 1796742984.4759336,
+    "ast_hash": "214f233ea36573cfc949da1e149d13cf",
+    "semantic_hash": "214f233ea36573cfc949da1e149d13cf"
+  },
+  "src/Skald.Web/WebSocketIO.cs": {
+    "mtime": 1796468057.1646597,
+    "seen": 1796741283.7112312,
+    "ast_hash": "04d8fc05e3922313c78274599656facc",
+    "semantic_hash": "04d8fc05e3922313c78274599656facc"
+  },
+  "src/Skald.Web/WsJsonContext.cs": {
+    "mtime": 1795905489.9304962,
+    "seen": 1796741283.7112312,
+    "ast_hash": "ecf2d41064606e32645caacace708409",
+    "semantic_hash": "ecf2d41064606e32645caacace708409"
+  },
+  "src/Skald.Web/WsMessages.cs": {
+    "mtime": 1796664067.1518793,
+    "seen": 1796741283.7112312,
+    "ast_hash": "a0a730b3d03b5199c1c64e5ead50a2c4",
+    "semantic_hash": "a0a730b3d03b5199c1c64e5ead50a2c4"
+  },
+  "CHANGELOG.md": {
+    "mtime": 1794069856.2573497,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9b355284c9019b23401a2164e1a9ad4b",
+    "semantic_hash": "9b355284c9019b23401a2164e1a9ad4b"
+  },
+  "CLAUDE.md": {
+    "mtime": 1796725239.0953777,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5a46540171cec15d777bb14367abe7c6",
+    "semantic_hash": "5a46540171cec15d777bb14367abe7c6"
+  },
+  "CLAUDE_HISTORY.md": {
+    "mtime": 1794141834.3238542,
+    "seen": 1796741283.7112312,
+    "ast_hash": "7831995e8fd4780ee461433446ed24a6",
+    "semantic_hash": "7831995e8fd4780ee461433446ed24a6"
+  },
+  "ClaudeTools/Screenshot_README.md": {
+    "mtime": 1794069856.2604241,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5603e1b94ecff03d0dc627ec919e3faf",
+    "semantic_hash": "5603e1b94ecff03d0dc627ec919e3faf"
+  },
+  "ClaudeTools/WindowsFrotz/src/Generic/guide.txt": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "20f16cb0e100932e9f7d6f438f9a8b0f",
+    "semantic_hash": "20f16cb0e100932e9f7d6f438f9a8b0f"
+  },
+  "ClaudeTools/WindowsFrotz/src/README.md": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "d586fcc890c76f236bfc0a9b7aa06d00",
+    "semantic_hash": "d586fcc890c76f236bfc0a9b7aa06d00"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/options.txt": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "b97a7c7ffccb16200f61cc3928096263",
+    "semantic_hash": "b97a7c7ffccb16200f61cc3928096263"
+  },
+  "GAME/Sherlock_Commands.txt": {
+    "mtime": 1795797431.5562139,
+    "seen": 1796741283.7112312,
+    "ast_hash": "ddb7969f72c0b38561e1486e3b815a4a",
+    "semantic_hash": "ddb7969f72c0b38561e1486e3b815a4a"
+  },
+  "GAME/Shogun_Walkthrough.txt": {
+    "mtime": 1794652659.6327262,
+    "seen": 1796741283.7112312,
+    "ast_hash": "dd48cb4e8c1dd0fb0e9ed3f0531907fe",
+    "semantic_hash": "dd48cb4e8c1dd0fb0e9ed3f0531907fe"
+  },
+  "GAME/Starcross_Commands.txt": {
+    "mtime": 1795816966.7668302,
+    "seen": 1796741283.7112312,
+    "ast_hash": "2f3319efae48ea434815f4a19b19f298",
+    "semantic_hash": "2f3319efae48ea434815f4a19b19f298"
+  },
+  "GAME/Starcross_Walkthrough.txt": {
+    "mtime": 1795816712.4893117,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5840bd5bc77a40ec6fac80424fb56df3",
+    "semantic_hash": "5840bd5bc77a40ec6fac80424fb56df3"
+  },
+  "GAME/ZorkZero_Commands.txt": {
+    "mtime": 1796684389.0544243,
+    "seen": 1796741283.7112312,
+    "ast_hash": "40699ad55577cf1e28289abdb967e8f1",
+    "semantic_hash": "40699ad55577cf1e28289abdb967e8f1"
+  },
+  "GAME/ZorkZero_Walkthrough.txt": {
+    "mtime": 1794069856.3014297,
+    "seen": 1796741283.7112312,
+    "ast_hash": "ba0d43490fe21d88f163b4d2c78ae6b6",
+    "semantic_hash": "ba0d43490fe21d88f163b4d2c78ae6b6"
+  },
+  "README.md": {
+    "mtime": 1796645198.8935125,
+    "seen": 1796741283.7112312,
+    "ast_hash": "93c6703d37427067ca06fa323890bf13",
+    "semantic_hash": "93c6703d37427067ca06fa323890bf13"
+  },
+  "THIRD-PARTY-NOTICES.md": {
+    "mtime": 1796645198.8762505,
+    "seen": 1796741283.7112312,
+    "ast_hash": "70ca7ca296f311ffc0b0a060cf4bbca0",
+    "semantic_hash": "70ca7ca296f311ffc0b0a060cf4bbca0"
+  },
+  "docs/REFERENCE.md": {
+    "mtime": 1796645470.334571,
+    "seen": 1796741283.7112312,
+    "ast_hash": "02b499549104234fd1037fe08ba90fe1",
+    "semantic_hash": "02b499549104234fd1037fe08ba90fe1"
+  },
+  "docs/WEB_GRAFIK.md": {
+    "mtime": 1796725239.078099,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9c84319a1328b019665333fddb03f4ca",
+    "semantic_hash": "9c84319a1328b019665333fddb03f4ca"
+  },
+  "installer/README.md": {
+    "mtime": 1794069856.3157556,
+    "seen": 1796741283.7112312,
+    "ast_hash": "3ce08ec4ec4733da54ddd998aa34fac2",
+    "semantic_hash": "3ce08ec4ec4733da54ddd998aa34fac2"
+  },
+  "sherlock-cmds.txt": {
+    "mtime": 1795797431.5562139,
+    "seen": 1796741283.7112312,
+    "ast_hash": "ddb7969f72c0b38561e1486e3b815a4a",
+    "semantic_hash": "ddb7969f72c0b38561e1486e3b815a4a"
+  },
+  "src/Skald.Tests/testfiles/README.md": {
+    "mtime": 1794069856.3483236,
+    "seen": 1796741283.7112312,
+    "ast_hash": "5c47323e98a8d89c5c52c2ff1e88927d",
+    "semantic_hash": "5c47323e98a8d89c5c52c2ff1e88927d"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/about.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "1ecda431efd4e9e775c47bda5401be04",
+    "semantic_hash": "1ecda431efd4e9e775c47bda5401be04"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/help.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "26f5faf9151af88f34fc1be172da8bf3",
+    "semantic_hash": "26f5faf9151af88f34fc1be172da8bf3"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/new.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6300d882a0c711482bc320f2e77979f3",
+    "semantic_hash": "6300d882a0c711482bc320f2e77979f3"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/open.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "23ecb8370151711c4d44dbba5b93f827",
+    "semantic_hash": "23ecb8370151711c4d44dbba5b93f827"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/options.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "d6b74fef111e2ccb250210c17e56b336",
+    "semantic_hash": "d6b74fef111e2ccb250210c17e56b336"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/save.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "bdc0812d0fdff42fd50507c30fe6860f",
+    "semantic_hash": "bdc0812d0fdff42fd50507c30fe6860f"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/help/scroll.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "6dff08c0671d53affbf375dc0b0bad1c",
+    "semantic_hash": "6dff08c0671d53affbf375dc0b0bad1c"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/icon/infocom/bitmaps/256x256.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "fe44b54c001016f46a7585cb11111845",
+    "semantic_hash": "fe44b54c001016f46a7585cb11111845"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/icon/infocom/infocom.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "8dd7fb11d5d1d8a82f6fe8ef7efe8062",
+    "semantic_hash": "8dd7fb11d5d1d8a82f6fe8ef7efe8062"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/res/DarkCheck.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9579dcf9e6b76e239ac8210cb38c32a3",
+    "semantic_hash": "9579dcf9e6b76e239ac8210cb38c32a3"
+  },
+  "ClaudeTools/WindowsFrotz/src/Win/res/Toolbar.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "191bb410a217b72e38e0eab9d8a03546",
+    "semantic_hash": "191bb410a217b72e38e0eab9d8a03546"
+  },
+  "ClaudeTools/WindowsFrotz/src/Zork0.png": {
+    "mtime": 1790077677.0,
+    "seen": 1796741283.7112312,
+    "ast_hash": "4fa4388e5d53b1c4719669f9f6ade14c",
+    "semantic_hash": "4fa4388e5d53b1c4719669f9f6ade14c"
+  },
+  "GAME/Starcross_Map.gif": {
+    "mtime": 1795816504.6344836,
+    "seen": 1796741283.7112312,
+    "ast_hash": "9b8e8971f0af14ce253ad69d23f5615c",
+    "semantic_hash": "9b8e8971f0af14ce253ad69d23f5615c"
+  },
+  "GAME/Journey_Walkthrough.txt": {
+    "mtime": 1794895087.3886695,
+    "seen": 1796742984.4759336,
+    "ast_hash": "c985113a560666f26cd1a9124ad612b5",
+    "semantic_hash": "c985113a560666f26cd1a9124ad612b5"
+  },
+  "GAME/Sherlock_Walkthrough.txt": {
+    "mtime": 1795560047.2207286,
+    "seen": 1796742984.4759336,
+    "ast_hash": "2787b266cb597159f67a5f5004fecd50",
+    "semantic_hash": "2787b266cb597159f67a5f5004fecd50"
+  }
+}
