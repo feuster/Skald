@@ -268,11 +268,15 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
             ScrollRect(w, dy);
             w.CurY -= dy;
         }
+        Trace($"NL win={_active} CurY={w.CurY}");
         NewlineObserver?.Invoke(_active);
     }
 
-    private void ScrollRect(Win w, int dy) =>
+    private void ScrollRect(Win w, int dy)
+    {
+        Trace($"Scroll win={Array.IndexOf(_w, w)} dy={dy}");
         AddOp($"S\t{w.X}\t{w.Y}\t{w.W}\t{w.H}\t{dy}\t{Solid(w.Bg)}");
+    }
 
     private void Fill(int x, int y, int width, int height, string color) =>
         AddOp($"F\t{x}\t{y}\t{width}\t{height}\t{color}");
