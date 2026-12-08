@@ -825,16 +825,39 @@ function gfxFont(style) {
   return (style & 4 ? 'italic ' : '') + (style & 2 ? 'bold ' : '') + GFX_PX + 'px ' + (style & 8 ? GFX_FIXED : GFX_PROP);
 }
 function gfxAdv(ch, style) {
-  if (style & 8) return gfxCell.w;
+  if (style & 24) return gfxCell.w;
   const c = ch.charCodeAt(0), t = style & 2 ? gfxMet.bold : gfxMet.roman;
   return c >= 32 && c <= 126 && t.length === 95 ? t[c - 32] : gfxMet.other;
+}
+// V6 font 3 (character graphics): WinFrotz GfxFont.bmp, chars 32..127, 8 bytes per glyph (bit 7 = left pixel, 1 = foreground).
+const GFX_GLYPHS = '0000000000000000003070ff70300000000c0eff0e0c000001020408102040808040201008040201000000000000000000000000ff000000000000ff0000000008080808080808081010101010101010080808ff0000000000000000ff080808080808080f08080810101010f0101010101010101f0000000000001f10101010000000f80808080808080808f8000000101010101f2040808040201f10101010010204f80808080808080808f8040201ffffffffffffffffffffffffff000000000000fffffffffff8f8f8f8f8f8f8f81f1f1f1f1f1f1f1f080808ffffffffffffffffffff080808f8f8f8f8fff8f8f81f1f1f1fff1f1f1f1f1f1f1f1f0000000000001f1f1f1f1f000000f8f8f8f8f8f8f8f8f8f80000001f1f1f1f1f2040808040201f1f1f1f1f010204f8f8f8f8f8f8f8f8f8f80402010100000000000000000000000000000100000000000000808000000000000000ff0000000000000000000000000000ff8080808080808080010101010101010100ff00000000ff0000ff80808080ff0000ffc0c0c0c0ff0000ffe0e0e0e0ff0000fff0f0f0f0ff0000fff8f8f8f8ff0000fffcfcfcfcff0000fffefefefeff0000ffffffffffff0000010101010101000080808080808000814224181824428108080808ff080808183c7e181818180000181818187e3c18183c7e18187e3c18ff818181818181ff003c66061800180063765c6078666000786e637c636e7800001e1b1818d87800636377497763630063776b6b6363630049526468706060000063361c1c36630063534f6379656300303030303030300018187e997e1818006060786c67636300383c363030303000776b77636363630018d8783c1e1b1800716a64716a646000606063676f7b7300181818183c5adb007c63637c666363006063676f7b730300183c5a991818180070786c66636363007e037e0303037c00706c636c78606000db5a3c1818181800786452494f4949006063666c78606000e7c381e7e7e7e7ffffe7e7e7e781c3e7e7c381e7e781c3e7ffc399f9e7ffe7ff0000000000000000';
+// Like WinFrotz WriteGfxSymbol: the 8x8 bitmap stretched to one cell (StretchBlt, BLACKONWHITE keeps foreground pixels when shrinking).
+function gfxGlyph(c, x, y, w, h, code) {
+  if (code < 32 || code > 127) return;
+  const o = (code - 32) * 16, span = (d, n) => [Math.floor(d * 8 / n), Math.max(Math.floor(d * 8 / n) + 1, Math.floor((d + 1) * 8 / n))];
+  for (let dy = 0; dy < h; dy++) {
+    const [r0, r1] = span(dy, h);
+    let bits = 0;
+    for (let r = r0; r < r1; r++) bits |= parseInt(GFX_GLYPHS.substr(o + r * 2, 2), 16);
+    if (!bits) continue;
+    for (let dx = 0; dx < w; dx++) {
+      const [s0, s1] = span(dx, w);
+      let on = false;
+      for (let s = s0; s < s1; s++) if (bits & (0x80 >> s)) on = true;
+      if (!on) continue;
+      let ex = dx + 1;   // extend the run
+      while (ex < w) { const [t0, t1] = span(ex, w); let o2 = false; for (let s = t0; s < t1; s++) if (bits & (0x80 >> s)) o2 = true; if (!o2) break; ex++; }
+      c.fillRect(x + dx, y + dy, ex - dx, 1); dx = ex;
+    }
+  }
 }
 function gfxText(c, x, y, style, fg, bg, text) {
   c.font = gfxFont(style); c.textBaseline = 'alphabetic'; fg = gfxCol(fg); bg = gfxCol(bg);
   for (let i = 0; i < text.length; i++) {
     const a = gfxAdv(text[i], style);
     if (bg) { c.fillStyle = bg; c.fillRect(x, y, a, gfxCell.h); }
-    if (text[i] !== ' ') { c.fillStyle = fg; c.fillText(text[i], x, y + GFX_BASE); }
+    if (style & 16) { c.fillStyle = fg; gfxGlyph(c, x, y, a, gfxCell.h, text.charCodeAt(i)); }
+    else if (text[i] !== ' ') { c.fillStyle = fg; c.fillText(text[i], x, y + GFX_BASE); }
     x += a;
   }
 }

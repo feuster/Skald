@@ -800,8 +800,14 @@ public sealed class ExecutionLoop
     private void ApplyTextStyle()
     {
         var ws = Windows is null ? 0 : Windows.Get(Windows.Active, Skald.Graphics.WindowManager.P_TEXT_STYLE);
-        _io.SetTextStyle((TextStyle)(_userTextStyle[StyleWin] | (ushort)(ws & 0xF)));
+        // Frotz: the font is per window and separate from the style; font 4 renders fixed regardless of set_text_style
+        var font = _font[StyleWin];
+        _io.SetTextStyle((TextStyle)(_userTextStyle[StyleWin] | (ushort)(ws & 0xF)) | (font == 4 ? TextStyle.Fixed : 0));
+        var gfx = font == 3 && _mem.Header.Version == 6;   // V6 font 3 = Infocom line-graphics (Journey frame)
+        // Hosts that draw font 3 themselves (web canvas) get the raw codes; otherwise map to box drawing
+        _graphicsFont = (_io as Skald.IO.IGraphicIO)?.SetGraphicsFont(gfx) == true ? false : gfx;
     }
+    private readonly int[] _font = { 1, 1, 1, 1, 1, 1, 1, 1 };
     private Result<bool> Op_SetTextStyle(ushort[] ops) { _userTextStyle[StyleWin] = ops[0]; ApplyTextStyle(); return Continue(); }
     private Result<bool> Op_InputStream(ushort[] ops)
     {
@@ -1144,11 +1150,11 @@ public sealed class ExecutionLoop
         var font = ops[0];
         TraceLog?.Invoke($"Op_SetFont font={font}");
         var prev = 1;  // always report "normal" as previous
-        if (font == 4)
-            _io.SetTextStyle(TextStyle.Fixed);
-        else if (font == 1)
-            _io.SetTextStyle(TextStyle.Roman);
-        if (font == 1 || font == 3 || font == 4) _graphicsFont = font == 3 && _mem.Header.Version == 6;   // V6 font 3 = Infocom line-graphics (Journey frame)
+        if (font == 1 || font == 3 || font == 4)
+        {
+            _font[StyleWin] = font;
+            ApplyTextStyle();
+        }
         // font 0 = query (just return current, don't change)
         Store((ushort)prev);
         return Continue();

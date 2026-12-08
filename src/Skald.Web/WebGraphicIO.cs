@@ -78,7 +78,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
 
     public int FontPixelWidth  => CellW;
     public int FontPixelHeight => CellH;
-    public int TextPixelWidth(string text) { var w = 0; foreach (var c in text) w += Adv(c, (int)_style); return w; }
+    public int TextPixelWidth(string text) { var w = 0; foreach (var c in text) w += Adv(c, RunStyle); return w; }
     public bool ManualWindow0Scroll { get; set; }
     public bool AmigaInterpreter { get; set; } = Environment.GetEnvironmentVariable("SKALD_WEBGFX_INTERP") != "6";   // WinFrotz default (registry Interpreter\Number = 4)
     public Action<int>? NewlineObserver { get; set; }
@@ -120,9 +120,17 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         _metricsReady.Set();
     }
 
+    /// <summary>Run style for the client: TextStyle bits without Reverse, plus <see cref="GfxFontStyle"/> while font 3 is active.</summary>
+    private int RunStyle => (int)(_style & ~TextStyle.Reverse) | (_gfxFont ? GfxFontStyle : 0);
+    /// <summary>Style bit for V6 font 3: the client draws WinFrotz GfxFont bitmaps scaled to one cell (fixed width, like WinFrotz).</summary>
+    private const int GfxFontStyle = 16;
+    private bool _gfxFont;
+
+    public bool SetGraphicsFont(bool on) { FlushWord(); _gfxFont = on; return true; }
+
     private int Adv(char c, int style)
     {
-        if ((style & 8) != 0) return CellW;
+        if ((style & (8 | GfxFontStyle)) != 0) return CellW;
         if (!_metricsReady.IsSet && !_metricsReady.Wait(3000)) { _roman = _bold = Enumerable.Repeat(CellW, 95).ToArray(); _metricsReady.Set(); }
         var t = (style & 2) != 0 ? _bold : _roman;
         return c >= 32 && c <= 126 && t.Length == 95 ? t[c - 32] : _other;
@@ -182,7 +190,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     {
         var fg = Css(w.Fg, false); var bg = Css(w.Bg, true);
         if ((_style & TextStyle.Reverse) != 0) (fg, bg) = (bg.Length == 0 ? "#000000" : bg, fg);
-        return (fg, bg, (int)(_style & ~TextStyle.Reverse));
+        return (fg, bg, RunStyle);
     }
 
     private static string Solid(int c) { var s = Css(c, true); return s.Length == 0 ? "#000000" : s; }
@@ -221,7 +229,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     {
         if (_word.Length == 0) return;
         var w = _w[_active];
-        var style = (int)(_style & ~TextStyle.Reverse);
+        var style = RunStyle;
         var s = _word.ToString();
         var width = WordWidth(style);
         _word.Clear();
@@ -231,7 +239,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
 
     private void Put(Win w, char ch)
     {
-        var style = (int)(_style & ~TextStyle.Reverse);
+        var style = RunStyle;
         var a = Adv(ch, style);
         if (w.CurX + a > w.W - w.RM)
         {
@@ -384,7 +392,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     public (int y, int x)? GetCursorPixels()
     {
         var w = _w[_active];
-        var style = (int)(_style & ~TextStyle.Reverse);
+        var style = RunStyle;
         return (w.CurY + 1, w.CurX + (_word.Length > 0 ? WordWidth(style) : 0) + 1);
     }
 

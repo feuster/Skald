@@ -99,6 +99,10 @@ public interface IGraphicIO : IZMachineIO
 
     /// <summary>Report interpreter number 4 (Amiga, the WinFrotz default) instead of 6 in the header (selects the game's Amiga screen model).</summary>
     bool AmigaInterpreter => false;
+
+    /// <summary>V6 set_font 3 (character graphics) on/off. Hosts that return true draw the raw font-3 codes themselves
+    /// (WinFrotz GfxFont bitmaps); false = the interpreter maps them to Unicode box drawing.</summary>
+    bool SetGraphicsFont(bool on) => false;
 }
 
 /// <summary>Snapshot of one Z-Machine v6 window for host rendering.</summary>
