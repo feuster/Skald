@@ -15,16 +15,6 @@ public sealed class GameLoopTests
     private const int DictAddr    = 0x0300;
     private const int ObjAddr     = 0x0350;
 
-    // Pack z-chars (3 per 16-bit word, end-bit on last)
-    private static ushort Z(int a, int b, int c, bool end = false)
-    {
-        var w = (ushort)((a << 10) | (b << 5) | c);
-        if (end) w |= 0x8000;
-        return w;
-    }
-    private static byte Hi(ushort w) => (byte)(w >> 8);
-    private static byte Lo(ushort w) => (byte)(w & 0xFF);
-
     private static byte[] BuildStory(byte[] code,
         Action<byte[]>? setup = null)
     {

@@ -112,7 +112,6 @@ public static class PngDecoder
             6 => 4,   // RGBA
             _ => throw new InvalidOperationException($"Unknown colour type {colourType}")
         };
-        var bytesPerSample = Math.Max(1, bitDepth / 8);
         var stride = (width * samplesPerPixel * bitDepth + 7) / 8;
 
         var scanlines = Reconstruct(raw, width, height, stride, samplesPerPixel, bitDepth);

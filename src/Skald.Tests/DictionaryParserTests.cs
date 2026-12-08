@@ -17,26 +17,8 @@ public sealed class DictionaryParserTests
 
     private const int DictAddr = 0x0180;
 
-    private static MemoryManager MakeStory(Action<byte[]> setup)
-    {
-        var story = new byte[0x0400];
-        story[0x00] = 3;
-        story[0x0E] = 0x03; story[0x0F] = 0x00;
-        story[0x08] = (byte)(DictAddr >> 8);
-        story[0x09] = (byte)(DictAddr & 0xFF);  // DictionaryAddr
-        setup(story);
-        return MemoryManager.Load(story).Value!;
-    }
-
     private static void WriteBE16(byte[] s, int addr, ushort v)
     { s[addr] = (byte)(v >> 8); s[addr + 1] = (byte)(v & 0xFF); }
-
-    // Encode a word directly to get the expected bytes for the dictionary
-    private static ushort[] EncodeWord(string word, MemoryManager mem)
-    {
-        var enc = new ZsciiEncoder(mem);
-        return enc.EncodeForDictionary(word, 6);  // v3: 6 z-chars
-    }
 
     private static MemoryManager BuildDict(string[] words)
     {

@@ -77,7 +77,7 @@ public sealed class DictionaryParser
     /// </summary>
     public int LookupWord(string word, int dictAddr)
     {
-        var (sepCount, entryLen, entryCount, firstEntry) = ReadDictHeader(dictAddr);
+        var (_, entryLen, entryCount, firstEntry) = ReadDictHeader(dictAddr);
 
         var encoded = _encoder.EncodeForDictionary(word, ZCharsPerWord);
 

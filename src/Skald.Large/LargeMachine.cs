@@ -1,5 +1,4 @@
 using Skald.Classic;
-using Skald.CPU;
 using Skald.Memory;
 
 namespace Skald.Large;

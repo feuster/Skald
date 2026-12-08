@@ -48,7 +48,6 @@ public sealed class JourneyWalkthroughTests
         public int KeysRead;
         public string? Exhausted;
         private int _cur;
-        private int _winLayoutCalls;
 
         public int  ScreenWidth => 128;
         public int  ScreenHeight => 40;
@@ -119,7 +118,7 @@ public sealed class JourneyWalkthroughTests
         public void SetCommandPlayback(TextReader? r) { }
         public void DrawPicture(int n, byte[]? d, int x, int y) { }
         public void ErasePictureArea(int x, int y, int h, int w) { }
-        public void ApplyWindowLayout(WindowLayout[] w) { _winLayoutCalls++; }
+        public void ApplyWindowLayout(WindowLayout[] w) { }
 
         public Task<Result<string>> ReadLineAsync(int maxChars, int timeoutMs = 0, CancellationToken ct = default)
         {

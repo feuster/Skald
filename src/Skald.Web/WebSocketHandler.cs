@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Skald.Localization;
 using Skald.Classic;
-using Skald.Config;
 using Skald.CPU;
 using Skald.Graphic;
 using Skald.Large;
@@ -70,7 +69,7 @@ public sealed class WebSocketHandler
             using var gameCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
             var gameLoop = Task.Run(() => RunLoop(machine, io, gameCts.Token), gameCts.Token);
-            var recvLoop = ReceiveLoop(ws, io, machine, ct);
+            var recvLoop = ReceiveLoop(ws, io, ct);
 
             await Task.WhenAny(gameLoop, recvLoop);
             gameCts.Cancel();
@@ -285,8 +284,7 @@ public sealed class WebSocketHandler
     /// The loop exits when the server sends a close frame (CloseSent state) and
     /// the client responds with its own close frame (MessageType.Close).
     /// </summary>
-    private async Task ReceiveLoop(WebSocket ws, WebSocketIO io,
-                                       MachinePluginBase m, CancellationToken ct)
+    private async Task ReceiveLoop(WebSocket ws, WebSocketIO io, CancellationToken ct)
     {
         var buf = new byte[8192];
         var sb  = new StringBuilder();

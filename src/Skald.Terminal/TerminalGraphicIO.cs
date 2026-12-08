@@ -575,27 +575,6 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     }
 
     /// <summary>
-    /// Cell-level scale factor from Blorb reference-resolution units to actual
-    /// terminal cells (e.g. resoW=320 on a 120-column terminal -> 0.375
-    /// cells per reference unit). (1,1) when no Reso chunk was present.
-    /// Picture x/y/height/width are expressed in the Blorb's reference pixel
-    /// space, NOT in our "1 unit = 1 character cell" text-cursor convention
-    /// (the spec's font_width/height_units=1 declaration only governs how the
-    /// GAME interprets screen/font-size header fields and set_cursor — it does
-    /// not retroactively rescale picture resources). Treating picture
-    /// coordinates as already-cell-sized made everything wildly oversized
-    /// relative to a typical terminal (e.g. y=35/height=166 on a ~30-row
-    /// screen) and made images render far smaller on screen than intended
-    /// (see Bug #42).
-    /// </summary>
-    private (double x, double y) PicCellScale()
-    {
-        if (_resoW <= 0 || _resoH <= 0) return (1.0, 1.0);
-        return ((double)Math.Max(1, Console.WindowWidth)  / _resoW,
-                (double)Math.Max(1, Console.WindowHeight) / _resoH);
-    }
-
-    /// <summary>
     /// Pixel-level scale factor (assuming ~8x16px terminal cells) used to
     /// resize the actual image bitmap before encoding, so a picture occupies
     /// roughly the same PROPORTION of the screen on our terminal as it would

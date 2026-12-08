@@ -1,4 +1,3 @@
-using Skald.CPU;
 using Xunit;
 
 namespace Skald.Tests;

@@ -1,7 +1,5 @@
 using Skald.Classic;
-using Skald.CPU;
 using Skald.Memory;
-using Skald.Objects;
 using Skald.Text;
 using Xunit;
 

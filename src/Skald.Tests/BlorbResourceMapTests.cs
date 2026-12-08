@@ -17,7 +17,6 @@ public sealed class BlorbResourceMapTests
         // Resource chunks: 8 + data.Length each (word-aligned)
 
         var rIdxSize  = 4 + resources.Length * 12;
-        var chunkList = new List<(string id, byte[] data)>();
 
         // We'll set offsets after we know where everything lands.
         // First pass: collect chunk sizes

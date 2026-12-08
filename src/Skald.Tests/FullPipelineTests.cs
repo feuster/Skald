@@ -1,5 +1,4 @@
 using Skald.Classic;
-using Skald.IO;
 using Xunit;
 
 namespace Skald.Tests;

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Skald.Graphic;
 using Skald.Sound;

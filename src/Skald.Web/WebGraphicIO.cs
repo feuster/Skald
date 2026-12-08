@@ -42,7 +42,6 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private double    _picScale = 1.0;
 
     private readonly List<string>   _ops = new();
-    private readonly HashSet<int>   _sentPics = new();
     private readonly StringBuilder  _word = new();
     private readonly StringBuilder  _run = new();
     private int    _runX, _runY, _runStyle, _runEndX;

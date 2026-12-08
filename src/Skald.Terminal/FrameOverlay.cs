@@ -110,7 +110,7 @@ internal sealed class FrameOverlay
             if (g != '\u2500') continue;
             range[row] = range.TryGetValue(row, out var r) ? (Math.Min(r.Min, col), Math.Max(r.Max, col)) : (col, col);
         }
-        foreach (var ((row, col), ch) in _text)
+        foreach (var ((row, col), _) in _text)
             if (range.TryGetValue(row, out var r) && col > r.Min && col < r.Max) rows.Add(row);
         return rows;
     }

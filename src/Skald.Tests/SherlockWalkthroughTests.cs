@@ -39,8 +39,6 @@ public sealed class SherlockWalkthroughTests
         public int  LinesRead;
         public readonly List<int> ScoreAtLine = new();
         public int  KeysRead;
-        public int  EmptyKeyPolls;
-        private int _pollsAtLastLine;
         public string? Exhausted;
 
         public int  ScreenWidth => 100;

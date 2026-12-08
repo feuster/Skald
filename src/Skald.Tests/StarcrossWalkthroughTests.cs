@@ -1,7 +1,5 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Skald.Classic;
-using Skald.IO;
 using Xunit;
 using Xunit.Abstractions;
 

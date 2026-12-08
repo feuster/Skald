@@ -1,5 +1,3 @@
-using Skald.Config;
-using Skald.Terminal;
 using Xunit;
 
 namespace Skald.Tests;
