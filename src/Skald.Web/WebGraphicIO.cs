@@ -237,6 +237,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         {
             if (!w.Wrap) return;
             NewLine(w);
+            if (ch == ' ') return;   // Frotz screen_word: Leerzeichen am Umbruch nicht an den Zeilenanfang uebernehmen
         }
         int ax = w.X + w.CurX, ay = w.Y + w.CurY;
         var (fg, bg, st) = Attr(w);

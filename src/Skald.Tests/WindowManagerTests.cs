@@ -199,6 +199,22 @@ public sealed class WindowManagerTests
     }
 
     [Fact]
+    public void WindowStyle_Bits_FollowStandard()
+    {
+        var wm = new WindowManager();
+        wm.Initialise(800, 400, 10, 20);
+        Assert.Equal(15, wm.Get(0, WindowManager.P_ATTRIBUTES));      // Frotz: Fenster 0 = 15
+        Assert.Equal(8, wm.Get(3, WindowManager.P_ATTRIBUTES));       // andere = 8
+        Assert.True(wm.Snapshot()[0].Wrapping);
+        Assert.False(wm.Snapshot()[3].Wrapping);
+        wm.ApplyStyle(0, 1, 2);                                        // op 2 = Bits loeschen
+        Assert.Equal(14, wm.Get(0, WindowManager.P_ATTRIBUTES));
+        Assert.False(wm.Snapshot()[0].Wrapping);
+        wm.ApplyStyle(0, 15, 0);                                       // Journey: window_style 0 15
+        Assert.True(wm.Snapshot()[0].Wrapping);
+    }
+
+    [Fact]
     public void ResetLineCounts_ResetsSingleWindowOrAll()
     {
         var wm = new WindowManager();

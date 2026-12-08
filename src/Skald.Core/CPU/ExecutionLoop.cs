@@ -1357,7 +1357,9 @@ public sealed class ExecutionLoop
     {
         var op = ops.Length > 2 ? (int)ops[2] : 0;
         TraceLog?.Invoke($"Op_WindowStyle win={(short)ops[0]} flags={ops[1]} op={op}");
-        Windows?.ApplyStyle((int)ops[0], (int)ops[1], op);
+        var win = (int)(short)ops[0];
+        if (win == -3 && Windows is not null) win = Windows.Active;   // Frotz winarg0: -3 = aktuelles Fenster
+        Windows?.ApplyStyle(win, (int)ops[1], op);
         return Continue();
     }
 

@@ -32,12 +32,11 @@ public sealed class WindowManager
     public const int P_TRUE_FG      = 16;  // true foreground colour (15-bit)
     public const int P_TRUE_BG      = 17;  // true background colour (15-bit)
 
-    // Attribute flag bits (Property 14)
-    public const int ATTR_SCROLLING = 0x01;  // text scrolling enabled
-    public const int ATTR_FORCED_NL = 0x02;  // forced newline at end of each line
-    public const int ATTR_TRANSCRIPT= 0x08;  // transcript enabled for this window
-    public const int ATTR_BUFFERING = 0x10;  // output buffering enabled
-    public const int ATTR_LINE_CNT  = 0x20;  // line count enabled
+    // Attribute flag bits (Property 14, Standard 8.8.3.2; Frotz update_attributes)
+    public const int ATTR_WRAPPING  = 0x01;  // word wrapping (sonst wird am rechten Rand abgeschnitten)
+    public const int ATTR_SCROLLING = 0x02;  // text scrolling enabled
+    public const int ATTR_TRANSCRIPT= 0x04;  // text copied to output stream 2
+    public const int ATTR_BUFFERING = 0x08;  // output buffering enabled
 
     private readonly int[][] _props;
     private int _active = 0;
@@ -77,7 +76,9 @@ public sealed class WindowManager
         _props[0][P_CURSOR_X]   = 1;
         _props[0][P_COLOUR]     = (1 << 8) | 1;   // default/default
         _props[0][P_FONT_SIZE]  = (fontPxH << 8) | fontPxW;
-        _props[0][P_ATTRIBUTES] = ATTR_SCROLLING | ATTR_BUFFERING;
+        // Frotz restart_screen: alle Fenster attribute=8 (gepuffert), Fenster 0 = 15 (wrap/scroll/transcript/buffer)
+        for (var i = 1; i < WindowCount; i++) _props[i][P_ATTRIBUTES] = ATTR_BUFFERING;
+        _props[0][P_ATTRIBUTES] = ATTR_WRAPPING | ATTR_SCROLLING | ATTR_TRANSCRIPT | ATTR_BUFFERING;
 
         // Window 1: upper graphics/status window — initially zero height
         _props[1][P_Y]         = 1;
@@ -201,7 +202,7 @@ public sealed class WindowManager
         {
             0 => flagBits,
             1 => attr | flagBits,
-            2 => attr & flagBits,
+            2 => attr & ~flagBits,
             3 => attr ^ flagBits,
             _ => attr,
         };
@@ -225,7 +226,7 @@ public sealed class WindowManager
                 TextStyle:   p[P_TEXT_STYLE],
                 Foreground:  new ZColor((byte)(col & 0xFF)),
                 Background:  new ZColor((byte)((col >> 8) & 0xFF)),
-                Wrapping:    (p[P_ATTRIBUTES] & ATTR_FORCED_NL) == 0,
+                Wrapping:    (p[P_ATTRIBUTES] & ATTR_WRAPPING) != 0,
                 Active:      i == _active);
         }
         return result;
