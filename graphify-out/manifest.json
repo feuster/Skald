@@ -576,10 +576,10 @@
     "semantic_hash": "a69745a29f571979eab1576aaa2a43c5"
   },
   "ClaudeTools/wf-lib.ps1": {
-    "mtime": 1795731566.502566,
-    "seen": 1796741283.710723,
-    "ast_hash": "e1924009e5759967d864559716333ac5",
-    "semantic_hash": "e1924009e5759967d864559716333ac5"
+    "mtime": 1796748175.4449995,
+    "seen": 1796776100.145439,
+    "ast_hash": "9de1d5acc2d4b4b4a42de964e951261b",
+    "semantic_hash": "9de1d5acc2d4b4b4a42de964e951261b"
   },
   "ClaudeTools/wf-live.ps1": {
     "mtime": 1796588889.9655435,
@@ -588,10 +588,10 @@
     "semantic_hash": "af630491ea4855a8abbf5e058446caec"
   },
   "ClaudeTools/wf-run.ps1": {
-    "mtime": 1795815173.2182367,
-    "seen": 1796741283.710723,
-    "ast_hash": "89a943b53bb0f84cbdeded8caec25d93",
-    "semantic_hash": "89a943b53bb0f84cbdeded8caec25d93"
+    "mtime": 1796774872.8619344,
+    "seen": 1796776100.145439,
+    "ast_hash": "0941abbff2cfffa8a3bdc63dde5befaf",
+    "semantic_hash": "0941abbff2cfffa8a3bdc63dde5befaf"
   },
   "ClaudeTools/zdis.py": {
     "mtime": 1795041029.3200593,
@@ -630,16 +630,16 @@
     "semantic_hash": "bfb962ec8476c0ad2cee15d93063ec3d"
   },
   "installer/build-msi.ps1": {
-    "mtime": 1794069856.3162632,
-    "seen": 1796741283.7112312,
-    "ast_hash": "a466980287d5dfbb67bc04134d71402b",
-    "semantic_hash": "a466980287d5dfbb67bc04134d71402b"
+    "mtime": 1796775247.5697944,
+    "seen": 1796776100.145439,
+    "ast_hash": "a4a05fc4a2f5966b7f10741e8801bf9b",
+    "semantic_hash": "a4a05fc4a2f5966b7f10741e8801bf9b"
   },
   "src/Skald.Classic/ClassicMachine.cs": {
-    "mtime": 1795586315.9573438,
-    "seen": 1796741283.7112312,
-    "ast_hash": "9ce457d3d4987b80903244c2212cd716",
-    "semantic_hash": "9ce457d3d4987b80903244c2212cd716"
+    "mtime": 1796748354.9179952,
+    "seen": 1796776100.145439,
+    "ast_hash": "97290cc789e0f09255a5a74271acc139",
+    "semantic_hash": "97290cc789e0f09255a5a74271acc139"
   },
   "src/Skald.Classic/Skald.Classic.csproj": {
     "mtime": 1794069856.318298,
@@ -648,10 +648,10 @@
     "semantic_hash": "3b6299a32cb4656f730fbb4492f2c845"
   },
   "src/Skald.Core/CPU/ExecutionLoop.cs": {
-    "mtime": 1796501114.0395083,
-    "seen": 1796741283.7112312,
-    "ast_hash": "4cd160d2051fa3a29087d7325a794abd",
-    "semantic_hash": "4cd160d2051fa3a29087d7325a794abd"
+    "mtime": 1796746444.3316104,
+    "seen": 1796776100.145439,
+    "ast_hash": "4db4024d70824a50522c5344d49c89b7",
+    "semantic_hash": "4db4024d70824a50522c5344d49c89b7"
   },
   "src/Skald.Core/CPU/MachinePluginBase.cs": {
     "mtime": 1794069856.3193016,
@@ -666,10 +666,10 @@
     "semantic_hash": "b1e4f074936f96e010b15285ac25b041"
   },
   "src/Skald.Core/CPU/ZStack.cs": {
-    "mtime": 1794069856.320346,
-    "seen": 1796741283.7112312,
-    "ast_hash": "eb2648a6dc75c75c47838ac856269d70",
-    "semantic_hash": "eb2648a6dc75c75c47838ac856269d70"
+    "mtime": 1796748347.0530224,
+    "seen": 1796776100.145439,
+    "ast_hash": "f876f0fc74c7f923469d1007fe42c7ff",
+    "semantic_hash": "f876f0fc74c7f923469d1007fe42c7ff"
   },
   "src/Skald.Core/Config/AppDirectoryService.cs": {
     "mtime": 1794069856.3208559,
@@ -696,10 +696,10 @@
     "semantic_hash": "0619ea85ecd500a64094a20f82e64297"
   },
   "src/Skald.Core/IO/IGraphicIO.cs": {
-    "mtime": 1796276851.724319,
-    "seen": 1796741283.7112312,
-    "ast_hash": "0c6984bf4debc18da9a89e53cbd89308",
-    "semantic_hash": "0c6984bf4debc18da9a89e53cbd89308"
+    "mtime": 1796746320.579827,
+    "seen": 1796776100.145439,
+    "ast_hash": "ebe5cc444c0a7bcee9191253fde6bf44",
+    "semantic_hash": "ebe5cc444c0a7bcee9191253fde6bf44"
   },
   "src/Skald.Core/IO/ISoundPlayer.cs": {
     "mtime": 1794069856.322378,
@@ -768,16 +768,16 @@
     "semantic_hash": "c0bf920c3b942769f0c9cc918b7fc125"
   },
   "src/Skald.Core/WindowManager.cs": {
-    "mtime": 1794696358.2449114,
-    "seen": 1796741283.7112312,
-    "ast_hash": "437fde22e108a40a04c82f0361164cce",
-    "semantic_hash": "437fde22e108a40a04c82f0361164cce"
+    "mtime": 1796745630.2173882,
+    "seen": 1796776100.145439,
+    "ast_hash": "5e34a0fbe5e412e996635017a9c9cdfc",
+    "semantic_hash": "5e34a0fbe5e412e996635017a9c9cdfc"
   },
   "src/Skald.Graphic/GraphicMachine.cs": {
-    "mtime": 1796501157.437428,
-    "seen": 1796741283.7112312,
-    "ast_hash": "b9b4103ede1668d84c195463f0e57c7e",
-    "semantic_hash": "b9b4103ede1668d84c195463f0e57c7e"
+    "mtime": 1796748368.0609722,
+    "seen": 1796776100.145439,
+    "ast_hash": "674ac392eae6abe10567f5c2ea745dac",
+    "semantic_hash": "674ac392eae6abe10567f5c2ea745dac"
   },
   "src/Skald.Graphic/Skald.Graphic.csproj": {
     "mtime": 1794069856.3284988,
@@ -894,10 +894,10 @@
     "semantic_hash": "99948acdb5489bddebcdbdbd544a8d3d"
   },
   "src/Skald.Terminal/Program.cs": {
-    "mtime": 1796742124.596164,
-    "seen": 1796742984.4759336,
-    "ast_hash": "72eae978cd00a5306f93b38f8b03c570",
-    "semantic_hash": "72eae978cd00a5306f93b38f8b03c570"
+    "mtime": 1796753239.4936159,
+    "seen": 1796776100.145439,
+    "ast_hash": "931c6d627e031f120572c17d9acbd4d4",
+    "semantic_hash": "931c6d627e031f120572c17d9acbd4d4"
   },
   "src/Skald.Terminal/ResxLocalizer.cs": {
     "mtime": 1794069856.3356204,
@@ -912,16 +912,16 @@
     "semantic_hash": "05e36ff928d2778dee9876522132cbda"
   },
   "src/Skald.Terminal/Skald.Terminal.csproj": {
-    "mtime": 1794069856.3361962,
-    "seen": 1796741283.7112312,
-    "ast_hash": "6e30da0820a7274e94d770f4ed12769a",
-    "semantic_hash": "6e30da0820a7274e94d770f4ed12769a"
+    "mtime": 1796775247.5682864,
+    "seen": 1796776100.145439,
+    "ast_hash": "e33150a47d65e9bae850ae1fc46dfe13",
+    "semantic_hash": "e33150a47d65e9bae850ae1fc46dfe13"
   },
   "src/Skald.Terminal/TerminalApp.cs": {
-    "mtime": 1796624953.5957482,
-    "seen": 1796741283.7112312,
-    "ast_hash": "21f110f88cd5f218f8ed7466d766a461",
-    "semantic_hash": "21f110f88cd5f218f8ed7466d766a461"
+    "mtime": 1796753239.4257772,
+    "seen": 1796776100.145439,
+    "ast_hash": "29bb691af901dcead6ff4d5cd8662308",
+    "semantic_hash": "29bb691af901dcead6ff4d5cd8662308"
   },
   "src/Skald.Terminal/TerminalGraphicIO.cs": {
     "mtime": 1796742084.4665449,
@@ -1080,8 +1080,8 @@
     "semantic_hash": "b51f2dfdf3497bd8389d37beb9095040"
   },
   "src/Skald.Tests/SherlockWalkthroughTests.cs": {
-    "mtime": 1796742084.4693568,
-    "seen": 1796742984.4759336,
+    "mtime": 1796765473.7308946,
+    "seen": 1796776100.145439,
     "ast_hash": "8a446eb47a3a7b4436bc107e7a556f1f",
     "semantic_hash": "8a446eb47a3a7b4436bc107e7a556f1f"
   },
@@ -1134,10 +1134,10 @@
     "semantic_hash": "924a1fc564724cf43ed0cc7c8271cd58"
   },
   "src/Skald.Tests/WindowManagerTests.cs": {
-    "mtime": 1794696759.650548,
-    "seen": 1796741283.7112312,
-    "ast_hash": "1f20db25ab47c59046e223b7b7973873",
-    "semantic_hash": "1f20db25ab47c59046e223b7b7973873"
+    "mtime": 1796745637.0523114,
+    "seen": 1796776100.145439,
+    "ast_hash": "071cfc4e8183ca264a3835c04aa96296",
+    "semantic_hash": "071cfc4e8183ca264a3835c04aa96296"
   },
   "src/Skald.Tests/ZHeaderTests.cs": {
     "mtime": 1794069856.347317,
@@ -1146,16 +1146,16 @@
     "semantic_hash": "5a796d95b9fc19baa6449cad28c91593"
   },
   "src/Skald.Tests/ZStackTests.cs": {
-    "mtime": 1794069856.347317,
-    "seen": 1796741283.7112312,
-    "ast_hash": "3658790cc1a1eb1465b3c146efebe1d5",
-    "semantic_hash": "3658790cc1a1eb1465b3c146efebe1d5"
+    "mtime": 1796748383.866274,
+    "seen": 1796776100.145439,
+    "ast_hash": "0175cddb41e07ab76a8361d1ec531651",
+    "semantic_hash": "0175cddb41e07ab76a8361d1ec531651"
   },
   "src/Skald.Tests/ZorkZeroWalkthroughTests.cs": {
-    "mtime": 1796742084.4639761,
-    "seen": 1796742984.4759336,
-    "ast_hash": "917aa271b080722c58160969522ab43b",
-    "semantic_hash": "917aa271b080722c58160969522ab43b"
+    "mtime": 1796767806.9556472,
+    "seen": 1796776100.145439,
+    "ast_hash": "20e3ffc021ee817b9a36e8411483c9b8",
+    "semantic_hash": "20e3ffc021ee817b9a36e8411483c9b8"
   },
   "src/Skald.Tests/ZsciiEncoderTests.cs": {
     "mtime": 1794069856.347317,
@@ -1170,10 +1170,10 @@
     "semantic_hash": "81172c6c312ffff01b31b0537edeaef2"
   },
   "src/Skald.Web/ClientHtml.cs": {
-    "mtime": 1796683695.922798,
-    "seen": 1796741283.7112312,
-    "ast_hash": "a4fb1842c9389c6fbf5ad0da8054a288",
-    "semantic_hash": "a4fb1842c9389c6fbf5ad0da8054a288"
+    "mtime": 1796746359.364706,
+    "seen": 1796776100.145439,
+    "ast_hash": "34bdb67f2150bae232fca83216f21abe",
+    "semantic_hash": "34bdb67f2150bae232fca83216f21abe"
   },
   "src/Skald.Web/Program.cs": {
     "mtime": 1794069856.3488307,
@@ -1194,10 +1194,10 @@
     "semantic_hash": "568e305b25e05e31b35ae7a58e0ffbaf"
   },
   "src/Skald.Web/WebGraphicIO.cs": {
-    "mtime": 1796742084.4650114,
-    "seen": 1796742984.4759336,
-    "ast_hash": "be0248f973b924702e14db13b1fd8100",
-    "semantic_hash": "be0248f973b924702e14db13b1fd8100"
+    "mtime": 1796747003.092718,
+    "seen": 1796776100.145439,
+    "ast_hash": "d458063534c13d0a9b0a017431fe6016",
+    "semantic_hash": "d458063534c13d0a9b0a017431fe6016"
   },
   "src/Skald.Web/WebSocketHandler.cs": {
     "mtime": 1796742084.4639761,
@@ -1224,22 +1224,22 @@
     "semantic_hash": "a0a730b3d03b5199c1c64e5ead50a2c4"
   },
   "CHANGELOG.md": {
-    "mtime": 1794069856.2573497,
-    "seen": 1796741283.7112312,
-    "ast_hash": "9b355284c9019b23401a2164e1a9ad4b",
-    "semantic_hash": "9b355284c9019b23401a2164e1a9ad4b"
+    "mtime": 1796775285.770102,
+    "seen": 1796776100.145439,
+    "ast_hash": "ad454410ee7fca65185a961e8574ebc2",
+    "semantic_hash": "ad454410ee7fca65185a961e8574ebc2"
   },
   "CLAUDE.md": {
-    "mtime": 1796725239.0953777,
-    "seen": 1796741283.7112312,
-    "ast_hash": "5a46540171cec15d777bb14367abe7c6",
-    "semantic_hash": "5a46540171cec15d777bb14367abe7c6"
+    "mtime": 1796775594.124824,
+    "seen": 1796776100.145439,
+    "ast_hash": "e3b99e4fd182aa76e680e4176f47f649",
+    "semantic_hash": "e3b99e4fd182aa76e680e4176f47f649"
   },
   "CLAUDE_HISTORY.md": {
-    "mtime": 1794141834.3238542,
-    "seen": 1796741283.7112312,
-    "ast_hash": "7831995e8fd4780ee461433446ed24a6",
-    "semantic_hash": "7831995e8fd4780ee461433446ed24a6"
+    "mtime": 1796775594.1268551,
+    "seen": 1796776100.145439,
+    "ast_hash": "6ddf49b2fa091bdc3cf7f4cdb3c081b6",
+    "semantic_hash": "6ddf49b2fa091bdc3cf7f4cdb3c081b6"
   },
   "ClaudeTools/Screenshot_README.md": {
     "mtime": 1794069856.2604241,
@@ -1290,10 +1290,10 @@
     "semantic_hash": "5840bd5bc77a40ec6fac80424fb56df3"
   },
   "GAME/ZorkZero_Commands.txt": {
-    "mtime": 1796684389.0544243,
-    "seen": 1796741283.7112312,
-    "ast_hash": "40699ad55577cf1e28289abdb967e8f1",
-    "semantic_hash": "40699ad55577cf1e28289abdb967e8f1"
+    "mtime": 1796767765.873818,
+    "seen": 1796776100.145439,
+    "ast_hash": "550a9eca6984c6235fba683ad5934926",
+    "semantic_hash": "550a9eca6984c6235fba683ad5934926"
   },
   "GAME/ZorkZero_Walkthrough.txt": {
     "mtime": 1794069856.3014297,
@@ -1320,10 +1320,10 @@
     "semantic_hash": "02b499549104234fd1037fe08ba90fe1"
   },
   "docs/WEB_GRAFIK.md": {
-    "mtime": 1796725239.078099,
-    "seen": 1796741283.7112312,
-    "ast_hash": "9c84319a1328b019665333fddb03f4ca",
-    "semantic_hash": "9c84319a1328b019665333fddb03f4ca"
+    "mtime": 1796775055.3140242,
+    "seen": 1796776100.145439,
+    "ast_hash": "862b0f5a5734d61cedd97f293e1d66fc",
+    "semantic_hash": "862b0f5a5734d61cedd97f293e1d66fc"
   },
   "installer/README.md": {
     "mtime": 1794069856.3157556,
@@ -1432,5 +1432,11 @@
     "seen": 1796742984.4759336,
     "ast_hash": "2787b266cb597159f67a5f5004fecd50",
     "semantic_hash": "2787b266cb597159f67a5f5004fecd50"
+  },
+  "ClaudeTools/ask-gemma.ps1": {
+    "mtime": 1796744686.1505294,
+    "seen": 1796776100.145439,
+    "ast_hash": "85d840bfec447c5453f20ab8cef77919",
+    "semantic_hash": "85d840bfec447c5453f20ab8cef77919"
   }
 }
