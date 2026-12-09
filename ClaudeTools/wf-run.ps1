@@ -1,8 +1,9 @@
 param([int]$From=1,[int]$To=100000,[double]$Wait=1.2,[switch]$Start,[int]$Seg=1,[string]$Dir='C:\ai\Skald\ClaudeTools\WindowsFrotz',[string]$Progress='C:\ai\Skald\ClaudeTools\wf-progress.txt',[string]$Cmds='C:\ai\Skald\sherlock-cmds.txt',[string]$Prefix='sherlock-wf')
 . C:\ai\Skald\ClaudeTools\wf-lib.ps1
-$c=Get-Content $Cmds | ?{ $_ -ne '' -and $_[0] -ne '#' }
+$c=@(Get-Content $Cmds | ?{ $_ -ne '' -and $_[0] -ne '#' })
 function LogName($n){ "$Prefix-$n.log" }
-function AllLogs{ (Get-ChildItem "$Dir\$Prefix-*.log" | sort Name | %{ Get-Content $_.FullName -Raw }) -join "`n" }
+# Leerraum vereinheitlichen: das script-Log bricht Zeilen um, Regexe im Befehlsskript erwarten Leerzeichen
+function AllLogs{ ((Get-ChildItem "$Dir\$Prefix-*.log" | sort { [int]($_.BaseName -replace '\D','') } | %{ Get-Content $_.FullName -Raw }) -join "`n") -replace '[ \t]*\r?\n[ \t]*',' ' }
 function Send($x){ if($x.StartsWith('!')){ WFKey ($(if($x.Length -gt 1){$x[1]}else{[char]13})) $Wait } else { WF $x $Wait } }
 function Rescript{ $script:Seg++; $s=WFScriptOn "$Dir\$(LogName $script:Seg)"; if($s -ne 'script an'){ Set-Content $Progress "FEHLER Script: $s"; exit 1 } }
 if($Start){ WFKey ([char]13) 1 }
@@ -21,7 +22,7 @@ for($i=$From;$i -le [Math]::Min($To,$c.Count);$i++){
     $k=$x.IndexOf(' : '); $rx=$x.Substring(7,$k-7); $cmd=$x.Substring($k+3)
     for($n=0;$n -lt 40;$n++){
       Send $cmd; WF 'unscript' 1.2
-      $last=Get-Content "$Dir\$(LogName $Seg)" -Raw; $j=$last.LastIndexOf("`n>$cmd"); if($j -ge 0){ $last=$last.Substring($j) }
+      $last=Get-Content "$Dir\$(LogName $Seg)" -Raw; $j=$last.LastIndexOf("`n>$cmd"); if($j -ge 0){ $last=$last.Substring($j) }; $last=$last -replace '[ \t]*\r?\n[ \t]*',' '
       Rescript
       if($last -match "(?i)$rx"){ break }
     }
