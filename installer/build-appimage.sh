@@ -10,13 +10,18 @@ RID="linux-x64"
 STAGE="publish/appimage-stage"
 APPDIR="AppDir"
 
-echo "==> Publishing Skald.Terminal for $RID…"
-dotnet publish src/Skald.Terminal/Skald.Terminal.csproj \
-  -c Release \
-  -r "$RID" \
-  --self-contained true \
-  -p:PublishSingleFile=true \
-  -o "$STAGE"
+# SKIP_PUBLISH=1: use an existing $STAGE (e.g. cross-published on Windows, then run in WSL without .NET)
+if [ -z "${SKIP_PUBLISH:-}" ]; then
+  echo "==> Publishing Skald.Terminal for $RID…"
+  dotnet publish src/Skald.Terminal/Skald.Terminal.csproj \
+    -c Release \
+    -r "$RID" \
+    --self-contained true \
+    -p:PublishSingleFile=true \
+    -p:DebugType=None \
+    -p:DebugSymbols=false \
+    -o "$STAGE"
+fi
 
 echo "==> Building AppDir…"
 rm -rf "$APPDIR"
@@ -24,7 +29,7 @@ mkdir -p "$APPDIR/usr/bin"
 mkdir -p "$APPDIR/usr/share/applications"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
-cp "$STAGE/skald" "$APPDIR/usr/bin/skald"
+cp "$STAGE/Skald" "$APPDIR/usr/bin/skald"   # AssemblyName is "Skald" (case-sensitive on Linux)
 chmod +x "$APPDIR/usr/bin/skald"
 
 cp installer/skald.desktop "$APPDIR/skald.desktop"
@@ -54,7 +59,8 @@ if ! command -v "$APPIMAGETOOL" &>/dev/null; then
   APPIMAGETOOL="./appimagetool"
 fi
 
-OUTPUT="skald-${VERSION}-linux-x64.AppImage"
+mkdir -p release
+OUTPUT="release/skald-${VERSION}-linux-x64.AppImage"
 ARCH=x86_64 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
 
 echo "==> Done: $OUTPUT"

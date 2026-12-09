@@ -12,14 +12,26 @@ public sealed class AppDirectoryService
     public string DataPath  { get; }
     public string ThemePath { get; }
 
-    public AppDirectoryService(string? baseDir = null)
+    /// <param name="fallbackBase">Per-user folder used for a directory that cannot be written under
+    /// <paramref name="baseDir"/> (e.g. C:\Program Files\Skald without admin rights);
+    /// default %APPDATA%\Skald (Linux: ~/.config/Skald).</param>
+    public AppDirectoryService(string? baseDir = null, string? fallbackBase = null)
     {
         var root = baseDir ?? ResolveBaseDir();
+        var fallback = fallbackBase ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skald");
 
-        GamePath  = EnsureDir(Path.Combine(root, "GAME")).OrDefault(Path.Combine(root, "GAME"));
-        SavePath  = EnsureDir(Path.Combine(root, "SAVE")).OrDefault(Path.Combine(root, "SAVE"));
-        DataPath  = EnsureDir(Path.Combine(root, "DATA")).OrDefault(Path.Combine(root, "DATA"));
+        GamePath  = Resolve(root, fallback, "GAME");
+        SavePath  = Resolve(root, fallback, "SAVE");
+        DataPath  = Resolve(root, fallback, "DATA");
         ThemePath = EnsureDir(Path.Combine(DataPath, "themes")).OrDefault(Path.Combine(DataPath, "themes"));
+    }
+
+    private static string Resolve(string root, string fallback, string name)
+    {
+        var path = Path.Combine(root, name);
+        if (EnsureDir(path).IsOk) return path;
+        return EnsureDir(Path.Combine(fallback, name)).OrDefault(path);
     }
 
     private static string ResolveBaseDir()

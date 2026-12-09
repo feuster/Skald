@@ -98,4 +98,10 @@
   <data name="Settings.ErrorPrompt"     xml:space="preserve"><value>Fehlerbehandlung:</value></data>
   <data name="Settings.LangPrompt"      xml:space="preserve"><value>Sprache:</value></data>
   <data name="Settings.Saved"           xml:space="preserve"><value>Einstellungen gespeichert.</value></data>
+  <data name="Web.Disconnected" xml:space="preserve"><value>Getrennt</value></data>
+  <data name="Web.ConnectionClosed" xml:space="preserve"><value>[Verbindung geschlossen]</value></data>
+  <data name="Web.GameOver" xml:space="preserve"><value>[Spielende]</value></data>
+  <data name="Web.GameOverSelect" xml:space="preserve"><value>Spielende &#8212; neues Spiel w&#228;hlen</value></data>
+  <data name="Web.WsError" xml:space="preserve"><value>[WebSocket-Fehler]</value></data>
+  <data name="Web.GamesLoadError" xml:space="preserve"><value>Fehler beim Laden der Spiele</value></data>
 </root>

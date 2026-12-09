@@ -37,7 +37,10 @@
         <!-- GAME subfolder, created empty for the user to place story files -->
         <Directory Id="GAMEFOLDER" Name="GAME">
           <Component Id="CompGameDir" Guid="B2222222-2222-2222-2222-222222222202">
-            <CreateFolder />
+            <!-- Users may add story files without admin rights: SYSTEM/Administrators full, Users modify (inherited) -->
+            <CreateFolder>
+              <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)" />
+            </CreateFolder>
             <RegistryValue Root="HKLM"
                            Key="Software\Skald"
                            Name="GameDir"
@@ -126,6 +129,28 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- ── Desktop: Skald and Skald Web ──────────────────────────────── -->
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="CompDesktopShortcuts" Guid="C6666666-6666-6666-6666-666666666606">
+        <Shortcut Id="DesktopShortcutApp"
+                  Name="Skald"
+                  Description="Z-Machine Interpreter (TUI)"
+                  Target="[INSTALLFOLDER]Skald.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="DesktopShortcutWeb"
+                  Name="Skald Web"
+                  Description="Z-Machine Interpreter with embedded web server"
+                  Target="[INSTALLFOLDER]Skald.exe"
+                  Arguments="--web"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Skald"
+                       Name="DesktopShortcuts"
+                       Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
     <!-- ── Icon (erzeugt von assets\make-assets.py); Verknuepfungen nutzen das Exe-Icon ── -->
     <Icon Id="SkaldIcon" SourceFile="assets\icons\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="SkaldIcon" />
@@ -140,6 +165,7 @@
       <ComponentRef Id="CompShortcutUrl" />
       <ComponentRef Id="CompShortcutGameDir" />
       <ComponentRef Id="CompShortcutUninstall" />
+      <ComponentRef Id="CompDesktopShortcuts" />
     </Feature>
 
   </Package>

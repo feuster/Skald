@@ -49,7 +49,15 @@ public sealed record StringsResponse(
     // Save/Load modal labels
     string SlotName,
     string ExistingSlots,
-    string NoSavesFound);
+    string NoSavesFound,
+    // Runtime status texts
+    string Loading,
+    string Disconnected,
+    string ConnectionClosed,
+    string GameOver,
+    string GameOverSelect,
+    string WsError,
+    string GamesLoadError);
 
 /// <summary>
 /// Source-generated JSON context for HTTP endpoint responses.

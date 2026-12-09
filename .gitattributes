@@ -1,0 +1,3 @@
+# Linux build inputs must keep LF even with core.autocrlf=true (bash and desktop-file-validate reject CR)
+*.sh      text eol=lf
+*.desktop text eol=lf

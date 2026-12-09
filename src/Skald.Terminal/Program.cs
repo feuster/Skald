@@ -176,13 +176,20 @@ if (webMode)
             FontRestart:   loc.T("Settings.FontRestart"),
             SlotName:      loc.T("Dialog.SlotName"),
             ExistingSlots: loc.T("Dialog.SaveChooseSlot"),
-            NoSavesFound:  loc.T("Dialog.NoSaveFiles"));
+            NoSavesFound:  loc.T("Dialog.NoSaveFiles"),
+            Loading:       loc.T("Game.Loading", "{0}"),
+            Disconnected:  loc.T("Web.Disconnected"),
+            ConnectionClosed: loc.T("Web.ConnectionClosed"),
+            GameOver:      loc.T("Web.GameOver"),
+            GameOverSelect: loc.T("Web.GameOverSelect"),
+            WsError:       loc.T("Web.WsError"),
+            GamesLoadError: loc.T("Web.GamesLoadError"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 
     webApp.MapGet("/about", () =>
     {
-        var asm = typeof(Skald.Web.WebSocketHandler).Assembly;
+        var asm = typeof(TerminalApp).Assembly;   // entry assembly carries <Version> (Skald.Web has none -> 1.0.0)
         var ver = asm.GetCustomAttributes(
                       typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                   is System.Reflection.AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs

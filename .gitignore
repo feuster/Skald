@@ -78,6 +78,10 @@ src/Skald.Tests/testfiles/*
 *.wixobj
 *.wixpdb
 bin/Release/**/*.msi
+# AppImage-Build (installer/build-appimage.sh)
+AppDir/
+release/
+*.AppImage
 
 # Self-contained / Single-File Publish-Ausgaben
 dist/win-x64/

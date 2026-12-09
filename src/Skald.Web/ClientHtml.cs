@@ -348,6 +348,7 @@ const out = $('out');
 const sl = $('sl'), sr = $('sr');
 const overlay = $('overlay'), ovMsg = $('ov-msg'), spinner = $('spinner');
 const ovSel = $('ov-sel'), ovBtn = $('ov-btn');
+let S = {};   // translated UI strings from /strings (applyStrings)
 const gameSel = $('game-sel'), playBtn = $('play-btn');
 const saveBtn = $('save-btn'), restoreBtn = $('restore-btn'), restartBtn = $('restart-btn');
 const settingsBtn = $('settings-btn'), gameCtrls = $('game-ctrls');
@@ -426,14 +427,14 @@ document.querySelectorAll('.backdrop').forEach(m => {
 async function loadGames() {
   try {
     const games = await fetch('/games').then(r=>r.json());
-    const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : '<option value="">No games found</option>';
+    const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : `<option value="">${esc(S.noGamesFound||'No games found')}</option>`;
     ovSel.innerHTML=opts; gameSel.innerHTML=opts; ovBtn.disabled=!games.length;
-  } catch { ovSel.innerHTML='<option value="">Error loading games</option>'; }
+  } catch { ovSel.innerHTML=`<option value="">${esc(S.gamesLoadError||'Error loading games')}</option>`; }
 }
 
 // ── Overlay ───────────────────────────────────────────────────────────────
 function showOverlay(msg) {
-  ovMsg.textContent = msg||'Select a game to play';
+  ovMsg.textContent = msg||S.selectGame||'Select a game to play';
   ovSel.style.display=''; ovBtn.style.display=''; spinner.style.display='none';
   overlay.style.display='flex';
 }
@@ -450,7 +451,7 @@ function startGame(id) {
   if (!id) return;
   curGame=id; gameEnded=false; clearLiveInput();
   ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display='';
-  clearOut(); sl.textContent=`Loading ${id}\u2026`;
+  clearOut(); sl.textContent=S.loading ? S.loading.replace('{0}',id) : `Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
   const sock = ws = new WebSocket(`${proto}://${location.host}/ws`);
   // A replaced socket (reload / font-size restart) must not touch the page: its late onclose would show "Disconnected".
@@ -461,16 +462,16 @@ function startGame(id) {
     gameSel.value=id; sl.textContent=id;
   };
   ws.onmessage = e => { if (ws === sock) gfxDispatch(JSON.parse(e.data)); };
-  ws.onerror   = () => { if (ws === sock) appendLine('[WebSocket error]','err'); };
+  ws.onerror   = () => { if (ws === sock) appendLine(S.wsError||'[WebSocket error]','err'); };
   ws.onclose   = () => {
     if (ws !== sock) return;
     setInput(false); gameCtrls.classList.remove('on');
     closeModal('save-modal'); closeModal('load-modal');
     if (gameEnded) {
-      gameEnded=false; appendLine('\n[Game over]','sys');
-      sl.textContent='Ready'; sr.textContent='';
-      setTimeout(()=>showOverlay('Game over \u2014 select a new game'),1200);
-    } else { appendLine('\n[Connection closed]','sys'); sl.textContent='Disconnected'; }
+      gameEnded=false; appendLine('\n'+(S.gameOver||'[Game over]'),'sys');
+      sl.textContent=S.ready||'Ready'; sr.textContent='';
+      setTimeout(()=>showOverlay(S.gameOverSelect||'Game over \u2014 select a new game'),1200);
+    } else { appendLine('\n'+(S.connectionClosed||'[Connection closed]'),'sys'); sl.textContent=S.disconnected||'Disconnected'; }
   };
 }
 function send(o) { if (ws&&ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify(o)); }
@@ -634,7 +635,7 @@ $('save-name').addEventListener('keydown',e=>{
 function openLoadModal(slots) {
   selectedSlot=null; $('load-ok').disabled=true;
   const l=$('load-list');
-  if (!slots.length) { l.innerHTML='<div class="slot-empty">No saved games found.</div>'; }
+  if (!slots.length) { l.innerHTML=`<div class="slot-empty">${esc(S.noSavesFound||'No saved games found.')}</div>`; }
   else {
     l.innerHTML=slots.map(s=>`<div class="slot-item" data-slot="${esc(s)}">${esc(s)}</div>`).join('');
     l.querySelectorAll('.slot-item').forEach(el=>{
@@ -644,6 +645,7 @@ function openLoadModal(slots) {
       });
       el.addEventListener('dblclick',()=>{ $('load-ok').disabled=false; $('load-ok').click(); });
     });
+    l.querySelector('.slot-item').click();   // preselect the first slot so Load is usable right away
   }
   showModal('load-modal');
 }
@@ -749,6 +751,8 @@ async function loadStrings(lang) {
   } catch { /* keep defaults */ }
 }
 function applyStrings(s) {
+  S = s;
+  if (!ovSel.value && ovSel.options.length === 1) loadGames();   // list may have loaded before the translations
   // Header
   if (s.play)     $('play-btn').textContent      = '\u25B6 ' + s.play;
   if (s.settings) $('settings-btn').title         = s.settings;

@@ -30,7 +30,7 @@ geprüft):
 |---|---|---|
 | `C:\AI\Skald\publish\skald.exe` | Self-contained Single-File Build | Manuell via `dotnet publish` erzeugt — **war zuletzt über einen Monat veraltet** |
 | `C:\AI\Skald\dist\win-x64\skald.exe` | Self-contained Build | Vermutlich von einem CI-ähnlichen lokalen Skript — ebenfalls veraltet beobachtet |
-| `C:\AI\Skald\skald-1.1.0-win-x64.msi` | WiX-Installer | Von `installer\build-msi.ps1` erzeugt |
+| `C:\AI\Skald\release\` | MSI + AppImage | `installer\build-msi.ps1` (x64, publish ohne pdb nach `publish\`); AppImage per WSL-Debian: linux-x64 nach `publish\appimage-stage` cross-publishen, dann `SKIP_PUBLISH=1 installer/build-appimage.sh` (appimagetool + `--runtime-file`, Paket `file` installiert). AppImage braucht `libicu` auf dem Zielsystem (offen) |
 | `C:\Program Files\Skald\` | MSI-Installation | Zuletzt geprüft: **nicht installiert** (Test-Path False) |
 
 **Vorgehen bei "Fix wirkt nicht"-Meldungen:**
@@ -324,8 +324,10 @@ installer/
 Build-Artefakt-Ordner (NICHT automatisch synchron mit Quellcode — siehe Abschnitt 0):
 publish/            Self-contained Publish-Output (manuell erzeugt, kann veralten)
 dist/win-x64/        Weiterer Self-contained Build-Output (kann veralten)
-skald-1.1.0-win-x64.msi  Erzeugter Installer im Repo-Root
-GAME/ SAVE/ DATA/    Laufzeit-Verzeichnisse relativ zur jeweils ausgeführten .exe
+release/             Erzeugte Setups (MSI, AppImage), ignoriert
+GAME/ SAVE/ DATA/    Laufzeit-Verzeichnisse relativ zur jeweils ausgeführten .exe; nicht beschreibbar
+                     (Program Files) -> %APPDATA%\Skald\<Ordner> (AppDirectoryService). MSI gibt Benutzern
+                     Schreibrecht auf GAME und legt Desktop-Symbole Skald / Skald Web an
                      (bei `dotnet run` unter src\Skald.Terminal\bin\Debug\net10.0\win-x64\)
 sdk/                 Lokaler SDK-Ordner (Zweck/Ursprung nicht im Detail geklärt)
 ```

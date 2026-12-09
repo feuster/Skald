@@ -11,8 +11,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Stage  = "publish\msi-stage"
-$Output = "skald-$Version-win-x64.msi"
+$Stage  = "publish"                       # self-contained exe, also usable without the installer
+$Output = "release\skald-$Version-win-x64.msi"
 
 # Ensure WiX 5.0.0 (pinned in .config/dotnet-tools.json) is available locally.
 # This avoids using a globally-installed WiX 6/7 which requires OSMF EULA.
@@ -26,6 +26,7 @@ if (-not (Test-Path "assets\icons\icon.ico")) {
 }
 
 Write-Host "==> Publishing Skald.Terminal for win-x64..." -ForegroundColor Cyan
+if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }   # drop stale files (old .pdb, stages)
 dotnet publish src/Skald.Terminal/Skald.Terminal.csproj `
     -c Release `
     -r win-x64 `
@@ -33,10 +34,15 @@ dotnet publish src/Skald.Terminal/Skald.Terminal.csproj `
     -p:PublishSingleFile=true `
     -p:EnableCompressionInSingleFile=true `
     -p:PublishReadyToRun=true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
     -o $Stage
 
 Write-Host "==> Building MSI (version $Version)..." -ForegroundColor Cyan
+New-Item -ItemType Directory release -Force | Out-Null
 dotnet tool run wix -- build installer/skald.wxs `
+    -arch x64 `
+    -pdbtype none `
     -d StagingDir="$Stage" `
     -d Version="$Version" `
     -o $Output

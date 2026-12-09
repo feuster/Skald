@@ -24,7 +24,7 @@ public static class TerminalRelauncher
         try
         {
             if (!OperatingSystem.IsWindows()) return false;
-            if (args.Contains(RestartMarker) || args.Contains("--no-restart") || args.Contains("--web")) return false;
+            if (args.Contains(RestartMarker) || args.Contains("--no-restart")) return false;
             if (Environment.GetEnvironmentVariable("SKALD_NO_RESTART") == "1") return false;
             if (Console.IsInputRedirected || Console.IsOutputRedirected) return false;
             if (SixelCapability.Detect()) return false;

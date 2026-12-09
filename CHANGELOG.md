@@ -21,14 +21,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Program icon (exe, MSI incl. Apps & Features, AppImage) and banner: shown as Sixel in the console
   (startup output incl. `--web`, main menu, About; ASCII logo without Sixel or below 90 columns), in
   the web game-select overlay and About dialog; web favicon. Generated from `assets/` by `assets/make-assets.py`
-- Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Arthur (to Crystal cave), Sherlock
+- Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Arthur (to Crystal cave), Sherlock, Trinity (V4 prologue), Starcross
+- MSI: desktop shortcuts for Skald and Skald Web; users may write to the GAME folder
 
 ### Changed
 - Interpreter number 4 (Amiga, as WinFrotz) for Journey and in the web client
 - Arthur uses WinFrotz colours (white on black, inverted status line)
+- GAME, SAVE or DATA not writable next to the exe (e.g. Program Files): Skald uses
+  `%APPDATA%\Skald\<folder>` (Linux `~/.config/Skald`) instead
+- `--web` also restarts in Windows Terminal when the console has no Sixel
+- Build scripts: publish without debug symbols to `publish/`, setups to `release/`
 
 ### Fixed
 - Cancelling the save dialog (V3-8, web V6) no longer saves to the default slot anyway
+- Settings were not saved when the install folder is not writable
+- MSI was a 32-bit package and installed to `Program Files (x86)`; now x64
+- Web: untranslated runtime texts ("No games found", "Disconnected", ...), wrong version 1.0.0
+  in About, restore dialog without preselected save game (Load stayed disabled)
+- AppImage build script used the wrong binary name (`skald` instead of `Skald`)
 - Web: Restart in V6 games showed an empty page (canvas and picture cache were reset)
 - Web: a replaced connection ("Load game" while playing, restart after a font size change) could set
   the status to "Disconnected" and block input
