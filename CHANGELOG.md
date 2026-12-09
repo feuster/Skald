@@ -18,6 +18,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - `[MORE]` prompt per window (Frotz line counting)
 - Web client: character input mode (Enter, arrow keys as ZSCII 129-132), font size follows settings
 - CLI `--help` / `-h`
+- Program icon (exe, MSI incl. Apps & Features, AppImage) and banner: shown as Sixel in the console
+  (startup output incl. `--web`, main menu, About; ASCII logo without Sixel or below 90 columns), in
+  the web game-select overlay and About dialog; web favicon. Generated from `assets/` by `assets/make-assets.py`
 - Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Sherlock
 
 ### Changed
@@ -26,6 +29,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 - Cancelling the save dialog (V3-8, web V6) no longer saves to the default slot anyway
+- Web: Restart in V6 games showed an empty page (canvas and picture cache were reset)
+- Web: a replaced connection ("Load game" while playing, restart after a font size change) could set
+  the status to "Disconnected" and block input
+- V6 restart resets window, cursors and text style like Frotz (restore prompt appeared shifted right)
 - Quetzal `Stks` chunk now follows the specification; saves are interchangeable with Frotz
   (old Skald saves still load)
 - Many V6 layout fixes found by pixel comparison with WinFrotz (ZorkZero, Arthur, Shogun, Journey):
