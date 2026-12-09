@@ -51,6 +51,8 @@ public sealed class WebSocketHandler
                 var mBoot = mm.Boot(storyData);
                 if (!mBoot.IsOk) { await io.SendError(_opts.Localizer.T("Error.LoadFailed") + ": " + mBoot.Error, ct); return; }
                 var mio = io;
+                mm.OnSavePrompt    = slots => mio.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult();
+                mm.OnRestorePrompt = slots => mio.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult();
                 mm.OnPicture = pic => mio.SendMessage(new PictureMessage("data:image/bmp;base64," + Convert.ToBase64String(Skald.Magnetic.MagneticPictureExtensions.ToBmp(pic)))).GetAwaiter().GetResult();
                 using var mCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var mLoop = Task.Run(() => RunLoop(mm, io, mCts.Token), mCts.Token);

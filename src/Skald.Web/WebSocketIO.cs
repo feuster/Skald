@@ -50,8 +50,60 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     /// </summary>
     public bool AllowGameColors { get; set; } = true;
 
+    // ── Upper window (window 1, V4+): a fixed-pitch grid sent to the client before each input ──
+    private int _window, _upperRows, _curRow, _curCol;
+    private char[][] _grid = [];
+    private bool[][] _rev  = [];
+    private char[][] _attr = [];                       // per cell: index into _palette ('0' = default colours)
+    private readonly List<string> _palette = ["|"];    // "fg|bg" CSS pairs the game set with set_colour
+    private bool _upperDirty;
+
+    private void UpperPut(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch == '\n') { _curRow++; _curCol = 0; continue; }
+            if (_curRow < _upperRows && _curCol < ScreenWidth)
+            {
+                _grid[_curRow][_curCol] = ch;
+                _rev[_curRow][_curCol]  = (_style & TextStyle.Reverse) != 0;
+                _attr[_curRow][_curCol] = ColourAttr();
+            }
+            _curCol++;
+        }
+        _upperDirty = true;
+    }
+
+    private void UpperClear(int fromRow = 0)
+    {
+        for (var r = fromRow; r < _upperRows; r++) { Array.Fill(_grid[r], ' '); Array.Fill(_rev[r], false); Array.Fill(_attr[r], ColourAttr()); }
+        _upperDirty = true;
+    }
+
+    /// <summary>Sends the upper window when it changed (called before every input request).</summary>
+    protected void FlushUpper()
+    {
+        if (!_upperDirty) return;
+        _upperDirty = false;
+        SendMessage(new UpperWindowMessage(
+            _grid.Select(r => new string(r).TrimEnd()).ToArray(),
+            _rev.Select(r => new string(r.Select(b => b ? '1' : '0').ToArray()).TrimEnd('0')).ToArray(),
+            _attr.Select(r => new string(r).TrimEnd('0')).ToArray(),
+            _palette.ToArray())).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Palette index (as char '0'..) of the current game colours; '0' = theme default.</summary>
+    private char ColourAttr()
+    {
+        var key = $"{(_fg.Index > 1 ? _fg.ToCss() : "")}|{(_bg.Index > 1 ? _bg.ToCss() : "")}";
+        var i = _palette.IndexOf(key);
+        if (i < 0) { if (_palette.Count >= 70) return '0'; _palette.Add(key); i = _palette.Count - 1; }   // shortcut: 70 pairs max, then default
+        return (char)('0' + i);
+    }
+
     public virtual void Print(string text)
     {
+        if (_window == 1 && _upperRows > 0) { UpperPut(text); return; }
         _transcript?.Write(text);
         SendMessage(new GameOutputMessage(
             Text:    text,
@@ -62,6 +114,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
 
     public virtual void PrintLine()
     {
+        if (_window == 1 && _upperRows > 0) { UpperPut("\n"); return; }
         _transcript?.WriteLine();
         SendMessage(new GameOutputMessage(Text: "\n")).GetAwaiter().GetResult();
     }
@@ -78,12 +131,43 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     public virtual void ShowStatusLine(string left, string right) =>
         SendMessage(new StatusLineMessage(left, right)).GetAwaiter().GetResult();
 
-    public virtual void SplitWindow(int lines)  { }
-    public virtual void SetWindow(int window)   { }
-    public virtual void EraseWindow(int window) =>
-        SendMessage(new GameOutputMessage(Text: "", Clear: true)).GetAwaiter().GetResult();
-    public virtual void SetCursor(int r, int c) { }
-    public virtual void EraseLine() { }
+    public virtual void SplitWindow(int lines)
+    {
+        lines = Math.Clamp(lines, 0, ScreenHeight);
+        var w = Math.Max(1, ScreenWidth);
+        _grid = Enumerable.Range(0, lines).Select(r => r < _grid.Length ? _grid[r] : Enumerable.Repeat(' ', w).ToArray()).ToArray();
+        _rev  = Enumerable.Range(0, lines).Select(r => r < _rev.Length  ? _rev[r]  : new bool[w]).ToArray();
+        _attr = Enumerable.Range(0, lines).Select(r => r < _attr.Length ? _attr[r] : Enumerable.Repeat('0', w).ToArray()).ToArray();
+        _upperRows = lines;
+        _upperDirty = true;
+    }
+
+    public virtual void SetWindow(int window)
+    {
+        _window = window;
+        if (window == 1) _curRow = _curCol = 0;   // spec 8.7.2: selecting the upper window homes its cursor
+    }
+
+    public virtual void EraseWindow(int window)
+    {
+        if (window == 1) { UpperClear(); return; }
+        if (window == -1) SplitWindow(0);
+        if (window == -2) UpperClear();
+        // erase fills with the current background colour (Z-Machine spec 8.7.3)
+        SendMessage(new GameOutputMessage(Text: "", BgColor: _bg.Index != 1 ? _bg.ToCss() : "", Clear: true)).GetAwaiter().GetResult();
+    }
+
+    public virtual void SetCursor(int r, int c)
+    {
+        if (_window == 1) { _curRow = r - 1; _curCol = c - 1; }
+    }
+
+    public virtual void EraseLine()
+    {
+        if (_window != 1 || _curRow < 0 || _curRow >= _upperRows) return;
+        for (var c = Math.Max(0, _curCol); c < _grid[_curRow].Length; c++) { _grid[_curRow][c] = ' '; _rev[_curRow][c] = false; _attr[_curRow][c] = ColourAttr(); }
+        _upperDirty = true;
+    }
     public virtual void SetBuffering(bool b)    { }
 
     public void SetTranscript(TextWriter? w)       => _transcript    = w;
@@ -135,7 +219,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     }
 
     /// <summary>Hook: subclasses flush buffered output before an input request is sent.</summary>
-    protected virtual void FlushPending() { }
+    protected virtual void FlushPending() => FlushUpper();
     protected virtual InputRequestMessage MakeInputRequest(string mode, int timeoutMs) => new(mode, timeoutMs);
 
     // ── Input feed ────────────────────────────────────────────────────────

@@ -160,6 +160,58 @@ public sealed class MagneticWalkthroughTests
     }
 
     [Fact]
+    public void Magnetic_SaveAndLoad_UseGameNamedFileInSaveFolder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "skald-msav-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var mm = new MagneticMachine(new MockIO(), Path.Combine("GAME", "pawnall", "pawn.mag"), dir);
+            Assert.True(mm.SaveFile("my slot/1", [1, 2, 3]));
+            Assert.True(File.Exists(Path.Combine(dir, "pawn_my_slot_1.msav")));   // unsafe characters replaced
+            Assert.Equal([1, 2, 3], mm.LoadFile("my slot/1", 3));
+            Assert.Null(mm.LoadFile("missing", 3));
+
+            // no name from the game: the host dialog chooses (web/terminal), null = cancelled
+            IReadOnlyList<string>? offered = null;
+            mm.OnSavePrompt    = slots => { offered = slots; return "dialog"; };
+            mm.OnRestorePrompt = slots => slots.Contains("dialog") ? "dialog" : null;
+            Assert.True(mm.SaveFile(null, [9]));
+            Assert.Equal(["my_slot_1"], offered);
+            Assert.Equal([9], mm.LoadFile(null, 1));
+            Assert.Equal(2, mm.ListSlots().Count);
+            mm.OnSavePrompt = _ => null;
+            Assert.False(mm.SaveFile(null, [1]));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Magnetic_PawnSaveRestore_UseHostDialogs()
+    {
+        if (GameFile("pawnall/pawn.mag") is null) { _out.WriteLine("SKIP"); return; }
+        // Pawn (V0) asks "Please enter filename" itself: the dialog answers instead of a typed line
+        var dir = Path.Combine(Path.GetTempPath(), "skald-msav-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var io = new MockIO();
+            foreach (var l in new[] { "e", "save", "y", "w", "e", "restore", "y", "look" }) io.EnqueueLine(l);
+            var mm = new MagneticMachine(io, GameFile("pawnall/pawn.mag")!, dir);
+            int saves = 0, restores = 0;
+            mm.OnSavePrompt    = _ => { saves++; return "dlg"; };
+            mm.OnRestorePrompt = s => { restores++; return s.FirstOrDefault(); };
+            Assert.True(mm.Boot(File.ReadAllBytes(GameFile("pawnall/pawn.mag")!)).IsOk);
+            for (int i = 0; i < 40 && restores == 0; i++) mm.Step();
+            for (int i = 0; i < 10; i++) mm.Step();
+            Assert.Equal(1, saves);
+            Assert.Equal(1, restores);
+            Assert.True(File.Exists(Path.Combine(dir, "pawn_dlg.msav")));
+            Assert.StartsWith("GRASSY WILDERNESS", io.StatusHistory[^1]);   // restored to where it was saved
+            Assert.EndsWith("/3", io.StatusHistory[^1].Replace(" ", ""));    // saved at 0/2 (was 0/4 before restoring); the restore turn counts, Magnetic.exe also shows 0/3
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Magnetic_Dump()
     {
         string? g = Environment.GetEnvironmentVariable("MAGNETIC_GAME"), r = Environment.GetEnvironmentVariable("MAGNETIC_REC"),

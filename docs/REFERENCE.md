@@ -428,12 +428,22 @@ Spieltexte (Z-Machine Story-Content), technische Schlüssel, CLI-Flags.
 | Method | Path | Beschreibung |
 |---|---|---|
 | GET | `/` | Redirect → `/play` (302) |
-| GET | `/play` | Eingebetteter Browser-Client (SPA, ~32 KB HTML/CSS/JS) |
-| GET | `/about` | JSON: Name, Version, Standard, Description (lokalisiert über `ILocalizer`) |
-| GET | `/strings?lang=xx` | JSON: alle UI-Strings (optional Sprache via Query-Param) |
-| GET | `/games` | JSON: Array von Story-Dateinamen ohne Extension (gefiltert auf `.z3/.z4/.z5/.z6/.z8`, KEIN `.z1/.z2`) |
-| GET | `/saves/{gameId}` | JSON: Array von Slot-Namen |
-| GET | `/ws` | WebSocket-Upgrade für Spielsitzung |
+| GET | `/play` | Eingebetteter Browser-Client (`ClientHtml.Page`, HTML/CSS/JS in einer Datei) |
+| GET | `/about` | JSON `{name, version, standard, description}` (Version aus `Skald.Terminal`, lokalisiert) |
+| GET | `/strings?lang=xx` | JSON: alle UI-Strings (`StringsResponse`), optional Sprache per Query |
+| GET | `/games` | JSON-Array der Spiel-Ids: Pfad unter `GAME` ohne Endung, `/` als Trenner, auch Unterordner (`GameLibrary.FindGameIds`; `.mag`, `.z1`–`.z8`) |
+| GET | `/cover?game=<id>` | Titelbild `<id>.png` neben der Story-Datei (nur PNG), 404 ohne Bild oder bei Pfad ausserhalb `GAME` |
+| GET | `/gameinfo?game=<id>` | JSON `{title, details}`: Magnetic aus der Header-Tabelle, Z-Machine Titel aus `InfocomTitles` (Release/Serial) bzw. Dateiname; 404 bei unbekannter Id |
+| GET | `/saves` | JSON-Array aller Spielstaende (`.qzl` und Magnetic-`.msav`): `{game, slot, file, saved}`, neueste zuerst |
+| GET | `/saves/{gameId}` | JSON-Array der Slot-Namen eines Spiels (`.qzl` und `.msav`); Id darf Unterordner enthalten (`MagneticScrolls/pawnall/pawn`), massgeblich ist der Dateiname |
+| GET | `/banner.png`, `/favicon.png`, `/icon.png` | Eingebettete Bilder (`WebAssets`); `/icon.png` = Ersatzbild der Karussell-Karten ohne Titelbild |
+| GET | `/ws` | WebSocket-Upgrade für die Spielsitzung (Nachrichten siehe unten) |
+| POST | `/gfx-shot?name=<n>` | Nur mit `SKALD_WEBGFX_DEBUG=<ordner>`: Canvas-Screenshot (PNG im Body) nach `<ordner>\<n>.png` |
+| POST | `/gfx-cmd` | Nur mit `SKALD_WEBGFX_DEBUG`: Body = Eingabezeile, wird der laufenden Sitzung zugeführt (Playwright `pw-web.js`) |
+
+**WebSocket-Nachrichten** (`WsMessages.cs`, JSON mit `type`):
+- Client → Server: `command` (`action` = `load` mit `argument`=Id, `scaler`, `fontPx` | `restart` | `scaler` | `inject` | `quit`), `input` (`value`), `dialog-response` (`path`), `gfx-metrics` (Glyphenbreiten fuer V6).
+- Server → Client: `game-output`, `status-line` (`left`, `right`), `input-request` (`mode` line/char), `dialog-request` (Save/Restore), `theme-update`, `gfx-init` und `gfx` (V6-Canvas-Operationen), `picture` (`src` = Data-URL, Magnetic-Bilder), `error`, `game-ended`.
 
 Alle Endpoints senden `Cache-Control: no-store, no-cache, must-revalidate`,
 `Pragma: no-cache`, `Expires: 0` via globale Middleware in `Program.cs` (String-Indexer

@@ -186,7 +186,8 @@ if (webMode)
             GameOver:      loc.T("Web.GameOver"),
             GameOverSelect: loc.T("Web.GameOverSelect"),
             WsError:       loc.T("Web.WsError"),
-            GamesLoadError: loc.T("Web.GamesLoadError"));
+            GamesLoadError: loc.T("Web.GamesLoadError"),
+            GameLibrary:   loc.T("Web.GameLibrary"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 
@@ -211,6 +212,7 @@ if (webMode)
     webApp.MapGet("/play", () => Results.Content(ClientHtml.Page, "text/html; charset=utf-8"));
     webApp.MapGet("/banner.png",  () => Results.Bytes(WebAssets.Banner,  "image/png"));
     webApp.MapGet("/favicon.png", () => Results.Bytes(WebAssets.Favicon, "image/png"));
+    webApp.MapGet("/icon.png",    () => Results.Bytes(WebAssets.Icon,    "image/png"));
 // Debug helpers for canvas (V6) comparisons — only active when SKALD_WEBGFX_DEBUG=<output dir> is set.
 if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } gfxDbgDir)
 {
@@ -250,14 +252,25 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 
-    webApp.MapGet("/saves/{gameId}", (string gameId) =>
+    // All saved games (Quetzal .qzl and Magnetic Scrolls .msav): [{game, slot, file, saved}], newest first
+    webApp.MapGet("/saves", () => Results.Ok(
+        (Directory.Exists(dirs.SavePath) ? new DirectoryInfo(dirs.SavePath).GetFiles() : [])
+            .Where(f => f.Extension is ".qzl" or ".msav" && f.Name.Contains('_'))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name); var i = stem.IndexOf('_');
+                           return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; })));
+
+    // Slots of one game; the id may contain subfolders (saves use the plain game name)
+    webApp.MapGet("/saves/{**gameId}", (string gameId) =>
     {
-        if (!Directory.Exists(dirs.SavePath))
+        gameId = Path.GetFileName(gameId);
+        if (!Directory.Exists(dirs.SavePath) || gameId.Length == 0)
             return Results.Ok(Array.Empty<string>());
 
         var prefix = $"{gameId}_";
         var slots  = Directory
-            .GetFiles(dirs.SavePath, $"{gameId}_*.qzl")
+            .GetFiles(dirs.SavePath, $"{gameId}_*.*")
+            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav")
             .Select(f =>
             {
                 var stem = Path.GetFileNameWithoutExtension(f);

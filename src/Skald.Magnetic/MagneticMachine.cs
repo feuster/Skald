@@ -19,8 +19,24 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     readonly StringBuilder _out = new(), _status = new();
     string _line = "";
     int _linePos;
-    bool _lineRead;   // a new input line was read: Step returns so the host can act between turns (restart)
+    bool _lineRead;
+    string _lastCommand = "";                        // last input line: "save"/"restore" decides which dialog answers the game's filename question
+    bool _dialogCancelled;                           // the filename dialog was cancelled: do not ask again in SaveFileFor
+    readonly StringBuilder _tail = new();            // end of the recent output, to spot "enter filename"   // a new input line was read: Step returns so the host can act between turns (restart)
     string? _lastPicture;
+
+    /// <summary>Save without a name from the game: existing slot names in, chosen name out (null = cancel). Unset: text prompt.</summary>
+    public Func<IReadOnlyList<string>, string?>? OnSavePrompt { get; set; }
+
+    /// <summary>Restore without a name from the game: existing slot names in, chosen name out (null = cancel). Unset: text prompt.</summary>
+    public Func<IReadOnlyList<string>, string?>? OnRestorePrompt { get; set; }
+
+    /// <summary>Saved-game slot names of this game (SAVE\&lt;game&gt;_&lt;slot&gt;.msav), newest first.</summary>
+    public IReadOnlyList<string> ListSlots() =>
+        Directory.Exists(_savePath)
+            ? new DirectoryInfo(_savePath).GetFiles($"{_gameId}_*.msav").OrderByDescending(f => f.LastWriteTimeUtc)
+                .Select(f => Path.GetFileNameWithoutExtension(f.Name)[(_gameId.Length + 1)..]).ToList()
+            : [];
 
     /// <summary>Called with each newly shown picture (not again for the same picture).</summary>
     public Action<MagneticPicture>? OnPicture { get; set; }
@@ -76,6 +92,8 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     {
         if (c == 0x08) { if (_out.Length > 0) _out.Length--; return; }
         _out.Append((char)c);
+        _tail.Append((char)c);
+        if (_tail.Length > 80) _tail.Remove(0, _tail.Length - 40);
         if (c == '\n' || _out.Length >= 80) Flush();
     }
 
@@ -106,9 +124,17 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         if (_linePos == 0)
         {
             Flush();
-            var r = _io.ReadLineAsync(255).GetAwaiter().GetResult();
-            if (!r.IsOk) { _emu.Stop(); return 1; }
-            var line = r.Value ?? "";
+            string line;
+            if (FilenameDialog() is { } chosen) line = chosen;   // V1-3 games ask for the file name themselves
+            else
+            {
+                var r = _io.ReadLineAsync(255).GetAwaiter().GetResult();
+                if (!r.IsOk) { _emu.Stop(); return 1; }
+                line = r.Value ?? "";
+                _dialogCancelled = false;
+            }
+            _tail.Clear();
+            _lastCommand = line.Trim().ToLowerInvariant();
             if (translateUndo && line.Trim().TrimStart('#').Equals("undo", StringComparison.OrdinalIgnoreCase)) return 0;
             _line = line + "\n";
             _lineRead = true;
@@ -116,6 +142,24 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         var c = _line[_linePos++];
         if (c == '\n') _linePos = 0;
         return c > 0xff ? (byte)'?' : (byte)c;
+    }
+
+    /// <summary>
+    /// The game asks "Please enter filename" after SAVE/RESTORE: answered by the host dialog when one is set.
+    /// Returns the chosen name ("" when cancelled, the game then reports a failure) or null to read the line normally.
+    /// </summary>
+    string? FilenameDialog()
+    {
+        if (!_tail.ToString().Contains("filename", StringComparison.OrdinalIgnoreCase)) return null;
+        var restore = _lastCommand.StartsWith("restore") || _lastCommand.StartsWith("load");
+        if (!restore && !_lastCommand.StartsWith("save")) return null;
+        var prompt = restore ? OnRestorePrompt : OnSavePrompt;
+        if (prompt is null) return null;
+        var name = prompt(ListSlots());
+        _dialogCancelled = name is null;
+        name ??= "";
+        _io.Print(name);   // echo like typed input
+        return name;
     }
 
     public void ShowPicture(uint c, byte mode)
@@ -129,8 +173,15 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         OnPicture(pic);
     }
 
-    string SaveFileFor(string? name)
+    string? SaveFileFor(string? name, bool restore)
     {
+        if (_dialogCancelled) { _dialogCancelled = false; return null; }
+        if (string.IsNullOrWhiteSpace(name) && (restore ? OnRestorePrompt : OnSavePrompt) is { } prompt)
+        {
+            Flush();
+            name = prompt(ListSlots());
+            if (string.IsNullOrWhiteSpace(name)) return null;   // dialog cancelled
+        }
         if (string.IsNullOrWhiteSpace(name))
         {
             Flush();
@@ -145,15 +196,17 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
 
     public bool SaveFile(string? name, byte[] data)
     {
-        try { File.WriteAllBytes(SaveFileFor(name), data); return true; }
+        try { return SaveFileFor(name, restore: false) is { } p && WriteAll(p, data); }
         catch { return false; }
     }
 
     public byte[]? LoadFile(string? name, int size)
     {
-        try { var p = SaveFileFor(name); return File.Exists(p) ? File.ReadAllBytes(p) : null; }
+        try { var p = SaveFileFor(name, restore: true); return p is not null && File.Exists(p) ? File.ReadAllBytes(p) : null; }
         catch { return null; }
     }
+
+    static bool WriteAll(string path, byte[] data) { File.WriteAllBytes(path, data); return true; }
 
     public void Fatal(string text)
     {

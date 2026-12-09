@@ -132,11 +132,17 @@ subfolder keeps its saves.
 - A larger window gives larger pictures; set the window size before starting a game.
 - `save` / `restore` ask for a slot name; Up/Down cycles through the existing saves.
 
+Notes for individual games (keys, quirks): [docs/GAMES.md](docs/GAMES.md).
+
 ## Web interface
 Start with `Skald --web`, then open `http://localhost:5000/play` (the console shows the address,
 including the LAN address for other devices). Choose a game and play with the keyboard; the toolbar
 offers save, restore, restart and settings (font size, theme, language, picture scaler).
 Sound is played on the computer running Skald, not in the browser.
+
+The server also offers a small HTTP API (all `GET`): `/games` (game ids), `/cover?game=<id>` (title
+picture), `/gameinfo?game=<id>` (title and release), `/saves` (all saved games) and `/saves/<game>` (slots of one game), `/about`,
+`/strings?lang=de` (UI texts) and `/ws` (WebSocket game session). Details: `docs/REFERENCE.md`, section 11.
 
 ## Usage
 

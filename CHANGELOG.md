@@ -11,6 +11,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Games are found in all subfolders of `GAME` (Infocom/Inform and Magnetic Scrolls); optional title picture `<story>.png` shown before the game in the terminal (Sixel) and in the web game selection
 - Magnetic Scrolls games (`.mag` + `.gfx`/`.hnt`): The Pawn, Guild of Thieves, Jinxter, Corruption, Fish!, Myth, Wonderland and the Magnetic Windows editions, in console (pictures via Sixel, status line) and web (inline pictures); new GPL-2.0-or-later module `Skald.Magnetic` (port of Magnetic 2.3.1); walkthrough tests with the Magnetic solution scripts. Animations and music not yet supported
 - Title and edition of Magnetic Scrolls games read from the story file (header), shown with the title picture
+- Web: game selection as a carousel (cards with title picture, title and release; Skald icon when a game has no picture; arrow keys, Enter; remembers the last selected game, hint instead of the carousel when GAME is empty); header button "Games" returns from a running game to the carousel
+- Magnetic Scrolls: SAVE/RESTORE use the same slot dialogs as Infocom games (web modal, terminal picker), also when the game asks for a filename itself
+- Web: `/saves` lists all saved games (`.qzl` and `.msav`); `/saves/<id>` accepts subfolder ids and lists `.msav` too
+- Web: AltGr keys (German `]` `\` `@` `{` `}`) reach the game; before, AltGr counted as Ctrl+Alt and was dropped (Beyond Zork character setup)
+- Beyond Zork: Infocom graphics font (font 3) shown in V5 too: key hints as arrows ↑↓←→ (were `\ ] ! "`), attribute bars as blocks; notes in `docs/GAMES.md`
+- Web: pointer cursor over clickable menu entries; AltGr characters in read_char mode arrive via the text field
+- Web: a key press in read_char mode no longer adds an empty line to the output
+- Web: menus in the upper window (Beyond Zork character setup) can be clicked: first click moves the highlight, a click on the highlighted entry chooses it
+- Web text games: upper window keeps the game's colours (Beyond Zork menu highlight)
+- Web text games: upper window (window 1) as fixed-pitch rows with reverse video (status lines drawn by the game, e.g. Jigsaw); erase_window paints the game background (e.g. Beyond Zork black instead of the theme colour)
 
 ### Changed
 - Main menu and docs: "Skald Interactive Fiction Interpreter" with the supported engines (Z-Machine V3-V6/V8, Magnetic Scrolls)

@@ -5,6 +5,7 @@ public static class WebAssets
 {
     public static byte[] Banner  { get; } = Load("Skald.banner.png");
     public static byte[] Favicon { get; } = Load("Skald.favicon.png");
+    public static byte[] Icon    { get; } = Load("Skald.icon.png");   // carousel card without a title picture
 
     private static byte[] Load(string name)
     {

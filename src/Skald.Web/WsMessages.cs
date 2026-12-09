@@ -15,6 +15,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(GfxInitMessage),       "gfx-init")]
 [JsonDerivedType(typeof(GfxOpsMessage),        "gfx")]
 [JsonDerivedType(typeof(PictureMessage),       "picture")]
+[JsonDerivedType(typeof(UpperWindowMessage),   "upper-window")]
 public abstract record ServerMessage;
 
 public sealed record GameOutputMessage(
@@ -64,6 +65,9 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
 /// <summary>Inline picture in the text flow (Magnetic Scrolls), Src = data URL.</summary>
 public sealed record PictureMessage(string Src) : ServerMessage;
+
+/// <summary>Upper window (window 1) of a V4+ text game: fixed-pitch rows; <c>Reverse</c> marks reverse-video cells with '1'.</summary>
+public sealed record UpperWindowMessage(string[] Lines, string[] Reverse, string[] Attrs, string[] Palette) : ServerMessage;
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
 

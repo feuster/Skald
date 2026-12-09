@@ -66,6 +66,10 @@ public static class ClientHtml
 
   /* ── Output — the ONLY visible text area ── */
   #out img.inline-pic { display:block; width:min(100%, 640px); image-rendering:pixelated; margin:.4em 0; }
+  #upper { margin: 0; padding: 6px 14px; font-family: monospace; line-height: var(--lh); white-space: pre;
+    overflow-x: auto; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+  #upper .rv { background: var(--fg); color: var(--bg); }
+  #upper .ur.menu { cursor: pointer; }
   #out {
     flex: 1; overflow-y: auto; padding: 10px 14px;
     white-space: pre-wrap; word-break: break-word;
@@ -171,9 +175,21 @@ public static class ClientHtml
   }
   .banner { display: block; width: min(600px, 90vw); height: auto; }
   #overlay p  { color: var(--dim); font-size: 13px; }
-  .ov-info { margin:0 0 .6em; text-align:center; color:var(--muted,#9aa4b2); white-space:pre-line; }
-  .ov-info b { color:var(--fg,#e6edf3); font-size:1.15em; }
-  .ov-cover { max-height:45vh; max-width:80vw; margin:.6em 0; image-rendering:auto; box-shadow:0 2px 12px #000a; }
+  #ov-sel { display: none !important; }   /* state holder for the carousel */
+  .car { display: flex; align-items: center; gap: 8px; width: min(1100px, 96vw); }
+  .car-nav { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border);
+    background: var(--hdr-bg); color: var(--fg); font-size: 20px; cursor: pointer; }
+  .car-nav:hover { border-color: var(--accent); color: var(--accent); }
+  .car-track { flex: 1; display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth;
+    padding: 14px 40%; scrollbar-width: none; }
+  .car-track::-webkit-scrollbar { display: none; }
+  .card { flex: 0 0 200px; scroll-snap-align: center; cursor: pointer; text-align: center; border-radius: 10px;
+    background: var(--hdr-bg); border: 2px solid transparent; padding: 10px; opacity: .55; transform: scale(.88);
+    transition: transform .25s, opacity .25s, border-color .25s, box-shadow .25s; }
+  .card.sel { opacity: 1; transform: scale(1); border-color: var(--accent); box-shadow: 0 6px 24px #000c; }
+  .card img { width: 100%; height: 240px; object-fit: contain; display: block; margin-bottom: 8px; }
+  .card b { display: block; color: var(--fg); font-size: 14px; }
+  .card small { display: block; color: var(--dim); font-size: 11px; margin-top: 4px; min-height: 2.4em; }
   .ov-sel {
     background: var(--hdr-bg); color: var(--fg); border: 1px solid var(--border);
     padding: 8px 14px; border-radius: 6px; font-size: 14px; min-width: 260px; outline: none;
@@ -202,6 +218,7 @@ public static class ClientHtml
     <button class="hbtn" id="save-btn"    disabled title="Save game">&#128190; Save</button>
     <button class="hbtn" id="restore-btn" disabled title="Load saved game">&#128194; Load</button>
     <button class="hbtn" id="restart-btn"           title="Restart">&#x21BA; Restart</button>
+    <button class="hbtn" id="library-btn"           title="Games">&#x25A6; Games</button>
   </div>
 
   <div class="hdr-gap"></div>
@@ -219,6 +236,7 @@ public static class ClientHtml
 </div>
 
 <!-- ── Output + inline input ── -->
+<pre id="upper" style="display:none"></pre>
 <div id="out"></div>
 <div id="gfxwrap"><div id="gfxbox"><canvas id="gfx"></canvas><canvas id="gfx-live"></canvas></div></div>
 
@@ -235,8 +253,9 @@ public static class ClientHtml
   <img class="banner" src="/banner.png" alt="Skald">
   <p id="ov-msg">Select a game to play</p>
   <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
-  <img id="ov-cover" class="ov-cover" alt="" style="display:none">
-  <p id="ov-info" class="ov-info" style="display:none"></p>
+  <div class="car" id="ov-car"><button class="car-nav" id="car-prev" aria-label="Previous">&#x2039;</button>
+    <div class="car-track" id="car-track" role="listbox"></div>
+    <button class="car-nav" id="car-next" aria-label="Next">&#x203A;</button></div>
   <button id="ov-btn" class="ov-btn">Start Game</button>
   <div class="spinner" id="spinner" style="display:none"></div>
 </div>
@@ -435,27 +454,48 @@ async function loadGames() {
     const games = await fetch('/games').then(r=>r.json());
     const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : `<option value="">${esc(S.noGamesFound||'No games found')}</option>`;
     ovSel.innerHTML=opts; gameSel.innerHTML=opts; ovBtn.disabled=!games.length;
-    showCover(ovSel.value);
+    buildCarousel(games);
   } catch { ovSel.innerHTML=`<option value="">${esc(S.gamesLoadError||'Error loading games')}</option>`; }
 }
 
-// Title picture (<game>.png next to the story file) of the selected game, hidden when there is none
-function showCover(id) {
-  const im = $('ov-cover'), inf = $('ov-info');
-  im.style.display = 'none'; inf.style.display = 'none';
-  if (!id) return;
-  fetch('/gameinfo?game=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(g => {
-    if (!g || ovSel.value !== id || ovSel.style.display === 'none') return;
-    inf.innerHTML = '<b>' + esc(g.title) + '</b>\n' + esc(g.details); inf.style.display = '';
-  }).catch(() => {});
-  im.onload = () => { if (ovSel.value === id && ovSel.style.display !== 'none') im.style.display = ''; };
-  im.src = '/cover?game=' + encodeURIComponent(id);
+// Game carousel: one card per game with title picture (<game>.png, else the Skald icon), title and details like the terminal title screen
+const carTrack = $('car-track');
+function buildCarousel(games) {
+  $('ov-car').style.display = games.length ? '' : 'none';   // no games: only the hint in ov-msg
+  if (!games.length) ovMsg.textContent = S.noGamesFound || 'No games found'; ovBtn.style.display = games.length ? '' : 'none';
+  carTrack.innerHTML = games.map(id =>
+    `<div class="card" role="option" data-id="${esc(id)}"><img alt="" src="/cover?game=${encodeURIComponent(id)}" onerror="this.onerror=null;this.src='/icon.png'">` +
+    `<b>${esc(id.split('/').pop())}</b><small>${esc(id.includes('/') ? id : '')}</small></div>`).join('');
+  for (const card of carTrack.children) {
+    const id = card.dataset.id;
+    card.addEventListener('click', () => card.classList.contains('sel') ? startGame(id) : selectCard(id));
+    fetch('/gameinfo?game=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(g => {
+      if (!g) return;
+      card.querySelector('b').textContent = g.title; card.querySelector('small').textContent = g.details;
+    }).catch(() => {});
+  }
+  const last = localStorage.getItem('skald.lastGame');   // last selected game, first game when it is gone
+  selectCard(games.includes(last) ? last : games[0]);
 }
+function selectCard(id) {
+  if (!id) return;
+  ovSel.value = id; gameSel.value = id;
+  localStorage.setItem('skald.lastGame', id);
+  for (const c of carTrack.children) c.classList.toggle('sel', c.dataset.id === id);
+  const sel = [...carTrack.children].find(c => c.dataset.id === id);
+  sel?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+}
+function stepCard(d) {
+  const ids = [...carTrack.children].map(c => c.dataset.id), i = ids.indexOf(ovSel.value);
+  if (ids.length) selectCard(ids[(i + d + ids.length) % ids.length]);
+}
+$('car-prev').addEventListener('click', () => stepCard(-1));
+$('car-next').addEventListener('click', () => stepCard(1));
 
 // ── Overlay ───────────────────────────────────────────────────────────────
 function showOverlay(msg) {
-  ovMsg.textContent = msg||S.selectGame||'Select a game to play';
-  ovSel.style.display=''; ovBtn.style.display=''; spinner.style.display='none'; showCover(ovSel.value);
+  ovMsg.textContent = msg||(carTrack.children.length ? S.selectGame||'Select a game to play' : S.noGamesFound||'No games found');
+  ovSel.style.display=''; ovBtn.style.display=carTrack.children.length?'':'none'; spinner.style.display='none'; $('ov-car').style.display=carTrack.children.length?'':'none'; selectCard(ovSel.value);
   overlay.style.display='flex';
 }
 
@@ -469,8 +509,8 @@ function updateFontNote() {
 }
 function startGame(id) {
   if (!id) return;
-  curGame=id; gameEnded=false; clearLiveInput();
-  ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display=''; $('ov-cover').style.display='none'; $('ov-info').style.display='none';
+  curGame=id; gameEnded=false; clearLiveInput(); selectCard(id); renderUpper([], []); $('upper').style.backgroundColor='';   // carousel shows the running game when the player returns
+  ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display=''; $('ov-car').style.display='none';
   clearOut(); sl.textContent=S.loading ? S.loading.replace('{0}',id) : `Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
   const sock = ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -505,6 +545,7 @@ function handleMsg(m) {
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
     case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'; im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
+    case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
     case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
@@ -527,6 +568,7 @@ function setInput(mode) {
   out.scrollTop = out.scrollHeight;
   mobileInp.value = '';
   mobileInp.focus();
+  if (charMode && clickKeys.length) setTimeout(() => { if (charMode) { charMode = false; submitInput(clickKeys.shift(), true); } }, 0);
 }
 function disableInput() {
   inputEnabled = false; charMode = false;
@@ -544,19 +586,20 @@ function updateLiveSpan() {
   if (liveSpan) liveSpan.textContent = inputBuf; gfxDrawLive();
 }
 
-function submitInput(v) {
+function submitInput(v, isChar = false) {
   if (gfxOn) { gfxReq = null; gfxClearLive(); }
   // Finalise the live span (keep typed text, remove cursor ::after)
   if (liveSpan) { liveSpan.className = ''; liveSpan = null; }
   // Append newline after the submitted text (pre-wrap renders \n correctly)
-  const nl = document.createElement('span'); nl.textContent = '\n';
-  out.appendChild(nl);
+  if (!isChar) { const nl = document.createElement('span'); nl.textContent = '\n'; out.appendChild(nl); }   // read_char: a key press is not a line
   inputBuf = ''; histIdx = -1;
   if (v.trim()) { hist.unshift(v); if (hist.length>100) hist.pop(); }
   send({type:'input', value:v});
   disableInput();
 }
 
+// Ctrl/Alt/Meta shortcut, but not AltGr: on Windows AltGr reports ctrlKey+altKey (German ] \\ @ { } come from AltGr)
+const isShortcut = e => e.metaKey || ((e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph')) && !(e.ctrlKey && e.altKey));
 // Desktop keyboard handler — captures all typing when input is active
 document.addEventListener('keydown', e => {
   if (!inputEnabled) return;
@@ -565,8 +608,9 @@ document.addEventListener('keydown', e => {
 
   // Char-mode (@read_char): any printable key or special keys submit immediately
   if (charMode) {
+    if (e.ctrlKey && e.altKey) return;   // AltGr (Windows: Ctrl+Alt): browsers differ in e.key, the typed text arrives as 'input' on mobileInp
     let ch = null;
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) ch = e.key;
+    if (e.key.length === 1 && !isShortcut(e)) ch = e.key;
     else if (e.key === 'Enter')     ch = '\n';   // CharToZscii: '\n' -> 13 ('\r' has no mapping)
     else if (e.key === ' ')         ch = ' ';
     else if (e.key === 'Escape')    ch = '\x1b';
@@ -576,7 +620,7 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'ArrowLeft')  ch = '\u0083';
     else if (e.key === 'ArrowRight') ch = '\u0084';
     else if (e.key === 'ArrowDown') ch = '\u0082';
-    if (ch !== null) { e.preventDefault(); charMode = false; submitInput(ch); }
+    if (ch !== null) { e.preventDefault(); charMode = false; submitInput(ch, true); }
     return;
   }
 
@@ -600,7 +644,7 @@ document.addEventListener('keydown', e => {
       e.preventDefault();
       break;
     default:
-      if (e.key.length===1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key.length===1 && !isShortcut(e)) {
         inputBuf += e.key;
         updateLiveSpan();
         e.preventDefault();
@@ -611,6 +655,11 @@ document.addEventListener('keydown', e => {
 // Mobile: sync hidden input value → inputBuf
 mobileInp.addEventListener('input', () => {
   if (!inputEnabled) return;
+  if (charMode) {   // read_char: characters the keydown handler left alone (AltGr, IME) are sent from the text field
+    const v = mobileInp.value; mobileInp.value = '';
+    if (v) { charMode = false; submitInput(v[v.length - 1], true); }
+    return;
+  }
   inputBuf = mobileInp.value;
   updateLiveSpan();
 });
@@ -676,7 +725,7 @@ $('load-ok').addEventListener('click',()=>{
 
 // ── Output helpers ────────────────────────────────────────────────────────
 function appendGameOutput(m) {
-  if (m.clear) { clearOut(); return; }
+  if (m.clear) { clearOut(); out.style.backgroundColor = $('upper').style.backgroundColor = m.bgColor || ''; return; }   // game background after erase_window
   const text = m.text || '';
   if (!text) return;
   const s = document.createElement('span');
@@ -701,7 +750,54 @@ function appendLine(text,cls) {
   else out.appendChild(d);
   out.scrollTop=out.scrollHeight;
 }
-function clearOut() { out.innerHTML=''; liveSpan=null; inputBuf=''; gfxReset(); }
+// Upper window of V4+ text games (status lines drawn by the game, e.g. Jigsaw): rows of fixed-pitch text, reverse cells marked '1'
+// Menus drawn in the upper window (Beyond Zork character setup): a click on an entry moves the highlight there
+// with cursor keys; a click on the highlighted entry chooses it (Enter). The highlight is the one entry whose
+// colour differs from the other entries in the same column.
+let upperKeys = [], clickKeys = [];
+// Row of the highlighted entry in the menu that contains row r, or -1 when r is not part of such a menu
+function menuHighlight(r) {
+  const me = upperKeys[r]; if (!me) return -1;
+  const menu = upperKeys.map((k, i) => k && k.col === me.col ? i : -1).filter(i => i >= 0);
+  const count = k => menu.filter(i => upperKeys[i].key === k).length;
+  const hi = menu.filter(i => count(upperKeys[i].key) === 1);
+  return menu.length > 2 && hi.length === 1 ? hi[0] : -1;
+}
+$('upper').addEventListener('click', e => {
+  const row = e.target.closest && e.target.closest('.ur'); if (!row || !charMode) return;
+  const r = +row.dataset.r, hi = menuHighlight(r);
+  if (hi < 0) return;                                // no recognisable highlight: not a menu
+  const d = r - hi;
+  clickKeys = d === 0 ? ['\n'] : Array(Math.abs(d)).fill(d > 0 ? '\u0082' : '\u0081');
+  charMode = false; submitInput(clickKeys.shift(), true);
+});
+function renderUpper(lines, rev, attrs = [], pal = []) {
+  const up = $('upper');
+  const coloured = attrs.some(a => /[^0]/.test(a));
+  if (!lines.some(l => l.trim()) && !rev.some(r => r.includes('1')) && !coloured) { up.style.display = 'none'; up.innerHTML = ''; return; }
+  const w = Math.max(...lines.map(l => l.length), ...rev.map(r => r.length), ...attrs.map(a => a.length));
+  // cell key = reverse flag + palette index; runs of equal keys become one span
+  const span = (k, t) => {
+    if (k === '00') return esc(t);
+    const [fg, bg] = (pal[k.charCodeAt(1) - 48] || '|').split('|'), inv = k[0] === '1';
+    const f = inv ? (bg || 'var(--bg)') : fg, b = inv ? (fg || 'var(--fg)') : bg;
+    return `<span style="${f ? 'color:' + f + ';' : ''}${b ? 'background:' + b : ''}">${esc(t)}</span>`;
+  };
+  upperKeys = lines.map((l, i) => { const c = l.search(/\S/); return c < 0 ? null : { col: c, key: (rev[i]?.[c] === '1' ? '1' : '0') + (attrs[i]?.[c] || '0') }; });
+  up.innerHTML = lines.map((l, i) => {
+    const r = rev[i] || '', a = attrs[i] || '', line = l.padEnd(w); let html = `<span class="ur" data-r="${i}">`, run = '', cur = '00';
+    for (let c = 0; c < w; c++) {
+      const k = (r[c] === '1' ? '1' : '0') + (a[c] || '0');
+      if (k !== cur && run) { html += span(cur, run); run = ''; }
+      cur = k; run += line[c];
+    }
+    if (run) html += span(cur, run);
+    return html + '</span>';
+  }).join('\n');
+  up.querySelectorAll('.ur').forEach(el => el.classList.toggle('menu', menuHighlight(+el.dataset.r) >= 0));   // pointer cursor only over menu entries
+  up.style.display = '';
+}
+function clearOut() { out.innerHTML=''; out.style.backgroundColor=''; liveSpan=null; inputBuf=''; gfxReset(); }
 // Applies a server-pushed theme as inline CSS variables (overrides local theme).
 function applyExternalTheme(css) {
   const r = document.documentElement.style;
@@ -721,6 +817,12 @@ restoreBtn.addEventListener('click',()=>{
   if(!inputEnabled)return;
   inputBuf='restore'; updateLiveSpan(); setTimeout(()=>submitInput('restore'),50);
 });
+// Back to the game carousel: ends the running game (unsaved progress is lost, like choosing another game)
+$('library-btn').addEventListener('click',()=>{
+  if(ws){ const s=ws; ws=null; s.close(); }   // ws=null first: the old socket's onclose then leaves the page alone
+  curGame=null; setInput(false); gameCtrls.classList.remove('on'); sl.textContent=S.ready||'Ready'; sr.textContent='';
+  showOverlay();
+});
 restartBtn.addEventListener('click',()=>{
   // Canvas games: a changed font size needs a fresh connection (new layout); otherwise a normal in-place restart.
   if (gfxOn && gameFontPx && curFontPx() !== gameFontPx && curGame) { if (ws) { ws.close(); ws = null; } startGame(curGame); return; }
@@ -730,7 +832,7 @@ restartBtn.addEventListener('click',()=>{
 });
 settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
-ovSel.addEventListener('change',()=>showCover(ovSel.value));
+ovSel.addEventListener('change',()=>selectCard(ovSel.value));
 
 // About
 $('about-btn').addEventListener('click', async () => {
@@ -751,6 +853,11 @@ $('about-btn').addEventListener('click', async () => {
 ovSel.addEventListener('keydown',e=>{if(e.key==='Enter')startGame(ovSel.value);});
 playBtn.addEventListener('click',()=>{ if(ws){ws.close();ws=null;} startGame(gameSel.value); });
 document.addEventListener('keydown',e=>{
+  if (overlay.style.display!=='none' && $('ov-car').style.display!=='none') {   // carousel keys
+    if (e.key==='ArrowLeft')  { stepCard(-1); e.preventDefault(); return; }
+    if (e.key==='ArrowRight') { stepCard(1);  e.preventDefault(); return; }
+    if (e.key==='Enter' && ovSel.value) { startGame(ovSel.value); e.preventDefault(); return; }
+  }
   if (e.key!=='Escape') return;
   if ($('save-modal').style.display!=='none')    {closeModal('save-modal');cancelDialog();return;}
   if ($('load-modal').style.display!=='none')    {closeModal('load-modal');cancelDialog();return;}
@@ -782,8 +889,9 @@ function applyStrings(s) {
   if (s.save)     { $('save-btn').title = s.save;     $('save-btn').innerHTML = '&#128190; ' + s.save; }
   if (s.load)     { $('restore-btn').title = s.load;  $('restore-btn').innerHTML = '&#128194; ' + s.load; }
   if (s.restart)  $('restart-btn').title           = s.restart;
+  if (s.gameLibrary) { $('library-btn').title = s.gameLibrary; $('library-btn').innerHTML = '&#x25A6; ' + s.gameLibrary; }
   // Overlay
-  if (s.selectGame) ovMsg.textContent              = s.selectGame;
+  if (s.selectGame) ovMsg.textContent              = carTrack.children.length ? s.selectGame : (s.noGamesFound || s.selectGame);
   if (s.startGame)  $('ov-btn').textContent         = s.startGame;
   // Modal titles
   const mhs = $('modal-h-settings'); if (mhs && s.settingsTitle) mhs.textContent = '\u2699\uFE0F ' + s.settingsTitle;

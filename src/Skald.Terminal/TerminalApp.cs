@@ -540,76 +540,13 @@ public sealed class TerminalApp
         cm.SetUndoSlots(_config.UndoSlots);
         cm.SetErrorLevel(_config.ErrorLevel);
 
-        // -- Save picker ----------------------------------------------------
-        cm.OnSavePrompt = existingSlots =>
-        {
-            var slots  = existingSlots.OrderByDescending(s => s.Saved).ToList();
-            var lines  = slots
-                .Select(s => $"  {s.SlotName,-20}  {s.Saved:yyyy-MM-dd HH:mm}")
-                .ToList();
-            var newOpt    = $"  +  {_loc.T("Dialog.NewSlot")}";
-            var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
-            lines.Add(newOpt);
-            lines.Add(cancelOpt);
-            AnsiConsole.WriteLine();
-
-            var choice = AnsiConsole.Prompt(
-                new SelectionPrompt<string>()
-                    .Title($"[cyan]{_loc.T("Dialog.SaveChooseSlot")}[/]")
-                    .PageSize(12)
-                    .HighlightStyle(new Style(Color.Cyan1))
-                    .AddChoices(lines));
-
-            if (choice == cancelOpt) return null;
-
-            if (choice == newOpt)
-            {
-                var name = AnsiConsole.Ask<string>(
-                    $"[cyan]{_loc.T("Dialog.SlotName")}[/]",
-                    $"save_{DateTime.Now:yyyyMMdd_HHmm}");
-                return string.IsNullOrWhiteSpace(name) ? null : SanitiseSlotName(name.Trim());
-            }
-
-            var idx = lines.IndexOf(choice);
-            if (idx < 0 || idx >= slots.Count) return null;
-            var sel = slots[idx];
-
-            if (!AnsiConsole.Confirm(
-                    $"[yellow]{_loc.T("Dialog.Overwrite", Markup.Escape(sel.SlotName))}[/]",
-                    defaultValue: true))
-                return null;
-
-            return sel.SlotName;
-        };
-
-        // -- Restore picker -------------------------------------------------
+        // -- Save / restore pickers (shared with Magnetic Scrolls) ------------
+        cm.OnSavePrompt = existingSlots => PickSaveSlot(existingSlots.Select(s => (s.SlotName, s.Saved)));
         cm.OnRestorePrompt = slots =>
         {
             var list = slots.OrderByDescending(s => s.Saved).ToList();
-            AnsiConsole.WriteLine();
-
-            if (list.Count == 0)
-            {
-                AnsiConsole.MarkupLine($"[yellow]{_loc.T("Dialog.NoSaveFiles")}[/]");
-                AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-                Console.ReadKey(intercept: true);
-                return null;
-            }
-
-            var lines     = list.Select(s => $"  {s.SlotName,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
-            var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
-            lines.Add(cancelOpt);
-
-            var choice = AnsiConsole.Prompt(
-                new SelectionPrompt<string>()
-                    .Title($"[cyan]{_loc.T("Dialog.RestoreChooseSlot")}[/]")
-                    .PageSize(12)
-                    .HighlightStyle(new Style(Color.Cyan1))
-                    .AddChoices(lines));
-
-            if (choice == cancelOpt) return null;
-            var idx = lines.IndexOf(choice);
-            return idx >= 0 && idx < list.Count ? list[idx].FilePath : null;
+            var idx  = PickRestoreSlot(list.Select(s => (s.SlotName, s.Saved)).ToList());
+            return idx >= 0 ? list[idx].FilePath : null;
         };
 
         var bootResult = cm.Boot(storyData);
@@ -664,11 +601,69 @@ public sealed class TerminalApp
         return new(known ?? Path.GetFileNameWithoutExtension(storyPath), $"Release {release} · Serial {serial} · Z-Machine V{data[0]}" + (known is null ? "" : " · Infocom"));
     }
 
+    /// <summary>Save slot picker: existing slots, "new slot" (asks for a name) or cancel; returns the slot name or null.</summary>
+    private string? PickSaveSlot(IEnumerable<(string Name, DateTime Saved)> existing)
+    {
+        var slots  = existing.OrderByDescending(s => s.Saved).ToList();
+        var lines  = slots.Select(s => $"  {s.Name,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
+        var newOpt    = $"  +  {_loc.T("Dialog.NewSlot")}";
+        var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
+        lines.Add(newOpt);
+        lines.Add(cancelOpt);
+        AnsiConsole.WriteLine();
+
+        var choice = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title($"[cyan]{_loc.T("Dialog.SaveChooseSlot")}[/]")
+                .PageSize(12)
+                .HighlightStyle(new Style(Color.Cyan1))
+                .AddChoices(lines));
+
+        if (choice == cancelOpt) return null;
+        if (choice == newOpt)
+        {
+            var name = AnsiConsole.Ask<string>($"[cyan]{_loc.T("Dialog.SlotName")}[/]", $"save_{DateTime.Now:yyyyMMdd_HHmm}");
+            return string.IsNullOrWhiteSpace(name) ? null : SanitiseSlotName(name.Trim());
+        }
+        var idx = lines.IndexOf(choice);
+        if (idx < 0 || idx >= slots.Count) return null;
+        return AnsiConsole.Confirm($"[yellow]{_loc.T("Dialog.Overwrite", Markup.Escape(slots[idx].Name))}[/]", defaultValue: true)
+            ? slots[idx].Name : null;
+    }
+
+    /// <summary>Restore slot picker over <paramref name="list"/> (newest first); returns the chosen index or -1.</summary>
+    private int PickRestoreSlot(IReadOnlyList<(string Name, DateTime Saved)> list)
+    {
+        AnsiConsole.WriteLine();
+        if (list.Count == 0)
+        {
+            AnsiConsole.MarkupLine($"[yellow]{_loc.T("Dialog.NoSaveFiles")}[/]");
+            AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+            Console.ReadKey(intercept: true);
+            return -1;
+        }
+        var lines     = list.Select(s => $"  {s.Name,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
+        var cancelOpt = $"  x  {_loc.T("Dialog.Cancel")}";
+        lines.Add(cancelOpt);
+        var choice = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title($"[cyan]{_loc.T("Dialog.RestoreChooseSlot")}[/]")
+                .PageSize(12)
+                .HighlightStyle(new Style(Color.Cyan1))
+                .AddChoices(lines));
+        var idx = lines.IndexOf(choice);
+        return choice == cancelOpt || idx >= list.Count ? -1 : idx;
+    }
+
     /// <summary>Magnetic Scrolls (.mag): text through TerminalIO, pictures inline as Sixel when the terminal supports it.</summary>
     private async Task PlayMagneticAsync(string storyPath, byte[] storyData, TerminalIO io)
     {
         io.StoryVersion = 3;   // V3-style screen: status line on top, text below
         var mm = new MagneticMachine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.msav"));
+        mm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        mm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
         var boot = mm.Boot(storyData);
         if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{boot.Error}[/]"); return; }
         var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());

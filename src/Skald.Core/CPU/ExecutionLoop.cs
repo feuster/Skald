@@ -803,7 +803,7 @@ public sealed class ExecutionLoop
         // Frotz: the font is per window and separate from the style; font 4 renders fixed regardless of set_text_style
         var font = _font[StyleWin];
         _io.SetTextStyle((TextStyle)(_userTextStyle[StyleWin] | (ushort)(ws & 0xF)) | (font == 4 ? TextStyle.Fixed : 0));
-        var gfx = font == 3 && _mem.Header.Version == 6;   // V6 font 3 = Infocom line-graphics (Journey frame)
+        var gfx = font == 3 && _mem.Header.Version >= 5;   // font 3 = Infocom character graphics (V6 Journey frame, V5 Beyond Zork arrows/bars)
         // Hosts that draw font 3 themselves (web canvas) get the raw codes; otherwise map to box drawing
         _graphicsFont = (_io as Skald.IO.IGraphicIO)?.SetGraphicsFont(gfx) == true ? false : gfx;
     }
@@ -1633,6 +1633,10 @@ public sealed class ExecutionLoop
             {
                 '/' => '\u250C', '0' => '\u2510', '.' => '\u2514', '1' => '\u2518',
                 '\'' or '&' => '\u2500', ')' or '(' => '\u2502', '9' => '\u258C',
+                // Beyond Zork: cursor-key arrows in its help texts, attribute bars (O..W = 0..8 eighths filled, X/Y = ends)
+                '!' => '\u2190', '"' => '\u2192', '\\' => '\u2191', ']' => '\u2193',
+                >= 'O' and <= 'W' => " \u258F\u258E\u258D\u258C\u258B\u258A\u2589\u2588"[c - 'O'],
+                'X' => '\u2595', 'Y' => '\u258F',
                 _ => c
             });
         return sb.ToString();
