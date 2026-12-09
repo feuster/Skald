@@ -1,4 +1,4 @@
-﻿## ---------------------------------------------------------------------------
+## ---------------------------------------------------------------------------
 ## .NET / Visual Studio / Rider / VS Code
 ## ---------------------------------------------------------------------------
 
@@ -61,7 +61,8 @@ coverage*.xml
 ## ---------------------------------------------------------------------------
 
 # Laufzeitverzeichnisse (werden bei erstem Start automatisch erzeugt)
-# GAME/ wird versioniert (Story-/Blorb-Dateien dienen auch als Testdaten)
+# GAME/ nur lokal (urheberrechtlich geschuetzte Story-/Blorb-Dateien); spielabhaengige Tests ueberspringen ohne sie
+GAME/
 SAVE/
 DATA/
 

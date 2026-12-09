@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Skald.Tests;
 
 /// <summary>
-/// Prototyp: Shogun-Walkthrough (GAME\Shogun_Walktrhough.txt) headless gegen GraphicMachine.
+/// Prototyp: Shogun-Walkthrough (GAME\Shogun_Walkthrough.txt) headless gegen GraphicMachine.
 /// Ueberspringt automatisch, wenn Story/Walkthrough fehlen.
 /// </summary>
 public sealed class ShogunWalkthroughTests
@@ -136,7 +136,7 @@ public sealed class ShogunWalkthroughTests
     private (Dictionary<int,int> actual, ScriptIO io, string? err) Play(int lastScene)
     {
         var story = Find("Shogun.z6")!;
-        var text  = File.ReadAllText(Find("Shogun_Walktrhough.txt")!);
+        var text  = File.ReadAllText(Find("Shogun_Walkthrough.txt")!);
         var scenes = ParseWalkthrough(text);
 
         var io = new ScriptIO();
@@ -181,7 +181,7 @@ public sealed class ShogunWalkthroughTests
     [Fact]
     public void Shogun_Scenes1To9_Walkthrough_ScoreMatches()
     {
-        var wt = Find("Shogun_Walktrhough.txt");
+        var wt = Find("Shogun_Walkthrough.txt");
         if (Find("Shogun.z6") is null || wt is null) { _out.WriteLine("SKIP: Shogun-Dateien fehlen"); return; }
         var expected = ParseExpectedTotals(File.ReadAllText(wt));
         var (actual, io, err) = Play(9);

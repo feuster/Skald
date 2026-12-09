@@ -23,4 +23,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk"    Version="17.8.0" />
     <PackageReference Include="Moq"                       Version="4.20.69" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Walkthrough command scripts (versioned; the story files themselves stay local in GAME\) -->
+    <None Include="Walkthroughs\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

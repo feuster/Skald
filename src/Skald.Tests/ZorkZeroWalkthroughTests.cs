@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace Skald.Tests;
 
 /// <summary>
-/// ZorkZero-Walkthrough (GAME\ZorkZero_Commands.txt, abgeleitet aus GAME\ZorkZero_Walkthrough.txt) headless gegen
+/// ZorkZero-Walkthrough (Walkthroughs\ZorkZero_Commands.txt, abgeleitet aus GAME\ZorkZero_Walkthrough.txt) headless gegen
 /// GraphicMachine (V6, Blorb falls vorhanden). Ueberspringt automatisch, wenn ZorkZero.z6 fehlt.
 /// Dump-Test: ZORK0_CMDS=<Befehlsdatei> ZORK0_OUT=<Transkript>, optional ZORK0_SAVEDIR=<Ordner> (Befehl "save" schreibt dorthin).
 /// </summary>
@@ -23,6 +23,8 @@ public sealed class ZorkZeroWalkthroughTests
 
     internal static string? Find(string name)
     {
+        var w = Path.Combine(AppContext.BaseDirectory, "Walkthroughs", name);   // versioned command scripts
+        if (File.Exists(w)) return w;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {

@@ -6,7 +6,7 @@ using Xunit.Abstractions;
 namespace Skald.Tests;
 
 /// <summary>
-/// Starcross-Walkthrough (GAME\Starcross_Walkthrough.txt -> GAME\Starcross_Commands.txt) headless gegen ClassicMachine(3).
+/// Starcross-Walkthrough (GAME\Starcross_Walkthrough.txt -> Walkthroughs\Starcross_Commands.txt) headless gegen ClassicMachine(3).
 /// Ueberspringt automatisch, wenn Story fehlt. Dump-Test: STARCROSS_CMDS=<Befehlsdatei> STARCROSS_OUT=<Transkript>.
 /// </summary>
 public sealed class StarcrossWalkthroughTests
@@ -14,8 +14,10 @@ public sealed class StarcrossWalkthroughTests
     private readonly ITestOutputHelper _out;
     public StarcrossWalkthroughTests(ITestOutputHelper output) => _out = output;
 
-    private static string? Find(string name)
+    internal static string? Find(string name)
     {
+        var w = Path.Combine(AppContext.BaseDirectory, "Walkthroughs", name);   // versioned command scripts
+        if (File.Exists(w)) return w;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
@@ -33,14 +35,15 @@ public sealed class StarcrossWalkthroughTests
         public override void ShowStatusLine(string l, string r) => Status = l + " | " + r;
     }
 
-    internal (string transcript, string? err, string status) Play(IEnumerable<string> cmds)
+    /// <summary>Plays a V3-5 story headless with the given commands (shared by the Trinity test).</summary>
+    internal static (string transcript, string? err, string status) Play(IEnumerable<string> cmds, string story = "Starcross.z3", byte version = 3)
     {
         var io = new StarIO();
         foreach (var c in cmds) io.Inputs.Enqueue(c);
-        var machine = new ClassicMachine(3);
+        var machine = new ClassicMachine(version);
         machine.SetIO(io);
         machine.SetErrorLevel(Skald.Config.ErrorLevel.Once);
-        var boot = machine.Boot(File.ReadAllBytes(Find("Starcross.z3")!));
+        var boot = machine.Boot(File.ReadAllBytes(Find(story)!));
         Assert.True(boot.IsOk, boot.Error);
         string? err = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -62,7 +65,7 @@ public sealed class StarcrossWalkthroughTests
     }
 
     /// <summary>
-    /// Kompletter Walkthrough (GAME\Starcross_Commands.txt aus Starcross_Walkthrough.txt, Text gegen WinFrotz abgeglichen).
+    /// Kompletter Walkthrough (Walkthroughs\Starcross_Commands.txt aus Starcross_Walkthrough.txt, Text gegen WinFrotz abgeglichen).
     /// Zufallsanteile (Maintenance-Mouse, Warren-Verfolgung, Muelltonne) koennen den Lauf verfehlen -> bis zu 8 Versuche.
     /// </summary>
     [Fact]

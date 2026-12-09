@@ -5,7 +5,7 @@ using Xunit.Abstractions;
 namespace Skald.Tests;
 
 /// <summary>
-/// Arthur-Walkthrough (GAME\Arthur_Commands.txt, Route aus CLAUDE.md 0.0, gegen WinFrotz abgeglichen) headless gegen
+/// Arthur-Walkthrough (Walkthroughs\Arthur_Commands.txt, Route aus CLAUDE.md 0.0, gegen WinFrotz abgeglichen) headless gegen
 /// GraphicMachine (V6). Ueberspringt automatisch, wenn Arthur.z6 fehlt. "!" = Enter-Taste, "! " = Leertaste.
 /// Dump-Test: ARTHUR_CMDS=<Befehlsdatei> ARTHUR_OUT=<Transkript>.
 /// </summary>

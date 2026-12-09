@@ -1,0 +1,18 @@
+# Trinity (Release 12 / 860926) - Prolog in den Kensington Gardens bis zum Schirm (7 Punkte).
+# Abgeleitet aus dem ZIL-Quellcode (eblong.com/infocom, trinity-r12): BWOMAN-F, LAN-GATE-F/I-BLOW, TREE-SWITCH, PARASOL-F.
+# "!" = Taste (Titelbildschirm).
+!
+east
+take ball
+west
+north
+give coin to woman
+take bag
+take change
+east
+northeast
+wait
+wait
+throw ball at umbrella
+take umbrella
+score

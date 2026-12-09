@@ -19,6 +19,8 @@ public sealed class SherlockWalkthroughTests
 
     private static string? Find(string name)
     {
+        var w = Path.Combine(AppContext.BaseDirectory, "Walkthroughs", name);   // versioned command scripts
+        if (File.Exists(w)) return w;
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
@@ -151,7 +153,7 @@ public sealed class SherlockWalkthroughTests
     }
 
     /// <summary>
-    /// Kompletter Walkthrough (Befehle = GAME\Sherlock_Commands.txt, abgeleitet aus Sherlock_Walkthrough.txt, gegen WinFrotz abgeglichen).
+    /// Kompletter Walkthrough (Befehle = Walkthroughs\Sherlock_Commands.txt, abgeleitet aus Sherlock_Walkthrough.txt, gegen WinFrotz abgeglichen).
     /// Muss ohne Eingabe-Mismatch (Taste/Zeile) bis zum Ende "100 von 100" laufen; die Taste-Eintraege (!) decken die
     /// "[Press any key to continue.]"-Prompts nach Sound-Ende-Routine ab (ohne Callback laeuft die Liste in einen Mismatch).
     /// </summary>
