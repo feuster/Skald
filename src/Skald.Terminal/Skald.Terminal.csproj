@@ -23,6 +23,7 @@
          are not trim-annotated and generate 100+ IL2026/IL2104 warnings.
          Self-contained single-file publish is sufficient without trimming. -->
     <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationIcon>..\..\assets\icons\icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skald.Core\Skald.Core.csproj" />

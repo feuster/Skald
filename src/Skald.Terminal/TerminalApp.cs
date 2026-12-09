@@ -66,7 +66,7 @@ public sealed class TerminalApp
         {
             ApplyTheme(_config.Theme);   // menu always in theme colours (resets game colours after a game; also clears the screen)
             AnsiConsole.Clear();
-            AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+            WriteLogo();
             AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
             AnsiConsole.WriteLine();
 
@@ -315,12 +315,44 @@ public sealed class TerminalApp
         Console.ReadKey(intercept: true);
     }
 
+    // -- Logo ---------------------------------------------------------------
+
+    private static string? _bannerSixel;
+
+    /// <summary>Banner picture as Sixel when the terminal supports it (and is wide enough), else the ASCII logo.</summary>
+    private void WriteLogo() => WriteLogo(_config);
+
+    /// <inheritdoc cref="WriteLogo()"/>
+    internal static void WriteLogo(InterpreterConfig config)
+    {
+        var sixel = config.Graphics.Mode switch
+        {
+            GraphicsMode.Sixel     => true,
+            GraphicsMode.HalfBlock => false,
+            _                      => SixelCapability.Detect(),
+        };
+        // 768 px banner needs ~80-85 columns at usual cell widths
+        if (sixel && !Console.IsOutputRedirected && Console.WindowWidth >= 90)
+        {
+            _bannerSixel ??= PngDecoder.Decode(Skald.Web.WebAssets.Banner) is { } img
+                ? SixelEncoder.Encode(img, config.Graphics.SixelColorLevels, exactPalette: false)
+                : null;
+            if (_bannerSixel is not null)
+            {
+                Console.Out.Write(_bannerSixel);
+                Console.Out.WriteLine();
+                return;
+            }
+        }
+        AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+    }
+
     // -- About --------------------------------------------------------------
 
     private void ShowAbout()
     {
         AnsiConsole.Clear();
-        AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+        WriteLogo();
         AnsiConsole.MarkupLine($"[bold]  {_loc.T("App.Version", Version)}[/]");
         AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Standard")}[/]");
         AnsiConsole.WriteLine();

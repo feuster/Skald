@@ -22,7 +22,7 @@ dotnet tool restore
 Write-Host "==> Checking for icon file..." -ForegroundColor Cyan
 if (-not (Test-Path "assets\icons\icon.ico")) {
     Write-Warning "assets\icons\icon.ico not found -- shortcuts will use the default icon."
-    Write-Warning "Convert assets\icons\icon-512.svg to ICO and place it at assets\icons\icon.ico"
+    Write-Warning "Generate it with: py -3.13 assets\make-assets.py"
 }
 
 Write-Host "==> Publishing Skald.Terminal for win-x64..." -ForegroundColor Cyan

@@ -9,6 +9,7 @@ public static class ClientHtml
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Skald</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
   :root {
     --bg:      #0d1117;
@@ -167,7 +168,7 @@ public static class ClientHtml
     display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 14px; z-index: 20;
   }
-  #overlay h2 { color: var(--accent); font-size: 22px; }
+  .banner { display: block; width: min(600px, 90vw); height: auto; }
   #overlay p  { color: var(--dim); font-size: 13px; }
   .ov-sel {
     background: var(--hdr-bg); color: var(--fg); border: 1px solid var(--border);
@@ -227,7 +228,7 @@ public static class ClientHtml
 
 <!-- ── Game-select overlay ── -->
 <div id="overlay">
-  <h2>&#9876; Skald</h2>
+  <img class="banner" src="/banner.png" alt="Skald">
   <p id="ov-msg">Select a game to play</p>
   <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
   <button id="ov-btn" class="ov-btn">Start Game</button>
@@ -332,6 +333,7 @@ public static class ClientHtml
       <h3 id="modal-h-about">&#9432; About Skald</h3>
       <button class="mclose" data-close="about-modal">&#x2715;</button>
     </div>
+    <img class="banner" src="/banner.png" alt="Skald" style="width:100%;margin-top:10px">
     <div class="mbody" id="about-body" style="line-height:1.6;font-size:13px">
       <div class="spinner" style="margin:18px auto"></div>
     </div>

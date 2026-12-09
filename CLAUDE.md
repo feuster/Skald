@@ -303,8 +303,14 @@ src/
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
   Skald.Tests/      xUnit + MockIO, alle Unit-Tests (282)
-assets/icons/
-  icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
+assets/
+  Banner_512x512.png, Icon_512x512.png, Icon_64x64.png, Pictogram_64x64.png   Vorlagen (Original, 1536x512 Banner)
+  make-assets.py    Erzeugt daraus (py -3.13): icons/icon.ico (16-32 px Piktogramm, 48-256 px Wappen),
+                    icons/skald-256.png (AppImage), banner.png (768x256), favicon.png
+                    icon.ico = Exe-ApplicationIcon + MSI (ARPPRODUCTICON); banner.png/favicon.png in Skald.Web
+                    eingebettet (WebAssets): Web /banner.png (Overlay + About), /favicon.png; Terminal zeigt das
+                    Banner als Sixel (TerminalApp.WriteLogo: Startausgabe, Hauptmenue, About), sonst/unter 90
+                    Spalten FigletText
 installer/
   skald.wxs         WiX 5 MSI-Definition (perMachine, C:\Program Files\Skald\)
   build-msi.ps1     Lokales Build-Script (Default-Version: 1.2.0)
@@ -404,7 +410,6 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
   spec-konformes Verhalten identifiziert (kein Bug), s. Abschnitt 0.3.1.
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
-- Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
 - Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
 - Git-Tag `v1.2.0` und MSI-Build fuer 1.2.0 stehen aus — Release-Entscheidung liegt beim Benutzer

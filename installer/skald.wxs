@@ -126,9 +126,9 @@
       </Directory>
     </StandardDirectory>
 
-    <!-- ── Icon: auskommentiert bis icon.ico aus SVG exportiert wird ─────────── -->
-    <!-- Exportanleitung: assets/icons/README.md                                   -->
-    <!-- <Icon Id="SkaldIcon" SourceFile="assets\icons\icon.ico" />               -->
+    <!-- ── Icon (erzeugt von assets\make-assets.py); Verknuepfungen nutzen das Exe-Icon ── -->
+    <Icon Id="SkaldIcon" SourceFile="assets\icons\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="SkaldIcon" />
 
     <!-- ── Feature ────────────────────────────────────────────────────── -->
     <Feature Id="ProductFeature" Title="Skald" Level="1">

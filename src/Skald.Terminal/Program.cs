@@ -76,7 +76,7 @@ if (!Console.IsOutputRedirected)
     var (themeFg, themeBg) = TerminalApp.GetThemeColors(config.Theme);
     TerminalApp.ApplyThemeAnsi(themeFg, themeBg, explicitBg: false);
 }
-AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
+TerminalApp.WriteLogo(config);
 
 // ── Web mode ──────────────────────────────────────────────────────────────────
 if (webMode)
@@ -199,6 +199,8 @@ if (webMode)
     });
 
     webApp.MapGet("/play", () => Results.Content(ClientHtml.Page, "text/html; charset=utf-8"));
+    webApp.MapGet("/banner.png",  () => Results.Bytes(WebAssets.Banner,  "image/png"));
+    webApp.MapGet("/favicon.png", () => Results.Bytes(WebAssets.Favicon, "image/png"));
 // Debug helpers for canvas (V6) comparisons — only active when SKALD_WEBGFX_DEBUG=<output dir> is set.
 if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } gfxDbgDir)
 {
