@@ -21,7 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Program icon (exe, MSI incl. Apps & Features, AppImage) and banner: shown as Sixel in the console
   (startup output incl. `--web`, main menu, About; ASCII logo without Sixel or below 90 columns), in
   the web game-select overlay and About dialog; web favicon. Generated from `assets/` by `assets/make-assets.py`
-- Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Sherlock
+- Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Arthur (to Crystal cave), Sherlock
 
 ### Changed
 - Interpreter number 4 (Amiga, as WinFrotz) for Journey and in the web client
