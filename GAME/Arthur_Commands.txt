@@ -1,0 +1,35 @@
+# Arthur (V6) Walkthrough fuer ArthurWalkthroughTests (Seed 1). "!x" = Taste x, "!" = Enter, "! " = Leertaste.
+# Route wie in CLAUDE.md 0.0, gegen WinFrotz abgeglichen bis Crystal cave.
+# Vorspann: Taste, Restore-Frage (n), Titel/Merlin-Bilder per Leertaste
+!
+!n
+!
+!
+!
+!
+get torque
+examine torque
+examine crystal
+hints off
+wear torque
+east
+pray
+west
+hide behind stone
+wait
+yes
+get up
+out
+south
+ask idiot about invisible knight
+ask idiot about himself
+thank floyd
+west
+west
+southwest
+northwest
+northwest
+north
+get bag
+look into crystal ball
+score

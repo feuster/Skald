@@ -21,7 +21,7 @@ public sealed class ZorkZeroWalkthroughTests
     private readonly ITestOutputHelper _out;
     public ZorkZeroWalkthroughTests(ITestOutputHelper output) => _out = output;
 
-    private static string? Find(string name)
+    internal static string? Find(string name)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
@@ -34,22 +34,22 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     /// <summary>Spielt die Befehle; Transkript = Fenster-0-Text je Prompt, Fehler/Ende in err.</summary>
-    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds, string? saveDir = null, Func<string?>? savePrompt = null)
+    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds, string? saveDir = null, Func<string?>? savePrompt = null, string story = "ZorkZero")
     {
         var io = new SherlockWalkthroughTests.ScriptIO();
         foreach (var c in cmds) io.Inputs.Enqueue(c);
         var machine = new GraphicMachine();
         machine.SetIO(io);
-        var blb = Find("ZorkZero.blb");
+        var blb = Find(story + ".blb");
         if (blb is not null)
         {
             var res = BlorbResourceMap.Load(blb);
             if (res.IsOk) machine.SetBlorbResources(res.Value!);
         }
-        var boot = machine.Boot(File.ReadAllBytes(Find("ZorkZero.z6")!));
+        var boot = machine.Boot(File.ReadAllBytes(Find(story + ".z6")!));
         Assert.True(boot.IsOk, boot.Error);
-        // "save" schreibt <saveDir>\ZorkZero_autosave.qzl (Quetzal, z.B. fuer den Abgleich ab einem Zwischenstand in WinFrotz)
-        if (saveDir is not null) machine.SetQuetzal(new Skald.Persistence.QuetzalService(saveDir), "ZorkZero");
+        // "save" schreibt <saveDir>\<story>_autosave.qzl (Quetzal, z.B. fuer den Abgleich ab einem Zwischenstand in WinFrotz)
+        if (saveDir is not null) machine.SetQuetzal(new Skald.Persistence.QuetzalService(saveDir), story);
         if (savePrompt is not null) machine.OnSavePrompt = savePrompt;
         string? err = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
