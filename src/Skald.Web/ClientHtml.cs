@@ -450,16 +450,18 @@ function startGame(id) {
   ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display='';
   clearOut(); sl.textContent=`Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  const sock = ws = new WebSocket(`${proto}://${location.host}/ws`);
+  // A replaced socket (reload / font-size restart) must not touch the page: its late onclose would show "Disconnected".
   ws.onopen = () => {
     gameFontPx = curFontPx(); updateFontNote();
     send({type:'command',action:'load',argument:id,scaler:localStorage.getItem('sk_scaler')||'',fontPx:gameFontPx});
     overlay.style.display='none'; gameCtrls.classList.add('on');
     gameSel.value=id; sl.textContent=id;
   };
-  ws.onmessage = e => gfxDispatch(JSON.parse(e.data));
-  ws.onerror   = () => appendLine('[WebSocket error]','err');
+  ws.onmessage = e => { if (ws === sock) gfxDispatch(JSON.parse(e.data)); };
+  ws.onerror   = () => { if (ws === sock) appendLine('[WebSocket error]','err'); };
   ws.onclose   = () => {
+    if (ws !== sock) return;
     setInput(false); gameCtrls.classList.remove('on');
     closeModal('save-modal'); closeModal('load-modal');
     if (gameEnded) {
@@ -697,7 +699,9 @@ restoreBtn.addEventListener('click',()=>{
 restartBtn.addEventListener('click',()=>{
   // Canvas games: a changed font size needs a fresh connection (new layout); otherwise a normal in-place restart.
   if (gfxOn && gameFontPx && curFontPx() !== gameFontPx && curGame) { if (ws) { ws.close(); ws = null; } startGame(curGame); return; }
-  clearOut(); send({type:'command',action:'restart'});
+  // Canvas games keep canvas + picture cache: the server sends no new gfx-init and redraws cached pictures by hash only.
+  if (gfxOn) { gctx.fillStyle = gfxBg; gctx.fillRect(0, 0, gfx.width, gfx.height); gfxClearLive(); } else clearOut();
+  send({type:'command',action:'restart'});
 });
 settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
@@ -787,7 +791,7 @@ const storedLang = localStorage.getItem('sk_lang') || '';
 // ── V6 canvas renderer (gfx-init / gfx ops) ───────────────────────────────
 const gfxWrap = $('gfxwrap'), gfxBox = $('gfxbox'), gfx = $('gfx'), gfxLive = $('gfx-live');
 const gctx = gfx.getContext('2d', { willReadFrequently: true }), lctx = gfxLive.getContext('2d');
-let gfxOn = false, gfxCell = { w: 7, h: 17 }, gfxReq = null, gfxChain = Promise.resolve();
+let gfxOn = false, gfxBg = '#000000', gfxCell = { w: 7, h: 17 }, gfxReq = null, gfxChain = Promise.resolve();
 const gfxPics = {}, gfxPeek = {};   // gfxPeek: '@n' colour slots sampled from the canvas (os_peek_colour)
 function gfxCol(c) { return c && c[0] === '@' ? (gfxPeek[c.slice(1)] || '#000000') : c; }
 const GFX_PROP = '"Segoe UI", "Helvetica Neue", Arial, sans-serif', GFX_FIXED = 'Consolas, "Courier New", monospace', GFX_PX_DEFAULT = 13; let GFX_PX = 13, GFX_BASE = 13;
@@ -812,7 +816,7 @@ function gfxInit(m) {
   gfx.width = gfxLive.width = m.width; gfx.height = gfxLive.height = m.height;
   gfxCell = { w: m.cellWidth, h: m.cellHeight };
   GFX_PX = GFX_BASE = Math.max(8, Math.round(GFX_PX_DEFAULT * m.cellHeight / 17));   // font follows the server's cell height (17 = 13px)
-  gctx.fillStyle = m.bgColor; gctx.fillRect(0, 0, gfx.width, gfx.height);
+  gfxBg = m.bgColor; gctx.fillStyle = gfxBg; gctx.fillRect(0, 0, gfx.width, gfx.height);
   gfxOn = true; out.style.display = 'none'; gfxWrap.classList.add('on'); gfxFit();
   gfxMeasure(); send({ type: 'gfx-metrics', roman: gfxMet.roman, bold: gfxMet.bold, other: gfxMet.other });
 }

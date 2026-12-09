@@ -297,6 +297,11 @@ public sealed class GraphicMachine : MachinePluginBase
             if (_blorb is not null && _blorb.ResoWidth > 0 && _blorb.ResoHeight > 0)
                 g1.SetPictureReference(_blorb.ResoWidth, _blorb.ResoHeight);
         }
+        // Like Frotz restart_screen: window 0, cleared screen (cursors home), roman style -- else the
+        // first text after restart starts at the old cursor (e.g. right of the restore prompt).
+        _io.SetWindow(0);
+        _io.EraseWindow(-1);
+        _io.SetTextStyle(TextStyle.Roman);
         return Result.Ok();
     }
 
