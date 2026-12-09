@@ -13,8 +13,13 @@ namespace Skald.Tests;
 /// Leertaste, Anfangsbuchstaben der Eintraege der ersten Spalte), keine Textzeilen.
 /// Ueberspringt automatisch, wenn Journey.z6 fehlt.
 /// </summary>
+[Collection(nameof(JourneyWalkthroughTests))]
 public sealed class JourneyWalkthroughTests
 {
+    /// <summary>Seed per SKALD_RANDOM_SEED (prozessweit) -> nicht parallel zu anderen Tests.</summary>
+    [CollectionDefinition(nameof(JourneyWalkthroughTests), DisableParallelization = true)]
+    public sealed class SerialCollection { }
+
     private readonly ITestOutputHelper _out;
     public JourneyWalkthroughTests(ITestOutputHelper output) => _out = output;
 
@@ -134,8 +139,16 @@ public sealed class JourneyWalkthroughTests
         }
     }
 
-    /// <summary>Spielt das Tastenskript; liefert IO (Text/Menue) und ggf. Fehler.</summary>
+    /// <summary>Spielt das Tastenskript mit Seed 1 (Zufall z.B. Bergroute deterministisch); liefert IO und ggf. Fehler.</summary>
     private (JourneyIO io, string? err) Play(string script)
+    {
+        var old = Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED");
+        Environment.SetEnvironmentVariable("SKALD_RANDOM_SEED", "1");
+        try { return PlaySeeded(script); }
+        finally { Environment.SetEnvironmentVariable("SKALD_RANDOM_SEED", old); }
+    }
+
+    private (JourneyIO io, string? err) PlaySeeded(string script)
     {
         var story = Find("Journey.z6");
         Assert.NotNull(story);
@@ -199,8 +212,10 @@ public sealed class JourneyWalkthroughTests
         Assert.Contains("Minar|", io.Menu.ToString());   // Minar steht danach im Party-Menue
     }
 
-    /// <summary>Weg: Proceed, Minar spaeht links, rechter Pfad (r), Proceed, Minar spaeht, Follow Smoke (f).</summary>
-    private const string PathToSmoke = " LEFT UP ENTER SPACE DOWN DOWN ENTER LEFT r p SPACE DOWN DOWN ENTER LEFT f";
+    /// <summary>Weg: Proceed, Minar spaeht links, rechter Pfad (r), Minar spaeht (Steinhuegel), Praxix: Examine bodies
+    /// (Feuer- und Wasser-Essenz, noetig fuer Glow in der Cave), Proceed, Minar spaeht, Follow Smoke (f).
+    /// Nach einer Aktion bleibt der Cursor in der Befehlsspalte (Cast); RIGHT = Examine, Leertaste = zurueck in Spalte 1.</summary>
+    private const string PathToSmoke = " LEFT UP ENTER SPACE DOWN DOWN ENTER LEFT r SPACE DOWN ENTER RIGHT ENTER ENTER SPACE p SPACE DOWN DOWN ENTER LEFT f";
 
     [Fact]
     public void Journey_Path_FollowSmoke()
@@ -275,8 +290,10 @@ public sealed class JourneyWalkthroughTests
     private const string StreamExamine = " SPACE DOWN ENTER ENTER";
     /// <summary>Find Gold zweimal (ENTER wiederholt den Befehl; nach Examine sitzt der Cursor in Spalte 1).</summary>
     private const string StreamFindGoldTwice = " SPACE DOWN ENTER ENTER";
-    /// <summary>Praxix: Cast -> Elevation -> at Tag (Zielliste Bergon, Esher, Minar, Tag).</summary>
-    private const string StreamElevationAtTag = " SPACE DOWN ENTER ENTER DOWN DOWN DOWN ENTER";
+    /// <summary>Praxix: Cast -> Elevation -> at Tag. Spruchliste seit den Essenzen in zwei Spalten zu je 5 Zeilen
+    /// (Flare, Glow, Blaze, Lightning, Mud | Elevation, Tremor, Rain, Wind, [cancel]) -> Elevation = RIGHT;
+    /// Zielliste Bergon, Esher, Minar, Tag.</summary>
+    private const string StreamElevationAtTag = " SPACE DOWN ENTER RIGHT ENTER DOWN DOWN DOWN ENTER";
 
     [Fact]
     public void Journey_Stream_ElevationAtTag()
@@ -307,5 +324,121 @@ public sealed class JourneyWalkthroughTests
         Assert.Null(err);
         var t = io.Text.ToString().Substring(a.Text.Length);
         Assert.Contains("narrow cave through which a warm spring emptied", t);
+    }
+
+    private const string Lake = " ENTER";
+    /// <summary>Cave: Praxix Cast -> Glow (2. Spruch) -> on staff; Enter Cave; Proceed; Enter Pool (3. Eintrag);
+    /// am Tunnelende Leave Tube (statt Return) -> Land der Nymphen.</summary>
+    private const string CaveGlowEnterPool = " SPACE ENTER DOWN ENTER ENTER SPACE DOWN ENTER ENTER DOWN DOWN ENTER DOWN ENTER";
+
+    [Fact]
+    public void Journey_Cave_GlowEnterPool()
+    {
+        if (Find("Journey.z6") is null) return;
+        var pre = Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + Lake;
+        var (a, _) = Play(pre);
+        var (io, err) = Play(pre + CaveGlowEnterPool);
+        Assert.Null(err);
+        var t = io.Text.ToString().Substring(a.Text.Length);
+        Assert.Contains("glow with a brilliant red light", t);   // Glow auf den Stab (braucht Feuer-Essenz vom Steinhuegel)
+        Assert.Contains("deep, warm pool", t);
+        Assert.Contains("land of the Nymphs", t);
+        Assert.Contains("there, to my surprise, was Minar", t);
+        Assert.Contains("Stand|Hide|", io.Menu.ToString());     // naechste Szene: Nymphen
+    }
+
+    /// <summary>Nymphen: Hide (RIGHT ENTER); Wide Path (w), links in die stinkende Hoehle (l), Fackel nehmen;
+    /// Back, rechts in die Schatzkammer (r), Amulett nehmen; Proceed (p) zur Deckelkammer, Deckel heben, Amulett in den
+    /// Teich werfen (der Bann haelt Tag sonst in der Schatzkammer); Back, Proceed, Junction (j), Smelly Pool (s),
+    /// Dive (d), Amulett aufheben, Surface; Back (b) zu Minar, To Cave (t) -> zurueck zur Gruppe.
+    /// Nach einer Aktion bleibt der Cursor auf dem gewaehlten Befehl; Leertaste wechselt zwischen Spalte 1 und Befehlen.</summary>
+    private const string Nymphs = " RIGHT ENTER w l SPACE ENTER ENTER SPACE ENTER r SPACE ENTER ENTER SPACE p SPACE ENTER ENTER ENTER ENTER"
+                                + " SPACE ENTER ENTER j s d SPACE ENTER ENTER SPACE ENTER b t";
+
+    [Fact]
+    public void Journey_Nymphs_RescueMinar()
+    {
+        if (Find("Journey.z6") is null) return;
+        var pre = Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + Lake + CaveGlowEnterPool;
+        var (a, _) = Play(pre);
+        var (io, err) = Play(pre + Nymphs);
+        Assert.Null(err);
+        var t = io.Text.ToString().Substring(a.Text.Length);
+        Assert.Contains("ropes which bound together Minar's hands", t);   // Hide
+        Assert.Contains("take one of the torches", t);
+        Assert.Contains("grasped the amulet", t);
+        Assert.Contains("dropped the amulet into the pool", t);
+        Assert.Contains("grabbed onto the blue amulet", t);
+        Assert.Contains("returning to the shore of the lake", t);
+    }
+
+    /// <summary>Fluss: Proceed, Upstream (u), Build Raft (b), Launch Raft (l), 4x Cross (c) bis ans Ufer vor dem Wasserfall
+    /// (Upstream am Wasserfall kostet Esher).</summary>
+    private const string River = " ENTER u b l c c c c";
+    /// <summary>Berg: die Gabelungsroute ist zufaellig (Walkthrough-Folge L,R,R,L,L,L passt nicht); fuer Seed 1 per
+    /// Journey_Dump-Suche (JOURNEY_SEARCH=forks) gefunden. Falsche Wege toeten Esher und fuehren zurueck zum Ausgangspunkt.</summary>
+    private const string Mountain = " l l l r r r";
+
+    [Fact]
+    public void Journey_River_Mountain_ReachAstrix()
+    {
+        if (Find("Journey.z6") is null) return;
+        var pre = Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + Lake + CaveGlowEnterPool + Nymphs;
+        var (a, _) = Play(pre);
+        var (io, err) = Play(pre + River + Mountain);
+        Assert.Null(err);
+        var t = io.Text.ToString().Substring(a.Text.Length);
+        Assert.Contains("lash them together with some of the rope", t);   // Floss (Seil aus dem Rucksack)
+        Assert.Contains("Bergon swung himself off the raft", t);          // sicher ueber den Fluss
+        Assert.DoesNotContain("Esher met his end", t);
+        Assert.Contains("Yes, this is the Nymph Stone", t);               // Ende Teil I bei Astrix
+        Assert.Contains("entrance to the Dwarves' kingdom", t);
+    }
+
+    /// <summary>Diagnose: spielt bis zur Cave-Szene plus Env JOURNEY_KEYS und gibt Fenster 1, Hervorhebungen
+    /// und Textende aus (dotnet test --filter Journey_Dump --logger "console;verbosity=detailed"). Ohne Env: nichts.</summary>
+    [Fact]
+    public void Journey_Dump()
+    {
+        var keys = Environment.GetEnvironmentVariable("JOURNEY_KEYS");
+        if (keys is null || Find("Journey.z6") is null) return;
+        var pre = Environment.GetEnvironmentVariable("JOURNEY_FROM") switch
+        {
+            "tavern" => Intro + ShopBuyMap + TavernAcceptMinar,
+            "stream" => Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed,
+            "nymphs" => Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + Lake + CaveGlowEnterPool,
+            "river" => Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + Lake + CaveGlowEnterPool + Nymphs,
+            _ => Intro + ShopBuyMap + TavernAcceptMinar + PathToSmoke + HutKnockTruthLook + HutProceed + Stream + " ENTER",
+        };
+        var (a, _) = Play(pre);
+        if (Environment.GetEnvironmentVariable("JOURNEY_SEARCH") == "forks")
+        {
+            // Tiefensuche l/r ab pre+keys: Zweig tot, wenn die Gruppe zum Ausgangspunkt zurueckkehrt
+            var stack = new Stack<string>(new[] { "" });
+            while (stack.Count > 0)
+            {
+                var path = stack.Pop();
+                var (s, _) = Play(pre + " " + keys + path);
+                var nt = s.Text.ToString().Substring(a.Text.Length);
+                if (path.Length > 0 && (nt.Contains("starting point") || nt.Contains("Give Up"))) { _out.WriteLine($"tot: {path}"); continue; }
+                var menu = s.Menu.ToString(); var tail = menu[Math.Max(0, menu.Length - 200)..];
+                if (path.Length >= 2 * 10 || !(tail.Contains("Left|") && tail.Contains("Right|")))
+                { _out.WriteLine($"=== ZIEL? {path} ==="); _out.WriteLine(nt[Math.Max(0, nt.Length - 1500)..]); break; }
+                stack.Push(path + " r"); stack.Push(path + " l");
+            }
+            return;
+        }
+        var (io, err) = Play(pre + " " + keys);
+        _out.WriteLine($"=== err={err} ===");
+        _out.WriteLine("--- Fenster 1 ---"); _out.WriteLine(io.Screen());
+        // Hi[i] = Fett/Revers-Ausgaben vor dem i-ten read_char, also das Ergebnis der Taste i-1
+        var own = keys.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        _out.WriteLine("--- Taste -> danach hervorgehoben ---");
+        for (int i = 0; i < own.Length; i++)
+        {
+            int k = a.KeysRead + i + 1;
+            _out.WriteLine($"{own[i],-6} -> {(k < io.Hi.Count ? io.Hi[k] : "?")}");
+        }
+        _out.WriteLine("--- Neuer Text ---"); _out.WriteLine(io.Text.ToString().Substring(a.Text.Length));
     }
 }

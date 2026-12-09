@@ -198,11 +198,17 @@ Pruefung von Implementierungsvorschlaegen, alternative Loesungsansaetze, Analyse
 (HTTP-API, `stream=false`, `temperature 0.2`; Prompt-Datei im Scratchpad). Interaktiv: `ollama run gemma4:e4b`.
 Dauer ca. 20 s bei ~1,4k Token Prompt. Dem Benutzer jeweils melden, was Gemma meinte und wie Claude es bewertet.
 
+**Ollama selbst starten (erlaubt, ohne Rueckfrage):** Vor dem Aufruf pruefen, ob Ollama laeuft
+(`Invoke-WebRequest http://localhost:11434/api/tags -UseBasicParsing -TimeoutSec 3`). Antwortet es nicht,
+Claude startet es selbstaendig mit `ollama run gemma4:e4b`, und zwar im Hintergrund, damit das Tool nicht
+blockiert: `Start-Process ollama -ArgumentList 'run','gemma4:e4b' -WindowStyle Hidden`. Danach bis ca. 30 s
+warten, bis `/api/tags` antwortet, dann `ask-gemma.ps1` aufrufen.
+
 ---
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Tests: 413/413 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
+**Tests: 417/417 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Browser-Grafik fuer V6 (seit 2026-11-29, committet; Stand 2026-12-02):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
 Volldokumentation (Architektur, Op-Format, Masse, Farben, Debug-Workflow, Tests, offene Punkte): **`docs/WEB_GRAFIK.md`**. **Shogun-Web 12-06:** Szene 1-4 gegen WinFrotz identisch (WEB_GRAFIK.md Abschnitt 10, dort Aufbau und Walkthrough-Fallen); offen Szene 5-18. Kernerkenntnis: WinFrotz laeuft mit Interpreter-Nr. 4 (Amiga), Skald meldete 6;
@@ -227,7 +233,7 @@ im Web ist 4 jetzt Standard (`IGraphicIO.AmigaInterpreter`). Tests: `ZorkZeroWal
 **OFFEN Shogun / Arthur / Journey (kompakt; Volltext inkl. Erledigtem, J1-Sixel-Erkenntnissen und Journey-Menue-Navigation: `CLAUDE_HISTORY.md`, Abschnitt "Ausgelagert 2026-12-09"):**
 - **Shogun (Terminal):** Walkthrough gegen WinFrotz bis `OPEN THE DESK` identisch, weiter ab `TAKE THE QUILL AND THE KEY` (`ClaudeTools\sg-lib.ps1`, max. ~4 Befehle pro Tool-Aufruf). Fuehrendes Leerzeichen nach Satzende-Doppelleerzeichen am Umbruch: pruefen, ob Frotz es unterdrueckt (ggf. `WriteStyledTracked` in TerminalApp.cs). Interpreter-Zeile im Menue "IBM 6.65" statt "Amiga 6.70" (kosmetisch).
 - **Sonstiges:** Scaler (`graphics.scaler`, SharpScaler) visuell gegen WinFrotz vergleichen, Lizenzlage pruefen; Arthur ab Merlin's cave gegen WinFrotz; ZorkZero Zierbuchstaben/mehrfarbige Icons nicht neu verglichen; benannte Save-Slots fehlen (nur Autosave).
-- **Journey:** erledigt: Interpreter-Nr. 4, Rahmen als 1-px-Sixel-Overlay (`FrameOverlay.cs`, `graphics.frameOverlay`, Env `SKALD_FRAME_BG=0`), Menue-Auswahl invertiert. Menue-Tasten: Hoch/Runter = Eintrag, Rechts/Links = Spalte, Leertaste = Befehlsspalte, Enter = waehlen. Werkzeuge: `jtest.ps1`, `jkeys.ps1` (`-Keys`, `-Wait`, `-Rows`), `jplay.ps1`, `jframe.ps1`, `jpix.ps1`, `zdis.py`. **Offen J1(3):** GfxFont-Glyphen als Primitive nur fuer BeyondZork (V5) relevant, Ziel vorher klaeren. **Offen J2:** `JourneyWalkthroughTests` reicht bis Lake; naechster Schritt Cave (Walkthrough "Cast glow on staff", Glow fehlt im Cast-Menue, live mit `jkeys.ps1` klaeren), dann Nymphs, River, Mountain (Ende Teil I).
+- **Journey:** erledigt: Interpreter-Nr. 4, Rahmen als 1-px-Sixel-Overlay (`FrameOverlay.cs`, `graphics.frameOverlay`, Env `SKALD_FRAME_BG=0`), Menue-Auswahl invertiert. Menue-Tasten: Hoch/Runter = Eintrag, Rechts/Links = Spalte, Leertaste = Befehlsspalte, Enter = waehlen. Werkzeuge: `jtest.ps1`, `jkeys.ps1` (`-Keys`, `-Wait`, `-Rows`), `jplay.ps1`, `jframe.ps1`, `jpix.ps1`, `zdis.py`. **Offen J1(3):** GfxFont-Glyphen als Primitive nur fuer BeyondZork (V5) relevant, Ziel vorher klaeren. **J2 Teil I erledigt (2026-12-09):** `JourneyWalkthroughTests` (Seed 1, seriell) spielt Teil I bis Astrix/Nymph Stone. Glow braucht die Feuer-Essenz aus "Praxix: Examine bodies" am Steinhuegel (fehlte vorher, daher kein Glow); Spruchliste dann zweispaltig (RIGHT = Elevation). Bergroute ist zufaellig (Walkthrough-Folge falsch), fuer Seed 1 `l l l r r r`. Navigation: nach einer Aktion bleibt der Cursor auf dem Befehl, Leertaste wechselt Spalte 1 <-> Befehle, Buchstaben waehlen in Spalte 1. Diagnose headless: Test `Journey_Dump` (Env `JOURNEY_KEYS`, `JOURNEY_FROM`=tavern/stream/nymphs/river/sonst Cave, `JOURNEY_SEARCH=forks` fuer l/r-Tiefensuche) gibt je Taste "alt,neu"-Hervorhebung und neuen Text aus. **Offen J2:** Teil II-IV.
 - **Sherlock-Abgleich (V5):** `GAME/Sherlock_Commands.txt` (`!x` = Taste, `@if rx ? a : b`, `@re rx => vorlage $1`, `@until rx : cmd`) headless per `SherlockWalkthroughTests` (`ClaudeTools/shrun.ps1`), gegen WinFrotz per `ClaudeTools/wf-run.ps1`, Auswertung `sh-compare.ps1`.
 
 ### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
