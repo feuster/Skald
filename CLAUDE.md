@@ -421,10 +421,7 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 - Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
 - Git-Tag `v1.2.0` und MSI-Build fuer 1.2.0 stehen aus — Release-Entscheidung liegt beim Benutzer
-- **`ClaudeTools/` ist teilweise ungetrackt** (u.a. `launch-zz-verify.ps1`,
-  `launch-zz-baseline.ps1`, `winfrotz-reference-banquethall.png`) — Benutzer hat noch nicht
-  entschieden, ob committen oder per `.gitignore` ausschließen (s. Abschnitt 0.6). Nicht
-  eigenständig entscheiden.
+- `ClaudeTools/` ist komplett versioniert, inkl. `Screenshot.exe` und WinFrotz (`WindowsFrotz/Frotz.exe` + Sprach-DLLs, GPL, Quellcode liegt daneben; per `git add -f`, da `*.exe`/`*.dll` sonst ignoriert). Laufzeitdateien (`wf.pid`, `webshots/`) sind ignoriert und werden bei Bedarf neu erzeugt.
 
 ---
 
