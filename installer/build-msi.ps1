@@ -12,7 +12,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Stage  = "publish"                       # self-contained exe, also usable without the installer
-$Output = "release\skald-$Version-win-x64.msi"
+$GitRev = (git describe --always --dirty --abbrev=7 2>$null)   # e.g. 3660c9f or 3660c9f-dirty
+if (-not $GitRev) { $GitRev = "unknown" }
+$Output = "release\skald-$Version-$GitRev-win-x64.msi"
 
 # Ensure WiX 5.0.0 (pinned in .config/dotnet-tools.json) is available locally.
 # This avoids using a globally-installed WiX 6/7 which requires OSMF EULA.
@@ -40,11 +42,43 @@ dotnet publish src/Skald.Terminal/Skald.Terminal.csproj `
 
 Write-Host "==> Building MSI (version $Version)..." -ForegroundColor Cyan
 New-Item -ItemType Directory release -Force | Out-Null
-dotnet tool run wix -- build installer/skald.wxs `
-    -arch x64 `
-    -pdbtype none `
-    -d StagingDir="$Stage" `
-    -d Version="$Version" `
-    -o $Output
+dotnet tool run wix -- extension add WixToolset.UI.wixext/5.0.0   # dialogs; cached in .wix\
+# English base MSI + German build; the German differences are embedded as language transform 1031,
+# which Windows Installer applies automatically on German systems (any other language: English).
+$DeMsi = Join-Path $env:TEMP "skald-$Version-de-DE.msi"
+$DeMst = Join-Path $env:TEMP "skald-$Version-1031.mst"
+foreach ($c in @(@{ Culture = 'en-US'; Lcid = 1033; Out = $Output }, @{ Culture = 'de-DE'; Lcid = 1031; Out = $DeMsi })) {
+    dotnet tool run wix -- build installer/skald.wxs `
+        -arch x64 `
+        -pdbtype none `
+        -ext WixToolset.UI.wixext `
+        -culture $c.Culture `
+        -d Lcid=$($c.Lcid) `
+        -d StagingDir="$Stage" `
+        -d Version="$Version" `
+        -d GitRev="$GitRev" `
+        -o $c.Out
+    if ($LASTEXITCODE -ne 0) { throw "WiX build ($($c.Culture)) failed" }
+}
+
+Write-Host "==> Embedding German language transform..." -ForegroundColor Cyan
+$wi    = New-Object -ComObject WindowsInstaller.Installer
+$enDb  = $wi.OpenDatabase((Resolve-Path $Output).Path, 1)    # transact
+$deDb  = $wi.OpenDatabase($DeMsi, 0)                          # read-only
+[void]$deDb.GenerateTransform($enDb, $DeMst)
+[void]$deDb.CreateTransformSummaryInfo($enDb, $DeMst, 0, 0)
+$view  = $enDb.OpenView('SELECT `Name`,`Data` FROM _Storages')
+$rec   = $wi.CreateRecord(2)
+$rec.StringData(1) = '1031'
+$rec.SetStream(2, $DeMst)
+$view.Execute()
+$view.Modify(3, $rec)                                         # msiViewModifyAssign
+$view.Close()
+$sum   = $enDb.SummaryInformation(1)
+$sum.Property(7) = 'x64;1033,1031'                            # Template: languages offered
+$sum.Persist()
+$enDb.Commit()
+$view = $rec = $sum = $enDb = $deDb = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers()   # release file handles
+Remove-Item $DeMsi, $DeMst -Force
 
 Write-Host "==> Done: $Output" -ForegroundColor Green

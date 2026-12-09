@@ -375,9 +375,11 @@ public sealed class TerminalApp
         if (storyFiles.Count == 0)
         {
             AnsiConsole.MarkupLine($"[yellow]{_loc.T("Game.NoStoriesFound", _dirs.GamePath)}[/]");
-            AnsiConsole.MarkupLine($"[grey](Place .z3/.z4/.z5/.z8 files in: {_dirs.GamePath})[/]");
+            AnsiConsole.MarkupLine($"[grey]({Markup.Escape(_loc.T("Game.PlaceStories", _dirs.GamePath))})[/]");
             AnsiConsole.WriteLine();
-            Console.ReadKey(intercept: true);
+            AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.OpenFolderPrompt"))}[/]");
+            var key = Console.ReadKey(intercept: true);
+            if (char.ToUpperInvariant(key.KeyChar) is 'O' or '0') OpenFolder(_dirs.GamePath);   // 0 too: O and 0 look alike
             return;
         }
 
@@ -650,6 +652,22 @@ public sealed class TerminalApp
                 if (!step.Value) break;   // @quit
             }
         });
+    }
+
+    /// <summary>Opens a folder in the system file manager; failures are ignored (headless, no xdg-open).</summary>
+    private static void OpenFolder(string path)
+    {
+        try
+        {
+            path = Path.GetFullPath(path).TrimEnd('\\', '/');   // trailing \ would escape the closing quote
+            Directory.CreateDirectory(path);
+            // Windows: explorer "<path>" quoted explicitly (paths with spaces, e.g. C:\Program Files\Skald\GAME)
+            var psi = OperatingSystem.IsWindows()
+                ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = false }
+                : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { ArgumentList = { path } };
+            System.Diagnostics.Process.Start(psi);
+        }
+        catch { /* no file manager available */ }
     }
 
     private static bool IsStoryFile(string path)

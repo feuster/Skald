@@ -80,7 +80,7 @@ src/Skald.Tests/testfiles/*
 bin/Release/**/*.msi
 # AppImage-Build (installer/build-appimage.sh)
 AppDir/
-release/
+.tools/
 *.AppImage
 
 # Self-contained / Single-File Publish-Ausgaben
@@ -97,6 +97,7 @@ Thumbs.db
 
 # WiX Tool-Cache (Tool selbst wird via .config/dotnet-tools.json + restore geholt)
 .config/.tools/
+.wix/
 
 # Lokal vendorter .NET SDK-Ordner (~5700 Dateien, eigenes Redistributable, gehoert nicht ins Repo;
 # SDK-Version wird bereits ueber global.json gepinnt und regulaer installiert)
@@ -132,7 +133,8 @@ ClaudeTools/webshots/
 # Vendored SharpScaler packages (see nuget.config)
 !libs/nuget/*.nupkg
 
-# graphify: Cache und maschinenspezifische Pfade nicht versionieren
-graphify-out/cache/
-graphify-out/.graphify_python
-graphify-out/.graphify_root
+# graphify: Wissensgraph nur lokal (nicht versionieren)
+graphify-out/
+
+# Fertige Setups nicht versionieren (~50 MB je Datei, jeder Build blaeht die Historie auf)
+release/

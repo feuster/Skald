@@ -36,13 +36,22 @@ file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero
 V6 games run without pictures and sound effects are silent.
 
 ## Installation
-- **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu shortcuts for
-  the terminal and the web interface), or the self-contained `Skald.exe` (no .NET installation needed)
-- **Linux:** AppImage
+- **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
+  shortcuts for Skald and Skald Web; every user may copy games into its `GAME` folder), or the
+  self-contained `Skald.exe` (no .NET installation needed)
+- **Linux:** AppImage (needs the ICU library, package `libicu`, which most desktop distributions include)
+
+Building it yourself (Windows, .NET 10 SDK): `.\build.ps1` publishes the self-contained `Skald.exe`
+to `publish\` and builds the MSI and the AppImage into `release\`. The AppImage step runs in WSL
+(the distribution needs the `file` package); `-SkipAppImage` builds the Windows parts only. On Linux,
+`installer/build-appimage.sh` builds the AppImage directly.
 
 ## Folders
 Skald uses three folders next to the executable (or in the current directory, if it already contains
-`GAME` or `DATA`). As an AppImage, they live in `~/.config/Skald/`.
+`GAME` or `DATA`). As an AppImage, they live in `~/.config/Skald/`. If a folder cannot be written
+next to the executable (for example in `C:\Program Files\Skald\` without admin rights), Skald uses
+`%APPDATA%\Skald\<folder>` instead (Linux: `~/.config/Skald/<folder>`). After an MSI installation,
+games are therefore in the install folder, saved games and settings per user in `%APPDATA%\Skald`.
 
 | Folder | Content |
 |---|---|

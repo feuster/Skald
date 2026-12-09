@@ -8,9 +8,9 @@
     <AssemblyName>Skald</AssemblyName>
     <RootNamespace>Skald.Terminal</RootNamespace>
     <Product>Skald</Product>
-    <Company>Skald Project</Company>
+    <Company>Skald Interactive Fiction Interpreter</Company>
     <Description>Z-Machine Interpreter</Description>
-    <Copyright>MIT License</Copyright>
+    <Copyright>Copyright © 2026 Alexander Feuster, MIT License</Copyright>
     <Version>1.2.0</Version>
     <FileVersion>1.2.0.0</FileVersion>
     <InformationalVersion>1.2.0</InformationalVersion>

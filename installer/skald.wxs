@@ -7,17 +7,23 @@
   Scope: perMachine  ->  C:\Program Files\Skald\  (requires admin elevation)
   Start Menu: Programs\Skald\
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
   <Package
     Name="Skald"
     Version="$(var.Version)"
-    Manufacturer="Skald Project"
+    Manufacturer="Skald Interactive Fiction Interpreter"
     UpgradeCode="A1B2C3D4-E5F6-7890-ABCD-EF1234567890"
+    Language="$(var.Lcid)"
+    Codepage="1252"
     Scope="perMachine"
     Compressed="yes">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Skald is already installed." />
+    <!-- Any installed Skald (older, same or newer version) is removed before this one installs.
+         Same-version builds would otherwise end up side by side. Data is kept (the cleanup question
+         in AskDeleteData is skipped during upgrades). -->
+    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- ── Install directory: C:\Program Files\Skald\ ─────────────────── -->
@@ -154,6 +160,25 @@
     <!-- ── Icon (erzeugt von assets\make-assets.py); Verknuepfungen nutzen das Exe-Icon ── -->
     <Icon Id="SkaldIcon" SourceFile="assets\icons\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="SkaldIcon" />
+    <!-- Git state the setup was built from (installer\build-msi.ps1: git describe) -->
+    <Property Id="ARPCOMMENTS" Value="Git $(var.GitRev)" />
+    <SummaryInformation Comments="Skald $(var.Version), Git $(var.GitRev)" />
+
+    <!-- ── UI: welcome/licence, progress and a final result dialog (WixToolset.UI.wixext) ── -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="installer\License.rtf" />
+    <!-- Skald branding instead of the red WiX default (assets\make-assets.py) -->
+    <WixVariable Id="WixUIDialogBmp" Value="assets\installer-dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="assets\installer-banner.bmp" />
+
+    <!-- ── Uninstall: Skald asks whether to delete games, saves and settings (default: keep).
+         Runs as the user before the files are removed; not for upgrades or silent (/qn) uninstalls. ── -->
+    <CustomAction Id="AskDeleteData" FileRef="FileSkaldExe" ExeCommand="--uninstall-cleanup"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="AskDeleteData" Before="RemoveFiles"
+              Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt; 2' />
+    </InstallExecuteSequence>
 
     <!-- ── Feature ────────────────────────────────────────────────────── -->
     <Feature Id="ProductFeature" Title="Skald" Level="1">

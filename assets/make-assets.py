@@ -23,6 +23,18 @@ banner = Image.open(here / "Banner_512x512.png").convert("RGBA")
 banner.resize((768, 256), Image.LANCZOS).save(here / "banner.png", optimize=True)
 pict.save(here / "favicon.png", optimize=True)
 
+# MSI-Dialoge (WixUI, installer/skald.wxs): Seitenbild 493x312 (Willkommen/Abschluss, Text steht rechts ab x=164
+# auf Weiss) und Kopfbalken 493x58 (uebrige Dialoge, Text links, Bild rechts). WiX erwartet 24-Bit-BMP.
+dlg = Image.new("RGB", (493, 312), "white")
+dlg.paste((32, 30, 28), (0, 0, 164, 312))                      # dunkles Seitenpanel passend zum Wappen
+em = sized(icon, 140)
+dlg.paste(em, ((164 - 140) // 2, 60), em)
+dlg.save(here / "installer-dialog.bmp")
+ban = Image.new("RGB", (493, 58), "white")
+em = sized(icon, 50)
+ban.paste(em, (493 - 50 - 6, 4), em)
+ban.save(here / "installer-banner.bmp")
+
 ico = Image.open(here / "icons" / "icon.ico")
 assert sorted(ico.info["sizes"]) == sorted((s, s) for s in small + large), ico.info["sizes"]
 print("ok", ico.info["sizes"])

@@ -106,4 +106,7 @@
   <data name="Web.GameOverSelect" xml:space="preserve"><value>Game over &#8212; select a new game</value></data>
   <data name="Web.WsError" xml:space="preserve"><value>[WebSocket error]</value></data>
   <data name="Web.GamesLoadError" xml:space="preserve"><value>Error loading games</value></data>
+  <data name="Uninstall.AskDeleteData" xml:space="preserve"><value>Also delete all Skald data?&#10;&#10;This removes your games (GAME folder), saved games and settings.&#10;Choose No to keep them.</value></data>
+  <data name="Game.PlaceStories" xml:space="preserve"><value>Place .z3/.z4/.z5/.z6/.z8 story files in: {0}</value></data>
+  <data name="Game.OpenFolderPrompt" xml:space="preserve"><value>O = open folder, any other key = back</value></data>
 </root>

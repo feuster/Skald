@@ -60,7 +60,11 @@ if ! command -v "$APPIMAGETOOL" &>/dev/null; then
 fi
 
 mkdir -p release
-OUTPUT="release/skald-${VERSION}-linux-x64.AppImage"
-ARCH=x86_64 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
+OUTPUT="release/skald-${VERSION}${GITREV:+-$GITREV}-linux-x64.AppImage"
+# RUNTIME_FILE: pre-downloaded AppImage runtime (appimagetool cannot always fetch it itself, e.g. in WSL)
+RUNTIME_ARGS=()
+[ -n "${RUNTIME_FILE:-}" ] && RUNTIME_ARGS=(--runtime-file "$RUNTIME_FILE")
+# GITREV (e.g. from build.ps1): embedded as X-AppImage-Version 1.2.0+<commit>
+VERSION="${VERSION}${GITREV:++$GITREV}" ARCH=x86_64 "$APPIMAGETOOL" "${RUNTIME_ARGS[@]}" "$APPDIR" "$OUTPUT"
 
 echo "==> Done: $OUTPUT"

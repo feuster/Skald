@@ -6,6 +6,9 @@ using Skald.Terminal;
 using Skald.Web;
 using Spectre.Console;
 
+// MSI uninstall hook: ask whether to delete games/saves/settings (must run before any relaunch).
+if (args.Contains("--uninstall-cleanup")) { UninstallCleanup.Run(); return; }
+
 // -h / --help: print usage and exit (before any relaunch, so the text stays in the calling console).
 if (args.Any(a => a is "-h" or "--help" or "-?" or "/?"))
 {
