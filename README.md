@@ -18,6 +18,26 @@ deserve to be heard again.
 - Save/restore in the standard Quetzal format, compatible with Frotz; undo
 - Pixel-art picture scalers, colour themes, English and German UI
 
+## Screenshots
+
+V6 games with graphics in the terminal (Windows Terminal, Sixel):
+
+| Zork Zero | Arthur | Journey |
+|---|---|---|
+| ![Zork Zero in the terminal](docs/screenshots/terminal-zorkzero.png) | ![Arthur title picture in the terminal](docs/screenshots/terminal-arthur.png) | ![Journey in the terminal](docs/screenshots/terminal-journey.png) |
+
+The same games in the browser (`--web`, canvas with proportional font):
+
+![Zork Zero in the web interface](docs/screenshots/web-zorkzero.png)
+
+Text games with different colour themes (`--theme <name>` or `"theme"` in `config.json`; also `default`, `dark`, `solarized`), here Starcross:
+
+| infocom | amber |
+|---|---|
+| ![Theme infocom](docs/screenshots/theme-infocom.png) | ![Theme amber](docs/screenshots/theme-amber.png) |
+| **green** | **paper** |
+| ![Theme green](docs/screenshots/theme-green.png) | ![Theme paper](docs/screenshots/theme-paper.png) |
+
 ## Supported game formats
 
 | Z-Machine version | File extension | Examples | Notes |

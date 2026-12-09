@@ -23,6 +23,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   the web game-select overlay and About dialog; web favicon. Generated from `assets/` by `assets/make-assets.py`
 - Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Arthur (to Crystal cave), Sherlock, Trinity (V4 prologue), Starcross
 - MSI: desktop shortcuts for Skald and Skald Web; users may write to the GAME folder
+- MSI: setup dialogs (licence, progress, completion) with Skald artwork, German on German systems
+  (embedded language transform, English otherwise); uninstall optionally deletes all Skald data
+  (games, saves, settings, `%APPDATA%\Skald`), default keeps everything
+- `build.ps1` in the repository root: publish to `publish/`, MSI and AppImage to `release/`;
+  setups carry the Git state in the file name and metadata (e.g. `skald-1.2.0-cd74230-win-x64.msi`)
+- Console without story files: translated hint, `O`/`0` creates and opens the GAME folder
+- README: screenshots (V6 games in the terminal with Sixel and in the browser, colour themes) in `docs/screenshots/`
 
 ### Changed
 - Interpreter number 4 (Amiga, as WinFrotz) for Journey and in the web client
@@ -31,6 +38,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   `%APPDATA%\Skald\<folder>` (Linux `~/.config/Skald`) instead
 - `--web` also restarts in Windows Terminal when the console has no Sixel
 - Build scripts: publish without debug symbols to `publish/`, setups to `release/`
+- MSI removes any installed Skald version (older, same or newer) before installing; data is kept
+- Publisher "Skald Interactive Fiction Interpreter", copyright "© 2026 Alexander Feuster"
 
 ### Fixed
 - Cancelling the save dialog (V3-8, web V6) no longer saves to the default slot anyway
