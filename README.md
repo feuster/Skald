@@ -1,7 +1,7 @@
 ![Skald - Interactive Fiction Interpreter](assets/banner.png)
 
 # Skald
-Skald Z-Machine Interpreter for Z-Machine Standard 1.1
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games) and Magnetic Scrolls (including Magnetic Windows).
 
 ## About
 In the Viking Age, a skald was a court poet and storyteller who kept sagas, heroic deeds, and history alive through oral
@@ -55,6 +55,12 @@ Use the plain story file instead.
 file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero.blb`). Without it,
 V6 games run without pictures and sound effects are silent.
 
+**Magnetic Scrolls** (graphic adventures from 1985-1991): story files `.mag`, with optional pictures `.gfx`,
+hints `.hnt` and music `.snd` of the same name next to them. Supported: The Pawn, The Guild of Thieves, Jinxter,
+Corruption, Fish!, Myth, Wonderland and the Magnetic Windows editions (pictures in the text flow, in the terminal
+via Sixel). Not yet: animations and music. `.mag` files are also found in subfolders of `GAME`.
+Saves use the game's own SAVE/RESTORE (`SAVE/<game>_<name>.msav`). This module is GPL-licensed, see *License*.
+
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
   shortcuts for Skald and Skald Web; every user may copy games into its `GAME` folder), or the
@@ -75,11 +81,48 @@ games are therefore in the install folder, saved games and settings per user in 
 
 | Folder | Content |
 |---|---|
-| `GAME` | Your story files and their `.blb` resource files. Skald lists every story found here. |
-| `SAVE` | Saved games (`<game>_<slot>.qzl`) |
+| `GAME` | Your story files with their companion files, also in subfolders. Skald lists every story found here. |
+| `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`) |
 | `DATA` | `config.json` and other settings |
 
 Skald does not ship any games. Copy the story files you own into `GAME`.
+
+### Providing games
+
+Put each game into `GAME`, either directly or in any subfolder (Skald searches all subfolders, for
+Infocom/Inform and Magnetic Scrolls games alike). Companion files must sit next to the story file
+and share its name:
+
+| File | Purpose |
+|---|---|
+| `<name>.z3` … `.z8`, `<name>.mag` | the story file (required) |
+| `<name>.blb` | Z-Machine pictures and sounds (V6 games need it for pictures) |
+| `<name>.gfx`, `.hnt`, `.snd` | Magnetic Scrolls pictures, hints, music |
+| `<name>.png` | optional title picture (PNG only; other formats such as `.jpg` or `.gif` are ignored): shown before the game starts in the terminal (Sixel) and in the web game selection, together with the game title and release |
+
+Example layout:
+
+```
+GAME/
+  Infocom/
+    zork1.z3
+    ZorkZero.z6
+    ZorkZero.blb
+  MagneticScrolls/
+    pawnall/
+      pawn.mag
+      pawn.gfx
+      pawn.png
+    guildmwall/
+      cguild.mag
+      cguild.gfx
+      cguild.hnt
+```
+
+The terminal menu shows the path below `GAME` (e.g. `Infocom/zork1.z3`); in the web interface the game
+id is that path without the extension (`Infocom/zork1`). In the terminal, `--story` accepts the same
+relative path or a full path. Saved games always use the plain file name, so moving a game into a
+subfolder keeps its saves.
 
 ## Terminal
 - Pictures need a terminal with Sixel support, e.g. **Windows Terminal**. On Windows, Skald
@@ -121,7 +164,9 @@ Picture scaling uses the [SharpScaler](https://github.com/feuster/SharpScaler) l
 
 ## License
 
-[MIT](LICENSE), Copyright © 2026 Alexander Feuster
+Skald's own source code: [MIT](LICENSE), Copyright © 2026 Alexander Feuster.
+
+The Magnetic Scrolls module (`src/Skald.Magnetic`, a port of the [Magnetic](https://github.com/DavidKinder/Magnetic) interpreter) is GPL-2.0-or-later, the xBRZ scaler GPL-3.0. Therefore **Skald binaries and setups are distributed under [GPL-3.0-or-later](COPYING)**; the setups contain the licence files. Details: [LICENSING.md](LICENSING.md).
 
 ## Note on the use of AI (voluntary)
 

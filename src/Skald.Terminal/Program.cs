@@ -13,7 +13,7 @@ if (args.Contains("--uninstall-cleanup")) { UninstallCleanup.Run(); return; }
 if (args.Any(a => a is "-h" or "--help" or "-?" or "/?"))
 {
     Console.WriteLine("""
-        Skald - Z-Machine interpreter (Z-Machine Standard 1.1)
+        Skald Interactive Fiction Interpreter (Z-Machine Standard 1.1 V3-V6/V8, Magnetic Scrolls)
 
         Usage: Skald [options]
 
@@ -230,21 +230,24 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
     });
 }
 
+    // Title picture of a game: <id>.png next to the story file (id may contain subfolders, must stay inside GAME)
+    webApp.MapGet("/cover", (string game) =>
+    {
+        var png = GameLibrary.ResolveCompanion(dirs.GamePath, game, ".png");
+        return png is not null ? Results.File(png, "image/png") : Results.NotFound();
+    });
+
+    // Title and details of a game read from its story file (Magnetic: header table, Z-Machine: release/serial); 404 when unknown
+    webApp.MapGet("/gameinfo", (string game) =>
+    {
+        var story = GameLibrary.ResolveStory(dirs.GamePath, game);
+        var info  = story is null ? null : TerminalApp.GameInfo(story, File.ReadAllBytes(story));
+        return info is null ? Results.NotFound() : Results.Ok(new { title = info.Title, details = info.Details });
+    });
+
     webApp.MapGet("/games", () =>
     {
-        if (!Directory.Exists(dirs.GamePath))
-            return Results.Ok(Array.Empty<string>());
-
-        var supported = new HashSet<string>{ ".z3",".z4",".z5",".z6",".z8" };
-        var games = Directory
-            .GetFiles(dirs.GamePath, "*.z?")
-            .Where(f => supported.Contains(
-                Path.GetExtension(f).ToLowerInvariant()))
-            .Select(f => Path.GetFileNameWithoutExtension(f)!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        return Results.Ok(games);
+        return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 
     webApp.MapGet("/saves/{gameId}", (string gameId) =>

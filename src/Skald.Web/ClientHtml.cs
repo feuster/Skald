@@ -65,6 +65,7 @@ public static class ClientHtml
   }
 
   /* ── Output — the ONLY visible text area ── */
+  #out img.inline-pic { display:block; width:min(100%, 640px); image-rendering:pixelated; margin:.4em 0; }
   #out {
     flex: 1; overflow-y: auto; padding: 10px 14px;
     white-space: pre-wrap; word-break: break-word;
@@ -170,6 +171,9 @@ public static class ClientHtml
   }
   .banner { display: block; width: min(600px, 90vw); height: auto; }
   #overlay p  { color: var(--dim); font-size: 13px; }
+  .ov-info { margin:0 0 .6em; text-align:center; color:var(--muted,#9aa4b2); white-space:pre-line; }
+  .ov-info b { color:var(--fg,#e6edf3); font-size:1.15em; }
+  .ov-cover { max-height:45vh; max-width:80vw; margin:.6em 0; image-rendering:auto; box-shadow:0 2px 12px #000a; }
   .ov-sel {
     background: var(--hdr-bg); color: var(--fg); border: 1px solid var(--border);
     padding: 8px 14px; border-radius: 6px; font-size: 14px; min-width: 260px; outline: none;
@@ -192,7 +196,7 @@ public static class ClientHtml
 <!-- ── Header ── -->
 <div id="hdr">
   <h1>&#9876; Skald</h1>
-  <small>Z-Machine</small>
+  <small>Interactive Fiction</small>
 
   <div class="game-only" id="game-ctrls">
     <button class="hbtn" id="save-btn"    disabled title="Save game">&#128190; Save</button>
@@ -231,6 +235,8 @@ public static class ClientHtml
   <img class="banner" src="/banner.png" alt="Skald">
   <p id="ov-msg">Select a game to play</p>
   <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
+  <img id="ov-cover" class="ov-cover" alt="" style="display:none">
+  <p id="ov-info" class="ov-info" style="display:none"></p>
   <button id="ov-btn" class="ov-btn">Start Game</button>
   <div class="spinner" id="spinner" style="display:none"></div>
 </div>
@@ -429,13 +435,27 @@ async function loadGames() {
     const games = await fetch('/games').then(r=>r.json());
     const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : `<option value="">${esc(S.noGamesFound||'No games found')}</option>`;
     ovSel.innerHTML=opts; gameSel.innerHTML=opts; ovBtn.disabled=!games.length;
+    showCover(ovSel.value);
   } catch { ovSel.innerHTML=`<option value="">${esc(S.gamesLoadError||'Error loading games')}</option>`; }
+}
+
+// Title picture (<game>.png next to the story file) of the selected game, hidden when there is none
+function showCover(id) {
+  const im = $('ov-cover'), inf = $('ov-info');
+  im.style.display = 'none'; inf.style.display = 'none';
+  if (!id) return;
+  fetch('/gameinfo?game=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(g => {
+    if (!g || ovSel.value !== id || ovSel.style.display === 'none') return;
+    inf.innerHTML = '<b>' + esc(g.title) + '</b>\n' + esc(g.details); inf.style.display = '';
+  }).catch(() => {});
+  im.onload = () => { if (ovSel.value === id && ovSel.style.display !== 'none') im.style.display = ''; };
+  im.src = '/cover?game=' + encodeURIComponent(id);
 }
 
 // ── Overlay ───────────────────────────────────────────────────────────────
 function showOverlay(msg) {
   ovMsg.textContent = msg||S.selectGame||'Select a game to play';
-  ovSel.style.display=''; ovBtn.style.display=''; spinner.style.display='none';
+  ovSel.style.display=''; ovBtn.style.display=''; spinner.style.display='none'; showCover(ovSel.value);
   overlay.style.display='flex';
 }
 
@@ -450,7 +470,7 @@ function updateFontNote() {
 function startGame(id) {
   if (!id) return;
   curGame=id; gameEnded=false; clearLiveInput();
-  ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display='';
+  ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display=''; $('ov-cover').style.display='none'; $('ov-info').style.display='none';
   clearOut(); sl.textContent=S.loading ? S.loading.replace('{0}',id) : `Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
   const sock = ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -484,6 +504,7 @@ function handleMsg(m) {
     case 'input-request': gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
+    case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'; im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
     case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
@@ -709,6 +730,7 @@ restartBtn.addEventListener('click',()=>{
 });
 settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
+ovSel.addEventListener('change',()=>showCover(ovSel.value));
 
 // About
 $('about-btn').addEventListener('click', async () => {

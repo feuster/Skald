@@ -5,9 +5,9 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter</value></resheader>
 
-  <data name="App.Title"    xml:space="preserve"><value>Skald - Z-Machine Interpreter</value></data>
+  <data name="App.Title"    xml:space="preserve"><value>Skald Interactive Fiction Interpreter</value></data>
   <data name="App.Version"  xml:space="preserve"><value>Version {0}</value></data>
-  <data name="App.Standard" xml:space="preserve"><value>Z-Machine Standard 1.1 - .NET 10</value></data>
+  <data name="App.Standard" xml:space="preserve"><value>Z-Machine (Standard 1.1, V3-V6, V8) + Magnetic Scrolls - .NET 10</value></data>
 
   <data name="About.NameExplain" xml:space="preserve"><value>In der Wikingerzeit war ein Skald ein Hofdichter und Geschichtenerz&#228;hler, der Sagen, Heldentaten und Geschichte m&#252;ndlich &#252;berlieferte &#8211; lange bevor irgendetwas davon aufgeschrieben wurde. Wie sein namensgebender Vorg&#228;nger liest Skald Geschichten aus, die andere verfasst haben, und erweckt sie auf dem Bildschirm zum Leben. Der Name ehrt zugleich die Tradition der interaktiven Textadventures von Infocom, deren Spiele selbst ein St&#252;ck Literaturgeschichte sind.</value></data>
 

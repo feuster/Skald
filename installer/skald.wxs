@@ -40,6 +40,14 @@
           <File Id="FileReadme" Source="README.md" KeyPath="yes" />
         </Component>
 
+        <!-- Licences: binaries are GPL-3.0-or-later (LICENSING.md), Skald's own source MIT -->
+        <Component Id="CompLicenses" Guid="B3333333-3333-3333-3333-333333333320">
+          <File Id="FileLicensing" Source="LICENSING.md" KeyPath="yes" />
+          <File Id="FileCopying" Source="COPYING" Name="COPYING.txt" />
+          <File Id="FileLicenseMit" Source="LICENSE" Name="LICENSE-MIT.txt" />
+          <File Id="FileThirdParty" Source="THIRD-PARTY-NOTICES.md" />
+        </Component>
+
         <!-- GAME subfolder, created empty for the user to place story files -->
         <Directory Id="GAMEFOLDER" Name="GAME">
           <Component Id="CompGameDir" Guid="B2222222-2222-2222-2222-222222222202">
@@ -184,6 +192,7 @@
     <Feature Id="ProductFeature" Title="Skald" Level="1">
       <ComponentRef Id="CompSkaldExe" />
       <ComponentRef Id="CompReadme" />
+      <ComponentRef Id="CompLicenses" />
       <ComponentRef Id="CompGameDir" />
       <ComponentRef Id="CompShortcutApp" />
       <ComponentRef Id="CompShortcutWeb" />

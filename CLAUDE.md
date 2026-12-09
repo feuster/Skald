@@ -1,4 +1,4 @@
-# CLAUDE.md — Skald Z-Machine Interpreter
+# CLAUDE.md — Skald Interactive Fiction Interpreter
 
 > Vollständige Projektspezifikation, Architekturentscheidungen, Implementierungsdetails,
 > Bug-Historie und Umgebungs-Erkenntnisse des Skald-Projekts.
@@ -210,7 +210,7 @@ warten, bis `/api/tags` antwortet, dann `ask-gemma.ps1` aufrufen.
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Tests: 420/420 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
+**Tests: 456/456 gruen.** `config.json` `"theme"` bleibt DAUERHAFT `"default"`. Letzter Push: siehe `git log`;
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Browser-Grafik fuer V6 (seit 2026-11-29, committet; Stand 2026-12-02):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
 Volldokumentation (Architektur, Op-Format, Masse, Farben, Debug-Workflow, Tests, offene Punkte): **`docs/WEB_GRAFIK.md`**. **Shogun-Web 12-06:** Szene 1-4 gegen WinFrotz identisch (WEB_GRAFIK.md Abschnitt 10, dort Aufbau und Walkthrough-Fallen); offen Szene 5-18. Kernerkenntnis: WinFrotz laeuft mit Interpreter-Nr. 4 (Amiga), Skald meldete 6;
@@ -237,6 +237,7 @@ im Web ist 4 jetzt Standard (`IGraphicIO.AmigaInterpreter`). Tests: `ZorkZeroWal
 - **Sonstiges:** Scaler (`graphics.scaler`, SharpScaler) visuell gegen WinFrotz vergleichen, Lizenzlage pruefen; Arthur ab Merlin's cave gegen WinFrotz; ZorkZero Zierbuchstaben/mehrfarbige Icons nicht neu verglichen.
 - **Journey:** erledigt: Interpreter-Nr. 4, Rahmen als 1-px-Sixel-Overlay (`FrameOverlay.cs`, `graphics.frameOverlay`, Env `SKALD_FRAME_BG=0`), Menue-Auswahl invertiert. Menue-Tasten: Hoch/Runter = Eintrag, Rechts/Links = Spalte, Leertaste = Befehlsspalte, Enter = waehlen. Werkzeuge: `jtest.ps1`, `jkeys.ps1` (`-Keys`, `-Wait`, `-Rows`), `jplay.ps1`, `jframe.ps1`, `jpix.ps1`, `zdis.py`. **Offen J1(3):** GfxFont-Glyphen als Primitive nur fuer BeyondZork (V5) relevant, Ziel vorher klaeren. **J2 Teil I erledigt (2026-12-09):** `JourneyWalkthroughTests` (Seed 1, seriell) spielt Teil I bis Astrix/Nymph Stone. Glow braucht die Feuer-Essenz aus "Praxix: Examine bodies" am Steinhuegel (fehlte vorher, daher kein Glow); Spruchliste dann zweispaltig (RIGHT = Elevation). Bergroute ist zufaellig (Walkthrough-Folge falsch), fuer Seed 1 `l l l r r r`. Navigation: nach einer Aktion bleibt der Cursor auf dem Befehl, Leertaste wechselt Spalte 1 <-> Befehle, Buchstaben waehlen in Spalte 1. Diagnose headless: Test `Journey_Dump` (Env `JOURNEY_KEYS`, `JOURNEY_FROM`=tavern/stream/nymphs/river/sonst Cave, `JOURNEY_SEARCH=forks` fuer l/r-Tiefensuche) gibt je Taste "alt,neu"-Hervorhebung und neuen Text aus. **Offen J2:** Teil II-IV.
 - **Sherlock-Abgleich (V5):** `src/Skald.Tests/Walkthroughs/Sherlock_Commands.txt` (`!x` = Taste, `@if rx ? a : b`, `@re rx => vorlage $1`, `@until rx : cmd`) headless per `SherlockWalkthroughTests` (`ClaudeTools/shrun.ps1`), gegen WinFrotz per `ClaudeTools/wf-run.ps1`, Auswertung `sh-compare.ps1`.
+- **Magnetic Scrolls (seit 2026-12-09):** `src/Skald.Magnetic` = C#-Port von Magnetic 2.3.1 `emu.c` (GPL-2.0-or-later, eigene `COPYING`); `MagneticEmulator` (68000-Teilmenge, LINE-A-Dienste, MaPi/MaP2-Bilder, Hints-Textmodus, Undo) + `MagneticMachine` (Adapter auf `IZMachineIO`, Statuszeile per `SplitWindow(1)`, Bilder ueber `OnPicture`: Terminal Sixel 2x inline, Web `picture`-Nachricht mit BMP-Data-URL). `.mag` (+ `.gfx/.hnt/.snd`) auch in Unterordnern von `GAME` (lokal: `GAME\MagneticScrolls\<spiel>all\`), Web-Id = Pfad ohne Endung. Speichern = spieleigenes SAVE -> `SAVE\<spiel>_<name>.msav`. Tests: `MagneticWalkthroughTests` spielt die `.rec`-Loesungsskripte aus Magnetic (`src/Skald.Tests/Walkthroughs/Magnetic/`, Seed 12345, `#seed` setzt neu) fuer Pawn, Guild, Jinxter, Corruption, Fish!, Myth, Wonderland (+ MW-Fassungen); Dump per `MAGNETIC_GAME`/`MAGNETIC_REC`/`MAGNETIC_OUT`. Referenz: `ClaudeTools\MagneticWindows\Magnetic.exe` (versioniert per `git add -f` wie WinFrotz, GPL, Quellcode: github.com/DavidKinder/Magnetic); Skript abspielen + Transkript: `ClaudeTools\mag-ref.ps1 -Mag <.mag> -Rec <.rec> -Out <txt>` (File > Playback = Menue-ID 32773, File > Script = 32774, Startbild-Dialog wird vorher geschlossen); Jinxter-Transkript wortgleich zur Referenz (Skript endet absichtlich mit Bus-Tod). Spiele (Infocom wie Magnetic) werden in allen Unterordnern von `GAME` gesucht (Terminal-Auswahl und Web-Id = relativer Pfad, Spielstaende nur Dateiname, `.blb` neben der Story-Datei). Titelbild `<story>.png` (NUR PNG, andere Formate werden ignoriert) neben der Story-Datei: Terminal zeigt es vor dem Start als Sixel (Taste, ohne Warten bei `SKALD_AUTOMATION_PORT`), Web bei Auswahl im Overlay (`/cover?game=<id>`); bei Magnetic zusaetzlich Titel/Version/System aus dem Header (`MagneticGameInfo`, Undo-PC 0x26 gegen Tabelle aus Magnetic games.txt; Web `/gameinfo?game=<id>`). Z-Machine: Titel aus `Skald.Terminal/InfocomTitles.cs` (Release/Serial, Daten eblong.com/infocom), sonst Dateiname. Dateihandling GAME zentral in `Skald.Core/Config/GameLibrary.cs` (Tests `GameLibraryTests`). **TODO:** Animationen (Magnetic Windows, MaP2 Animationsframes) und Musik (`.snd`, MIDI) fehlen; Speichern ueber den Skald-Knopf im Web; Jinxter13/Fish103-Skripte (andere Releases) nicht abgedeckt.
 
 ### 0.5.1 Test-Fenster (Kurzfassung; Details in `CLAUDE_HISTORY.md`)
 Fenster-Resize NUR per `Windows-MCP:App mode=resize` (ShowWindow/wt --maximized unzuverlaessig). Kein Tippen in
@@ -254,10 +255,10 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 
 ## 1. Projektübersicht
 
-**Skald** ist ein modularer, standards-konformer Z-Machine Interpreter für Infocom-Textadventures
+**Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.2.0** (angehoben 2026-12-09, noch ungetaggt) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
+**Version: 1.3.0** (angehoben 2026-12-09, noch ungetaggt) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
@@ -292,8 +293,8 @@ ungetrackten Build-Artefakten in Abschnitt 0.2.
 
 ```
 Skald.sln
-VERSION                              Einzige Versionswahrheit: "1.2.0"
-CHANGELOG.md                         Aenderungen je Version (1.2.0 nachgetragen; 1.1.0 dort
+VERSION                              Einzige Versionswahrheit: "1.3.0"
+CHANGELOG.md                         Aenderungen je Version (bis 1.3.0; 1.1.0 dort
                                       nicht einzeln beschrieben)
 src/
   Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
@@ -303,6 +304,7 @@ src/
   Skald.Sound/      BlorbResourceMap, SoundPlayerFactory, plattformspezifische Player, SixelEncoder
   Skald.Persistence/ QuetzalService (Spielstände), ThemeService
   Skald.Terminal/   Spectre.Console TUI, Program.cs, ConfigLoader, ResxLocalizer
+  Skald.Magnetic/   Magnetic Scrolls (.mag) — Port von Magnetic emu.c, GPL-2.0-or-later (COPYING im Ordner)
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
   Skald.Tests/      xUnit + MockIO, alle Unit-Tests (282)
 assets/
@@ -315,7 +317,7 @@ assets/
                     Spalten FigletText
 installer/
   skald.wxs         WiX 5 MSI-Definition (perMachine, C:\Program Files\Skald\)
-  build-msi.ps1     Lokales Build-Script (Default-Version: 1.2.0)
+  build-msi.ps1     Lokales Build-Script (Default-Version: 1.3.0)
 .github/workflows/
   ci.yml            Build + Test auf Windows + Linux, MSI bei Release
 .config/
@@ -371,7 +373,7 @@ sdk/                 Lokaler SDK-Ordner (Zweck/Ursprung nicht im Detail geklärt
 
 ## 4. Versionsverwaltung
 
-**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.2.0`).
+**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.3.0`).
 
 Daraus abgeleitet (müssen bei jedem Release synchron gehalten werden):
 - `src/Skald.Terminal/Skald.Terminal.csproj` → `<Version>`, `<FileVersion>`, `<InformationalVersion>`
@@ -388,7 +390,7 @@ typeof(TerminalApp).Assembly
     : "1.0.0";
 ```
 
-**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.2.0).
+**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.3.0).
 
 ---
 
@@ -420,7 +422,9 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
   primär auf Windows)
 - Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
-- Git-Tag `v1.2.0` und MSI-Build fuer 1.2.0 stehen aus — Release-Entscheidung liegt beim Benutzer
+- **Lizenz:** Skald-Quellcode MIT (`LICENSE`); Binaries/Setups GPL-3.0-or-later (`LICENSING.md`, `COPYING` = GPLv3), weil xBRZ (GPLv3) und `Skald.Magnetic` (GPLv2+) enthalten sind. `build-msi.ps1` erzeugt `installer\License.rtf` aus `LICENSING.md` + `COPYING`; MSI installiert `LICENSING.md`, `COPYING.txt`, `LICENSE-MIT.txt`, `THIRD-PARTY-NOTICES.md`, AppImage nach `usr/share/doc/skald/`.
+- **TODO Magnetic Scrolls:** Animationen (Magnetic Windows) und Musik (`.snd`/MIDI) umsetzen.
+- Git-Tag `v1.2.0`/`v1.3.0` und MSI-Build fuer 1.3.0 stehen aus — Release-Entscheidung liegt beim Benutzer
 - `ClaudeTools/` ist komplett versioniert, inkl. `Screenshot.exe` und WinFrotz (`WindowsFrotz/Frotz.exe` + Sprach-DLLs, GPL, Quellcode liegt daneben; per `git add -f`, da `*.exe`/`*.dll` sonst ignoriert). Laufzeitdateien (`wf.pid`, `webshots/`) sind ignoriert und werden bei Bedarf neu erzeugt.
 
 ---

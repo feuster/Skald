@@ -7,7 +7,7 @@
 # The build script calls dotnet tool run to use the pinned local version.
 
 param(
-    [string]$Version = "1.2.0"
+    [string]$Version = "1.3.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,11 @@ dotnet publish src/Skald.Terminal/Skald.Terminal.csproj `
     -p:DebugType=None `
     -p:DebugSymbols=false `
     -o $Stage
+
+# Licence dialog: LICENSING.md (why GPL-3.0-or-later) + full GPLv3 text, as plain RTF
+$licText = (Get-Content LICENSING.md -Raw) + "`n`n" + (Get-Content COPYING -Raw)
+$rtf = ($licText -replace '\\','\\' -replace '\{','\{' -replace '\}','\}' -replace "`r","" -replace [string][char]0xA9,'(c)') -split "`n" -join "\par`n"
+Set-Content installer\License.rtf ("{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs18`n" + $rtf + "`n}") -Encoding ascii
 
 Write-Host "==> Building MSI (version $Version)..." -ForegroundColor Cyan
 New-Item -ItemType Directory release -Force | Out-Null

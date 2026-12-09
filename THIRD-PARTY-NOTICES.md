@@ -14,3 +14,12 @@ Credits and licence details of the individual algorithms are listed in the Sharp
 
 Because `SharpScaler.All` includes the GPLv3 xBRZ part, distributing Skald binaries requires that the combined work is
 made available under GPLv3-compatible terms (including source).
+
+## Magnetic (Magnetic Scrolls interpreter)
+
+`src/Skald.Magnetic` is a C# port of the emulator core (`Generic/emu.c`) of [Magnetic](https://github.com/DavidKinder/Magnetic) 2.3.1
+by Niclas Karlsson, David Kinder, Stefan Meier and Paul David Doherty, Copyright (C) 1997-2023 Niclas Karlsson.
+Licence: GNU General Public License v2 or later (`src/Skald.Magnetic/COPYING`). The solution scripts in
+`src/Skald.Tests/Walkthroughs/Magnetic/*.rec` come from the same project.
+
+Skald binaries as a whole: GPL-3.0-or-later, see [LICENSING.md](LICENSING.md).

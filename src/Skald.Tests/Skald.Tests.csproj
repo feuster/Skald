@@ -14,17 +14,19 @@
     <ProjectReference Include="..\Skald.Persistence\Skald.Persistence.csproj" />
     <ProjectReference Include="..\Skald.Sound\Skald.Sound.csproj" />
     <ProjectReference Include="..\Skald.Terminal\Skald.Terminal.csproj" />
+    <ProjectReference Include="..\Skald.Magnetic\Skald.Magnetic.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="xunit"                     Version="2.7.0" />
+    <PackageReference Include="xunit" Version="2.7.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.7">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.NET.Test.Sdk"    Version="17.8.0" />
-    <PackageReference Include="Moq"                       Version="4.20.69" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="Moq" Version="4.20.69" />
   </ItemGroup>
   <ItemGroup>
     <!-- Walkthrough command scripts (versioned; the story files themselves stay local in GAME\) -->
     <None Include="Walkthroughs\*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Walkthroughs\Magnetic\*.rec" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

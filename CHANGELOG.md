@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
+## [1.3.0] — 2026-12-09
+
+### Added
+- Games are found in all subfolders of `GAME` (Infocom/Inform and Magnetic Scrolls); optional title picture `<story>.png` shown before the game in the terminal (Sixel) and in the web game selection
+- Magnetic Scrolls games (`.mag` + `.gfx`/`.hnt`): The Pawn, Guild of Thieves, Jinxter, Corruption, Fish!, Myth, Wonderland and the Magnetic Windows editions, in console (pictures via Sixel, status line) and web (inline pictures); new GPL-2.0-or-later module `Skald.Magnetic` (port of Magnetic 2.3.1); walkthrough tests with the Magnetic solution scripts. Animations and music not yet supported
+- Title and edition of Magnetic Scrolls games read from the story file (header), shown with the title picture
+
+### Changed
+- Main menu and docs: "Skald Interactive Fiction Interpreter" with the supported engines (Z-Machine V3-V6/V8, Magnetic Scrolls)
+- Licensing: binaries and setups are distributed under GPL-3.0-or-later (`LICENSING.md`, `COPYING`); Skald's own source stays MIT. The setups include the licence files and show GPLv3 in the licence dialog
+- Story/companion file handling of the `GAME` folder in one place (`GameLibrary`), with unit tests
+
+---
+
 ## [1.2.0] — 2026-12-09
 
 ### Added

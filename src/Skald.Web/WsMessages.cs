@@ -14,6 +14,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(GameEndedMessage),     "game-ended")]
 [JsonDerivedType(typeof(GfxInitMessage),       "gfx-init")]
 [JsonDerivedType(typeof(GfxOpsMessage),        "gfx")]
+[JsonDerivedType(typeof(PictureMessage),       "picture")]
 public abstract record ServerMessage;
 
 public sealed record GameOutputMessage(
@@ -60,6 +61,9 @@ public sealed record GfxInitMessage(
 ///   D num x y w h               draw registered picture scaled to w x h
 /// </summary>
 public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
+
+/// <summary>Inline picture in the text flow (Magnetic Scrolls), Src = data URL.</summary>
+public sealed record PictureMessage(string Src) : ServerMessage;
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
 

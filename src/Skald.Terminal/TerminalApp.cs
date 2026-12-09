@@ -5,6 +5,7 @@ using Skald.Graphic;
 using Skald.IO;
 using Skald.Large;
 using Skald.Localization;
+using Skald.Magnetic;
 using Skald.Persistence;
 using Skald.Sound;
 using Spectre.Console;
@@ -57,6 +58,7 @@ public sealed class TerminalApp
             AnsiConsole.Clear();
             AnsiConsole.Write(new FigletText("Skald").Color(Color.SteelBlue1));
             AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
+            AnsiConsole.MarkupLine($"[grey]  {Markup.Escape(_loc.T("App.Standard"))}[/]");   // supported engines
             AnsiConsole.WriteLine();
             await LoadAndPlayAsync(_directStoryFile);
             return;
@@ -68,6 +70,7 @@ public sealed class TerminalApp
             AnsiConsole.Clear();
             WriteLogo();
             AnsiConsole.MarkupLine($"[grey]  {_loc.T("App.Version", Version)}[/]");
+            AnsiConsole.MarkupLine($"[grey]  {Markup.Escape(_loc.T("App.Standard"))}[/]");   // supported engines
             AnsiConsole.WriteLine();
 
             var choice = AnsiConsole.Prompt(
@@ -366,11 +369,7 @@ public sealed class TerminalApp
 
     private async Task LoadAndPlayAsync(string? presetStoryFile = null)
     {
-        var storyFiles = Directory
-            .GetFiles(_dirs.GamePath, "*.z*")
-            .Where(IsStoryFile)
-            .OrderBy(Path.GetFileName)
-            .ToList();
+        var storyFiles = GameLibrary.FindStoryFiles(_dirs.GamePath);   // also in subfolders (e.g. GAME\Infocom, GAME\MagneticScrolls)
 
         if (storyFiles.Count == 0)
         {
@@ -406,7 +405,7 @@ public sealed class TerminalApp
             var name = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title(_loc.T("Dialog.SelectStoryFile"))
-                    .AddChoices(storyFiles.Select(f => Path.GetFileName(f)!)));
+                    .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f))));
             storyPath = Path.Combine(_dirs.GamePath, name);
         }
 
@@ -426,7 +425,13 @@ public sealed class TerminalApp
             return;
         }
 
+        ShowTitlePicture(storyPath, storyData);
         var io      = new TerminalIO(_config);
+        if (MagneticMachine.IsMagneticStory(storyData))
+        {
+            await PlayMagneticAsync(storyPath, storyData, io);
+            return;
+        }
         var version = storyData[0];
         io.StoryVersion = version;
         MachinePluginBase machine;
@@ -473,7 +478,7 @@ public sealed class TerminalApp
                 gfxIo.PictureGamma = !v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // Bug #130
                 gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
                 gfxIo.IsShogun = v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
-                var v6BlorbPath = Path.Combine(_dirs.GamePath, v6GameId + ".blb");
+                var v6BlorbPath = Path.ChangeExtension(storyPath, ".blb");   // next to the story file (also in subfolders)
                 if (File.Exists(v6BlorbPath))   // pictures come from the Blorb: load it regardless of Sound.Enabled (only the sound player depends on it)
                 {
                     var v6Blorb = BlorbResourceMap.Load(v6BlorbPath);
@@ -510,7 +515,7 @@ public sealed class TerminalApp
 
         var cm       = (ClassicMachine)machine;
         var gameId   = Path.GetFileNameWithoutExtension(storyPath);
-        var blorbPath = Path.Combine(_dirs.GamePath, gameId + ".blb");
+        var blorbPath = Path.ChangeExtension(storyPath, ".blb");
 
         cm.SetIO(io);
 
@@ -625,6 +630,63 @@ public sealed class TerminalApp
         ShowGameEnded();
     }
 
+    /// <summary>Title picture &lt;story&gt;.png next to the story file: shown as Sixel before the game starts (key to continue).</summary>
+    private void ShowTitlePicture(string storyPath, byte[] storyData)
+    {
+        var png = Path.ChangeExtension(storyPath, ".png");
+        if (!File.Exists(png) || Console.IsOutputRedirected) return;
+        if (!(_config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect()))) return;
+        PngDecoder.PngImage? img;
+        try { img = PngDecoder.Decode(File.ReadAllBytes(png)); } catch { return; }
+        if (img is null) return;
+        AnsiConsole.Clear();
+        Console.Out.Write(SixelEncoder.Encode(img));
+        Console.Out.WriteLine();
+        if (GameInfo(storyPath, storyData) is { } info)   // title and edition read from the story file
+        {
+            AnsiConsole.MarkupLine($"[bold]{Markup.Escape(info.Title)}[/]");
+            AnsiConsole.MarkupLine($"[grey]{Markup.Escape(info.Details)}[/]");
+        }
+        if (Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is not null) return;   // automation scripts cannot press a key here
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+        Console.ReadKey(intercept: true);
+    }
+
+    /// <summary>Title and details shown with the title picture: Magnetic from its header table, Z-Machine as file name + release/serial/version.</summary>
+    public static MagneticGameInfo? GameInfo(string storyPath, byte[] data)
+    {
+        if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
+        if (data.Length < 0x18 || data[0] is < 1 or > 8) return null;
+        var serial  = System.Text.Encoding.ASCII.GetString(data, 0x12, 6);
+        var release = data[2] << 8 | data[3];
+        var known   = InfocomTitles.Find(release, serial);   // fallback: file name
+        return new(known ?? Path.GetFileNameWithoutExtension(storyPath), $"Release {release} · Serial {serial} · Z-Machine V{data[0]}" + (known is null ? "" : " · Infocom"));
+    }
+
+    /// <summary>Magnetic Scrolls (.mag): text through TerminalIO, pictures inline as Sixel when the terminal supports it.</summary>
+    private async Task PlayMagneticAsync(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        io.StoryVersion = 3;   // V3-style screen: status line on top, text below
+        var mm = new MagneticMachine(io, storyPath, _dirs.SavePath);
+        var boot = mm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{boot.Error}[/]"); return; }
+        var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
+        if (sixel && !Console.IsOutputRedirected)
+            mm.OnPicture = pic =>
+            {
+                io.PrintLine();   // flushes buffered text, picture starts on its own line
+                Console.Out.Write(SixelEncoder.Encode(new PngDecoder.PngImage(pic.Width * 2, pic.Height * 2, pic.ToRgba(2))));
+                Console.Out.WriteLine();
+            };
+        AnsiConsole.Clear();
+        io.PlaceCursorBelowStatus();
+        try   { await RunGameLoopAsync(mm, io); }
+        catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
+    }
+
     private static async Task RunGameLoopAsync(MachinePluginBase machine, TerminalIO io)
     {
         await Task.Run(() =>
@@ -670,11 +732,6 @@ public sealed class TerminalApp
         catch { /* no file manager available */ }
     }
 
-    private static bool IsStoryFile(string path)
-    {
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        return ext is ".z1" or ".z2" or ".z3" or ".z4" or ".z5" or ".z6" or ".z8";
-    }
 
     private static string SanitiseSlotName(string name) =>
         new string(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());

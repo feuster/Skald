@@ -39,9 +39,33 @@ public sealed class WebSocketHandler
             var gameId    = loadCmd.Argument;
             var storyPath = FindStoryFile(_opts.GameDirectory, gameId);
             if (storyPath is null) { await io.SendError(_opts.Localizer.T("Error.FileNotFound", gameId), ct); return; }
+            gameId = Path.GetFileName(gameId);   // id may contain subfolders; saves use the plain game name
 
             var storyData = await File.ReadAllBytesAsync(storyPath, ct);
             if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
+
+            if (Skald.Magnetic.MagneticMachine.IsMagneticStory(storyData))
+            {
+                CurrentIo = io;
+                var mm = new Skald.Magnetic.MagneticMachine(io, storyPath, _opts.SaveDirectory);
+                var mBoot = mm.Boot(storyData);
+                if (!mBoot.IsOk) { await io.SendError(_opts.Localizer.T("Error.LoadFailed") + ": " + mBoot.Error, ct); return; }
+                var mio = io;
+                mm.OnPicture = pic => mio.SendMessage(new PictureMessage("data:image/bmp;base64," + Convert.ToBase64String(Skald.Magnetic.MagneticPictureExtensions.ToBmp(pic)))).GetAwaiter().GetResult();
+                using var mCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var mLoop = Task.Run(() => RunLoop(mm, io, mCts.Token), mCts.Token);
+                var mRecv = ReceiveLoop(ws, io, ct);
+                await Task.WhenAny(mLoop, mRecv);
+                mCts.Cancel();
+                try { quitNormally = await mLoop; } catch (OperationCanceledException) { }
+                if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                {
+                    if (quitNormally) try { await io.SendMessage(new GameEndedMessage(), CancellationToken.None); } catch { }
+                    try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Game ended", CancellationToken.None); } catch { }
+                }
+                try { await mRecv; } catch { }
+                return;
+            }
 
             if (storyData[0] == 6)
             {
@@ -54,7 +78,7 @@ public sealed class WebSocketHandler
             }
 
             CurrentIo = io;
-            var machine = CreateMachine(storyData, gameId, io);
+            var machine = CreateMachine(storyData, gameId, io, storyPath);
             if (machine is null) { await io.SendError(_opts.Localizer.T("Error.InvalidVersion", storyData[0]), ct); return; }
 
             var boot = machine.Boot(storyData);
@@ -118,7 +142,7 @@ public sealed class WebSocketHandler
     /// GraphicMachine Quetzal is wired after Boot() in ConfigurePostBoot().
     /// Returns null for unsupported versions.
     /// </summary>
-    private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io)
+    private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io, string storyPath)
     {
         MachinePluginBase? machine = storyData[0] switch
         {
@@ -143,7 +167,7 @@ public sealed class WebSocketHandler
         }
 
         // Wire sound
-        var blorbPath = Path.Combine(_opts.GameDirectory, gameId + ".blb");
+        var blorbPath = Path.ChangeExtension(storyPath, ".blb");   // next to the story file
         if (File.Exists(blorbPath))
         {
             var blorb = BlorbResourceMap.Load(blorbPath);
@@ -236,17 +260,7 @@ public sealed class WebSocketHandler
     private string ResolveScaler(string? clientChoice)
         => Skald.Sound.PictureScaler.Normalize(string.IsNullOrWhiteSpace(clientChoice) ? _opts.Scaler : clientChoice);
 
-    private static string? FindStoryFile(string dir, string gameId)
-    {
-        // Prefer higher Z-Machine versions when multiple files share the same
-        // base name (e.g. zork1.z1 and zork1.z3 both present -- use z3).
-        foreach (var ext in new[] { ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1" })
-        {
-            var p = Path.Combine(dir, gameId + ext);
-            if (File.Exists(p)) return p;
-        }
-        return null;
-    }
+    private static string? FindStoryFile(string dir, string gameId) => Skald.Config.GameLibrary.ResolveStory(dir, gameId);
 
     // ---- Game loop --------------------------------------------------------
 

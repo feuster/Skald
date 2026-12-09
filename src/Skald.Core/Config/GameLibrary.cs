@@ -1,0 +1,51 @@
+namespace Skald.Config;
+
+/// <summary>
+/// Story files in the GAME folder (and all its subfolders). A game id is the path below GAME without
+/// extension, with '/' separators (e.g. "zork1", "Infocom/zork1", "MagneticScrolls/pawnall/pawn").
+/// Companion files (.blb, .gfx, .hnt, .snd, .png) sit next to the story file and share its name.
+/// </summary>
+public static class GameLibrary
+{
+    /// <summary>Story extensions, preferred first when several files share a base name (zork1.z1 + zork1.z3 -> z3).</summary>
+    public static readonly string[] StoryExtensions = [".mag", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1"];
+
+    public static bool IsStoryFile(string path) =>
+        StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    /// <summary>All story files below <paramref name="gameDir"/>, sorted by relative path; empty when the folder is missing.</summary>
+    public static IReadOnlyList<string> FindStoryFiles(string gameDir) =>
+        Directory.Exists(gameDir)
+            ? Directory.GetFiles(gameDir, "*.*", SearchOption.AllDirectories)
+                .Where(IsStoryFile)
+                .OrderBy(f => Path.GetRelativePath(gameDir, f), StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : [];
+
+    /// <summary>Game id of a story file below <paramref name="gameDir"/>.</summary>
+    public static string GameId(string gameDir, string storyPath) =>
+        Path.ChangeExtension(Path.GetRelativePath(gameDir, storyPath), null).Replace('\\', '/');
+
+    /// <summary>Distinct game ids (web game list).</summary>
+    public static IReadOnlyList<string> FindGameIds(string gameDir) =>
+        FindStoryFiles(gameDir).Select(f => GameId(gameDir, f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Story file for a game id, or null when missing or outside GAME (path traversal).</summary>
+    public static string? ResolveStory(string gameDir, string gameId)
+    {
+        foreach (var ext in StoryExtensions)
+            if (InsideGameDir(gameDir, gameId + ext) is { } p && File.Exists(p)) return p;
+        return null;
+    }
+
+    /// <summary>Companion file (e.g. ".png" title picture) for a game id, or null when missing or outside GAME.</summary>
+    public static string? ResolveCompanion(string gameDir, string gameId, string extension) =>
+        InsideGameDir(gameDir, gameId + extension) is { } p && File.Exists(p) ? p : null;
+
+    static string? InsideGameDir(string gameDir, string relative)
+    {
+        var root = Path.GetFullPath(gameDir);
+        var full = Path.GetFullPath(Path.Combine(root, relative));
+        return full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+}

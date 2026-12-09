@@ -34,7 +34,8 @@ public sealed class MockIO : IGraphicIO
     public ZColor LastBg { get; private set; } = ZColor.Default;
     public void SetColor(ZColor fg, ZColor bg)         { LastFg = fg; LastBg = bg; }
     public void ShowStatusLine(string l, string r)     => StatusHistory.Add($"{l}|{r}");
-    public void SplitWindow(int lines)                 { }
+    public int  SplitLines { get; private set; }
+    public void SplitWindow(int lines)                 => SplitLines = lines;
     public void SetWindow(int window)                  { }
     public void EraseWindow(int window)                { }
     public int LastCursorRow { get; private set; }

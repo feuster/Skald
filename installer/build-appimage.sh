@@ -33,6 +33,8 @@ cp "$STAGE/Skald" "$APPDIR/usr/bin/skald"   # AssemblyName is "Skald" (case-sens
 chmod +x "$APPDIR/usr/bin/skald"
 
 cp installer/skald.desktop "$APPDIR/skald.desktop"
+mkdir -p "$APPDIR/usr/share/doc/skald"
+cp LICENSING.md COPYING LICENSE THIRD-PARTY-NOTICES.md "$APPDIR/usr/share/doc/skald/"   # GPL-3.0-or-later binary + notices
 cp installer/skald.desktop "$APPDIR/usr/share/applications/skald.desktop"
 
 # Icon: use PNG from assets if available, otherwise create a placeholder
