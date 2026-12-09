@@ -1,21 +1,5 @@
-```
-   SSSSSSSSSSSSSSS kkkkkkkk                           lllllll             d::::::d
- SS:::::::::::::::Sk::::::k                           l:::::l             d::::::d
-S:::::SSSSSS::::::Sk::::::k                           l:::::l             d::::::d
-S:::::S     SSSSSSSk::::::k                           l:::::l             d:::::d 
-S:::::S             k:::::k    kkkkkkkaaaaaaaaaaaaa    l::::l     ddddddddd:::::d 
-S:::::S             k:::::k   k:::::k a::::::::::::a   l::::l   dd::::::::::::::d 
- S::::SSSS          k:::::k  k:::::k  aaaaaaaaa:::::a  l::::l  d::::::::::::::::d 
-  SS::::::SSSSS     k:::::k k:::::k            a::::a  l::::l d:::::::ddddd:::::d 
-    SSS::::::::SS   k::::::k:::::k      aaaaaaa:::::a  l::::l d::::::d    d:::::d 
-       SSSSSS::::S  k:::::::::::k     aa::::::::::::a  l::::l d:::::d     d:::::d 
-            S:::::S k:::::::::::k    a::::aaaa::::::a  l::::l d:::::d     d:::::d 
-            S:::::S k::::::k:::::k  a::::a    a:::::a  l::::l d:::::d     d:::::d 
-SSSSSSS     S:::::Sk::::::k k:::::k a::::a    a:::::a l::::::ld::::::ddddd::::::dd
-S::::::SSSSSS:::::Sk::::::k  k:::::ka:::::aaaa::::::a l::::::l d:::::::::::::::::d
-S:::::::::::::::SS k::::::k   k:::::ka::::::::::aa:::al::::::l  d:::::::::ddd::::d
- SSSSSSSSSSSSSSS   kkkkkkkk    kkkkkkkaaaaaaaaaa  aaaallllllll   ddddddddd   ddddd
-```
+![Skald - Interactive Fiction Interpreter](assets/banner.png)
+
 # Skald
 Skald Z-Machine Interpreter for Z-Machine Standard 1.1
 
@@ -24,6 +8,63 @@ In the Viking Age, a skald was a court poet and storyteller who kept sagas, hero
 tradition - long before any of it was written down. Like its namesake, Skald reads stories crafted by others and brings
 them to life on screen. The name also pays quiet tribute to Infocom's interactive text adventures, works of craft that
 deserve to be heard again.
+
+## Features
+- Plays Infocom games and modern Inform games for the Z-Machine
+- Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
+- Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
+  (or coloured half-blocks on request), in the browser on a canvas
+- Sound effects from Blorb resource files (e.g. The Lurking Horror)
+- Save/restore in the standard Quetzal format, compatible with Frotz; undo
+- Pixel-art picture scalers, colour themes, English and German UI
+
+## Supported game formats
+
+| Z-Machine version | File extension | Examples | Notes |
+|---|---|---|---|
+| 3 | `.z3` | Zork I-III, Hitchhiker's Guide | |
+| 4 | `.z4` | A Mind Forever Voyaging, Trinity | |
+| 5 | `.z5` | Beyond Zork, Sherlock, most Inform games | |
+| 6 | `.z6` | Zork Zero, Arthur, Shogun, Journey | pictures need the matching `.blb` file |
+| 8 | `.z8` | large Inform games | |
+
+Not supported: versions 1, 2 and 7, and Blorb containers that embed the story file (`.zblorb`).
+Use the plain story file instead.
+
+**Resource files:** pictures and sounds are read from a Blorb file with the same name as the story
+file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero.blb`). Without it,
+V6 games run without pictures and sound effects are silent.
+
+## Installation
+- **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu shortcuts for
+  the terminal and the web interface), or the self-contained `Skald.exe` (no .NET installation needed)
+- **Linux:** AppImage
+
+## Folders
+Skald uses three folders next to the executable (or in the current directory, if it already contains
+`GAME` or `DATA`). As an AppImage, they live in `~/.config/Skald/`.
+
+| Folder | Content |
+|---|---|
+| `GAME` | Your story files and their `.blb` resource files. Skald lists every story found here. |
+| `SAVE` | Saved games (`<game>_<slot>.qzl`) |
+| `DATA` | `config.json` and other settings |
+
+Skald does not ship any games. Copy the story files you own into `GAME`.
+
+## Terminal
+- Pictures need a terminal with Sixel support, e.g. **Windows Terminal**. On Windows, Skald
+  relaunches itself in Windows Terminal if the current console has no Sixel support (disable with
+  `--no-restart`). Without Sixel, V6 games start in text mode; `--graphics halfBlock` draws the
+  pictures with coloured half-block characters instead.
+- A larger window gives larger pictures; set the window size before starting a game.
+- `save` / `restore` ask for a slot name; Up/Down cycles through the existing saves.
+
+## Web interface
+Start with `Skald --web`, then open `http://localhost:5000/play` (the console shows the address,
+including the LAN address for other devices). Choose a game and play with the keyboard; the toolbar
+offers save, restore, restart and settings (font size, theme, language, picture scaler).
+Sound is played on the computer running Skald, not in the browser.
 
 ## Usage
 
@@ -48,3 +89,11 @@ Command-line options override `config.json` for the current run only.
 ## Third-party licenses
 
 Picture scaling uses the [SharpScaler](https://github.com/feuster/SharpScaler) library. Its xBRZ part (a port of Zenju's xBRZ) is licensed under the GPLv3, so Skald binaries that include it are distributed under GPLv3-compatible terms. Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## License
+
+[MIT](LICENSE), Copyright © 2026 Alexander Feuster
+
+## Note on the use of AI (voluntary)
+
+Parts of this project (source code, tests and documentation) were created with the assistance of the AI language model Claude by Anthropic (Claude Opus 5.5, model ID `claude-opus-5-5`, used via Claude Code).
