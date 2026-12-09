@@ -421,7 +421,9 @@ public sealed class TerminalApp
                     var tId   = Path.GetFileNameWithoutExtension(storyPath);
                     var tBoot = tgm.Boot(storyData);
                     if (!tBoot.IsOk) { AnsiConsole.MarkupLine($"[red]{tBoot.Error}[/]"); return; }
-                    tgm.SetQuetzal(new QuetzalService(_dirs.SavePath), tId);
+                    var tSvc = new QuetzalService(_dirs.SavePath);
+                    tgm.SetQuetzal(tSvc, tId);
+                    WireV6SlotPrompts(tgm, io, tSvc, tId);
                     AnsiConsole.Clear();
                     try   { await RunGameLoopAsync(tgm, io); }
                     catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
@@ -449,7 +451,9 @@ public sealed class TerminalApp
                 }
                 var gBoot = gm.Boot(storyData);
                 if (!gBoot.IsOk) { AnsiConsole.MarkupLine($"[red]{gBoot.Error}[/]"); return; }
-                gm.SetQuetzal(new QuetzalService(_dirs.SavePath), v6GameId);
+                var gSvc = new QuetzalService(_dirs.SavePath);
+                gm.SetQuetzal(gSvc, v6GameId);
+                WireV6SlotPrompts(gm, gfxIo, gSvc, v6GameId);
                 AnsiConsole.Clear();
                 try   { await RunGameLoopAsync(gm, gfxIo); }
                 catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
@@ -624,6 +628,38 @@ public sealed class TerminalApp
 
     private static string SanitiseSlotName(string name) =>
         new string(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+
+    /// <summary>V6 im Terminal: Slot-Abfrage als Textzeile im Spiel (wie dfrotz), kein Auswahlmenue ueber der Grafik.
+    /// save: "Name [autosave]", restore: Slots auflisten, Standard = neuester. Mit SKALD_AUTOMATION_PORT ohne Abfrage
+    /// (Automationsskripte senden nur "save"/"restore").</summary>
+    private void WireV6SlotPrompts(GraphicMachine g, TerminalIO io, QuetzalService svc, string gameId)
+    {
+        if (Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is not null) return;
+        string? Ask(string def)
+        {
+            io.PrintLine();
+            io.Print($"{_loc.T("Dialog.SlotName")} [{def}] ");
+            // Hoch/Runter blaettert durch die Spielstandnamen statt durch die letzten Befehle
+            io.HistoryOverride = svc.ListSlots(gameId).OrderByDescending(s => s.Saved).Select(s => s.SlotName).ToList();
+            Result<string> r;
+            try { r = io.ReadLineAsync(40).GetAwaiter().GetResult(); }
+            finally { io.HistoryOverride = null; }
+            if (!r.IsOk) return null;
+            var s = r.Value!.Trim();
+            return SanitiseSlotName(s.Length == 0 ? def : s);
+        }
+        g.OnSavePrompt = () => Ask("autosave");
+        g.OnRestorePrompt = slots =>
+        {
+            var list = slots.OrderByDescending(s => s.Saved).ToList();
+            io.PrintLine();
+            if (list.Count == 0) { io.Print(_loc.T("Dialog.NoSaveFiles")); io.PrintLine(); return null; }
+            io.Print(_loc.T("Dialog.RestoreChooseSlot"));
+            foreach (var s in list) { io.PrintLine(); io.Print($"  {s.SlotName}  ({s.Saved:yyyy-MM-dd HH:mm})"); }
+            var name = Ask(list[0].SlotName);
+            return list.FirstOrDefault(s => s.SlotName.Equals(name, StringComparison.OrdinalIgnoreCase))?.FilePath;
+        };
+    }
 }
 
 // -- TerminalIO ---------------------------------------------------------------
@@ -1183,6 +1219,9 @@ public class TerminalIO : IZMachineIO
 
     private readonly List<string> _history = new();
 
+    /// <summary>Ersetzt die Befehlshistorie fuer Hoch/Runter (z.B. Spielstandnamen bei der Slot-Abfrage); Eingaben werden dann nicht gespeichert.</summary>
+    public IReadOnlyList<string>? HistoryOverride { get; set; }
+
     /// <summary>Wartet per Polling auf eine Taste; bricht bei Cancel ab, ohne einen blockierenden ReadKey zu hinterlassen (der sonst die naechste Taste verschluckt).</summary>
     private static ConsoleKeyInfo ReadKeyCancellable(CancellationToken ct)
     {
@@ -1198,6 +1237,7 @@ public class TerminalIO : IZMachineIO
     {
         var buf  = new System.Text.StringBuilder();
         var hIdx = -1;
+        var hist = HistoryOverride ?? _history;
         while (true)
         {
             var key = ReadKeyCancellable(ct);
@@ -1207,7 +1247,7 @@ public class TerminalIO : IZMachineIO
                     _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.WriteLine();
                     _prevLineCol = _column; _column = 0; AfterLineBreak();
                     var result = buf.ToString();
-                    if (!string.IsNullOrWhiteSpace(result)) _history.Insert(0, result);
+                    if (HistoryOverride is null && !string.IsNullOrWhiteSpace(result)) _history.Insert(0, result);
                     return result;
 
                 case ConsoleKey.Backspace when buf.Length > 0:
@@ -1215,12 +1255,12 @@ public class TerminalIO : IZMachineIO
                     Console.Write("\b \b");
                     break;
 
-                case ConsoleKey.UpArrow when hIdx + 1 < _history.Count:
-                    Replace(buf, _history[++hIdx]);
+                case ConsoleKey.UpArrow when hIdx + 1 < hist.Count:
+                    Replace(buf, hist[++hIdx]);
                     break;
 
                 case ConsoleKey.DownArrow:
-                    if (hIdx > 0)       Replace(buf, _history[--hIdx]);
+                    if (hIdx > 0)       Replace(buf, hist[--hIdx]);
                     else if (hIdx == 0) { hIdx = -1; Replace(buf, string.Empty); }
                     break;
 

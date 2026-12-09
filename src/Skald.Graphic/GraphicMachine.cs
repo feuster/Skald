@@ -79,14 +79,17 @@ public sealed class GraphicMachine : MachinePluginBase
         {
             var snap = CaptureSnapshot();
             if (!snap.IsOk) return false;
-            var slot = OnSavePrompt?.Invoke() ?? "autosave";
+            // null vom Picker = Abbruch (nicht auf den Standard ausweichen)
+            var slot = OnSavePrompt is not null ? OnSavePrompt() : "autosave";
+            if (slot is null) return false;
             return svc.Save(snap.Value!, original, gameId, slot).IsOk;
         };
         _loop.OnRestore = () =>
         {
             var slots = svc.ListSlots(gameId);
-            var path  = OnRestorePrompt?.Invoke(slots) ??
-                        slots.OrderByDescending(s => s.Saved).FirstOrDefault()?.FilePath;
+            var path  = OnRestorePrompt is not null
+                ? OnRestorePrompt(slots)
+                : slots.OrderByDescending(s => s.Saved).FirstOrDefault()?.FilePath;
             if (path is null) return false;
             var snap = svc.Load(path, original);
             return snap.IsOk && RestoreSnapshot(snap.Value!).IsOk;

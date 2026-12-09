@@ -229,7 +229,7 @@ public class ClassicMachine : MachinePluginBase
         var snap = CaptureSnapshot();
         if (!snap.IsOk) return false;
         var slots    = _quetzal.ListSlots(_gameId);
-        var slotName = OnSavePrompt?.Invoke(slots) ?? "save";
+        var slotName = OnSavePrompt is not null ? OnSavePrompt(slots) : "save";   // null vom Picker = Abbruch
         if (slotName is null) return false;
         var original = Memory.GetOriginalDynamic();
         return _quetzal.Save(snap.Value!, original, _gameId, slotName).IsOk;

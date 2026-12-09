@@ -34,7 +34,7 @@ public sealed class ZorkZeroWalkthroughTests
     }
 
     /// <summary>Spielt die Befehle; Transkript = Fenster-0-Text je Prompt, Fehler/Ende in err.</summary>
-    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds, string? saveDir = null)
+    internal static (string transcript, string? err, int score) Play(IEnumerable<string> cmds, string? saveDir = null, Func<string?>? savePrompt = null)
     {
         var io = new SherlockWalkthroughTests.ScriptIO();
         foreach (var c in cmds) io.Inputs.Enqueue(c);
@@ -50,6 +50,7 @@ public sealed class ZorkZeroWalkthroughTests
         Assert.True(boot.IsOk, boot.Error);
         // "save" schreibt <saveDir>\ZorkZero_autosave.qzl (Quetzal, z.B. fuer den Abgleich ab einem Zwischenstand in WinFrotz)
         if (saveDir is not null) machine.SetQuetzal(new Skald.Persistence.QuetzalService(saveDir), "ZorkZero");
+        if (savePrompt is not null) machine.OnSavePrompt = savePrompt;
         string? err = null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (long steps = 0; steps < 200_000_000; steps++)
@@ -61,6 +62,23 @@ public sealed class ZorkZeroWalkthroughTests
             if ((steps & 0xFFFF) == 0 && sw.Elapsed.TotalSeconds > 60) { err = "TIMEOUT"; break; }
         }
         return (io.Transcript.ToString() + "\n" + io.Pending + "\n[UPPER: " + io.Upper + "]", err ?? io.Exhausted, io.Score);
+    }
+
+    /// <summary>Save-Slot-Picker: Name -> eigener Slot, null (Abbruch) -> keine Datei (frueher fiel null auf "autosave" zurueck).</summary>
+    [Fact]
+    public void ZorkZero_Save_SlotPickerNameAndCancel()
+    {
+        if (Find("ZorkZero.z6") is null) return;
+        var dir = Path.Combine(Path.GetTempPath(), "skald-slots-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Play(new[] { "save" }, dir, () => null);
+            Assert.Empty(Directory.GetFiles(dir));
+            Play(new[] { "save" }, dir, () => "kapitel1");
+            Assert.True(File.Exists(Path.Combine(dir, "ZorkZero_kapitel1.qzl")));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static IEnumerable<string>? Walkthrough()

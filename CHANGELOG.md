@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 ## [1.2.0] — 2026-12-09
 
 ### Added
+- Named save slots for V6 in the console: `save`/`restore` ask for the slot name in the game text (Enter = default, Up/Down cycles through existing slot names)
 - V6 graphics in the console via Sixel (half-block fallback); config section `graphics`, CLI `--graphics`
 - V6 graphics in the browser (`--web`): canvas renderer (`WebGraphicIO`), graphics font bitmaps
   for frames, per-window fonts, `[MORE]` handling like Frotz
@@ -24,6 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Arthur uses WinFrotz colours (white on black, inverted status line)
 
 ### Fixed
+- Cancelling the save dialog (V3-8, web V6) no longer saves to the default slot anyway
 - Quetzal `Stks` chunk now follows the specification; saves are interchangeable with Frotz
   (old Skald saves still load)
 - Many V6 layout fixes found by pixel comparison with WinFrotz (ZorkZero, Arthur, Shogun, Journey):
