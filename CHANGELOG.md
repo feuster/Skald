@@ -5,6 +5,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
+## [1.2.0] — 2026-12-09
+
+### Added
+- V6 graphics in the console via Sixel (half-block fallback); config section `graphics`, CLI `--graphics`
+- V6 graphics in the browser (`--web`): canvas renderer (`WebGraphicIO`), graphics font bitmaps
+  for frames, per-window fonts, `[MORE]` handling like Frotz
+- Picture scalers via SharpScaler (scale2x, mmpx, scalefx, depixel, hqx, xbrz): config
+  `graphics.scaler`, CLI `--scaler <id>`, terminal and web settings
+- Journey: frame overlay drawn as 1-px Sixel lines (`graphics.frameOverlay`), inverted menu selection
+- `[MORE]` prompt per window (Frotz line counting)
+- Web client: character input mode (Enter, arrow keys as ZSCII 129-132), font size follows settings
+- CLI `--help` / `-h`
+- Walkthrough tests: ZorkZero (complete, 1000/1000), Shogun, Journey (part I), Sherlock
+
+### Changed
+- Interpreter number 4 (Amiga, as WinFrotz) for Journey and in the web client
+- Arthur uses WinFrotz colours (white on black, inverted status line)
+
+### Fixed
+- Quetzal `Stks` chunk now follows the specification; saves are interchangeable with Frotz
+  (old Skald saves still load)
+- Many V6 layout fixes found by pixel comparison with WinFrotz (ZorkZero, Arthur, Shogun, Journey):
+  window positions, margins, status line width (header 0x30), `erase_window -3`, signed picture
+  coordinates, `window_style` bits, custom alphabet A1 in the dictionary encoder
+
+---
+
 ## [1.0.0] — Unreleased
 
 ### Added

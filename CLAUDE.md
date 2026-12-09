@@ -267,12 +267,8 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer, standards-konformer Z-Machine Interpreter für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.1.0** — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
-Build und Tests zuletzt grün verifiziert (Exit Code 0, 329/329 Tests grün).
-
-**Seit v1.1.0 hinzugefügt (noch ungetaggt):** Console-Sixel-Grafikunterstützung für v6-Bilder
-(`Skald.Sound.SixelEncoder` + `Skald.Terminal.SixelCapability`, Config-Abschnitt `"graphics"`,
-CLI-Flag `--graphics`) — Details in Abschnitt 6 (GraphicMachine) und 5.5 (InterpreterConfig).
+**Version: 1.2.0** (angehoben 2026-12-09, noch ungetaggt) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
+Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
 
@@ -306,11 +302,9 @@ ungetrackten Build-Artefakten in Abschnitt 0.2.
 
 ```
 Skald.sln
-VERSION                              Einzige Versionswahrheit: "1.1.0"
-CHANGELOG.md                         VERALTET — beschreibt Stand v1.0.0, nicht aktualisiert
-                                      seit v1.1.0 (erwähnt fehlendes v6-Rendering, fehlenden
-                                      Save-Slot-Picker, die beide inzwischen existieren).
-                                      Nicht blind vertrauen.
+VERSION                              Einzige Versionswahrheit: "1.2.0"
+CHANGELOG.md                         Aenderungen je Version (1.2.0 nachgetragen; 1.1.0 dort
+                                      nicht einzeln beschrieben)
 src/
   Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
   Skald.Classic/    ClassicMachine — v3, v4, v5
@@ -325,7 +319,7 @@ assets/icons/
   icon-512.svg      Runenstein + Cursor-Symbol (PNG/.ico-Export noch ausstehend)
 installer/
   skald.wxs         WiX 5 MSI-Definition (perMachine, C:\Program Files\Skald\)
-  build-msi.ps1     Lokales Build-Script (Default-Version: 1.1.0)
+  build-msi.ps1     Lokales Build-Script (Default-Version: 1.2.0)
 .github/workflows/
   ci.yml            Build + Test auf Windows + Linux, MSI bei Release
 .config/
@@ -375,7 +369,7 @@ sdk/                 Lokaler SDK-Ordner (Zweck/Ursprung nicht im Detail geklärt
 
 ## 4. Versionsverwaltung
 
-**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.1.0`).
+**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.2.0`).
 
 Daraus abgeleitet (müssen bei jedem Release synchron gehalten werden):
 - `src/Skald.Terminal/Skald.Terminal.csproj` → `<Version>`, `<FileVersion>`, `<InformationalVersion>`
@@ -392,8 +386,7 @@ typeof(TerminalApp).Assembly
     : "1.0.0";
 ```
 
-**`CHANGELOG.md` ist NICHT Teil dieser Synchronisation** und seit v1.0.0 nicht mehr aktualisiert
-— bei Bedarf separat pflegen.
+**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.2.0).
 
 ---
 
@@ -424,11 +417,9 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 - Linux Sound: `aplay` versteht kein AIFF — `ffplay` wäre robuster (nicht kritisch, TLH läuft
   primär auf Windows)
 - Icon: PNG-Exporte und `.ico` aus `icon-512.svg` noch zu erstellen
-- `CHANGELOG.md` seit v1.0.0 nicht aktualisiert — bei Bedarf nachziehen
 - Veraltete Build-Artefakte in `publish/` und `dist/win-x64/` sollten regelmäßig neu erzeugt
   oder gelöscht werden, um Verwechslungen beim Testen zu vermeiden (siehe Abschnitt 0)
-- VERSION (`1.1.0`) noch nicht auf das Sixel-Feature hochgezogen — Release-Entscheidung liegt
-  beim Benutzer
+- Git-Tag `v1.2.0` und MSI-Build fuer 1.2.0 stehen aus — Release-Entscheidung liegt beim Benutzer
 - **`ClaudeTools/` ist teilweise ungetrackt** (u.a. `launch-zz-verify.ps1`,
   `launch-zz-baseline.ps1`, `winfrotz-reference-banquethall.png`) — Benutzer hat noch nicht
   entschieden, ob committen oder per `.gitignore` ausschließen (s. Abschnitt 0.6). Nicht
