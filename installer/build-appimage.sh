@@ -36,6 +36,8 @@ cp installer/skald.desktop "$APPDIR/skald.desktop"
 mkdir -p "$APPDIR/usr/share/doc/skald"
 cp LICENSING.md COPYING LICENSE THIRD-PARTY-NOTICES.md docs/GAMES.md "$APPDIR/usr/share/doc/skald/"   # GPL-3.0-or-later binary + notices
 cp installer/skald.desktop "$APPDIR/usr/share/applications/skald.desktop"
+mkdir -p "$APPDIR/usr/share/metainfo"
+cp installer/skald.appdata.xml "$APPDIR/usr/share/metainfo/skald.appdata.xml"   # AppStream (appimagetool warns without it)
 
 # Icon: use PNG from assets if available, otherwise create a placeholder
 if [ -f "assets/icons/skald-256.png" ]; then

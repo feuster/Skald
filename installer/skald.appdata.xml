@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the AppImage (usr/share/metainfo), see build-appimage.sh -->
+<component type="desktop-application">
+  <id>io.github.feuster.Skald</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Skald</name>
+  <summary>Interactive fiction interpreter</summary>
+  <description>
+    <p>
+      Skald plays Infocom text adventures and modern interactive fiction (Z-Machine versions 3 to 8,
+      including the graphical version 6 games) as well as Magnetic Scrolls adventures,
+      in the terminal or in the web browser.
+    </p>
+  </description>
+  <launchable type="desktop-id">skald.desktop</launchable>
+  <url type="homepage">https://github.com/feuster/Skald</url>
+  <developer id="io.github.feuster">
+    <name>Alexander Feuster</name>
+  </developer>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+</component>
