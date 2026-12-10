@@ -40,6 +40,16 @@ The same games in the browser (`--web`, canvas with proportional font):
 
 ![Zork Zero in the web interface](docs/screenshots/web-zorkzero.png)
 
+Magnetic Scrolls games in the terminal (room pictures inline as Sixel; Wonderland after `graphics`):
+
+| The Pawn | Jinxter | Wonderland |
+|---|---|---|
+| ![The Pawn in the terminal](docs/screenshots/terminal-pawn.png) | ![Jinxter in the terminal](docs/screenshots/terminal-jinxter.png) | ![Wonderland in the terminal](docs/screenshots/terminal-wonderland.png) |
+
+Game selection in the browser with the title pictures (`<story>.png` next to the story file):
+
+![Game carousel in the web interface](docs/screenshots/web-carousel.png)
+
 Text games with different colour themes (`--theme <name>` or `"theme"` in `config.json`; also `default`, `dark`, `solarized`), here Starcross:
 
 | infocom | amber |

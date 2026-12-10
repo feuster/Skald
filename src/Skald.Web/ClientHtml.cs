@@ -462,7 +462,8 @@ async function loadGames() {
 const carTrack = $('car-track');
 function buildCarousel(games) {
   $('ov-car').style.display = games.length ? '' : 'none';   // no games: only the hint in ov-msg
-  if (!games.length) ovMsg.textContent = S.noGamesFound || 'No games found'; ovBtn.style.display = games.length ? '' : 'none';
+  // strings may have arrived before the list (empty carousel -> "no games" hint): always set the hint from the list
+  ovMsg.textContent = games.length ? (S.selectGame || 'Select a game to play') : (S.noGamesFound || 'No games found'); ovBtn.style.display = games.length ? '' : 'none';
   carTrack.innerHTML = games.map(id =>
     `<div class="card" role="option" data-id="${esc(id)}"><img alt="" src="/cover?game=${encodeURIComponent(id)}" onerror="this.onerror=null;this.src='/icon.png'">` +
     `<b>${esc(id.split('/').pop())}</b><small>${esc(id.includes('/') ? id : '')}</small></div>`).join('');
