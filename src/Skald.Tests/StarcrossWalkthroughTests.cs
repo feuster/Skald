@@ -37,10 +37,14 @@ public sealed class StarcrossWalkthroughTests
 
     /// <summary>Plays a V3-5 story headless with the given commands (shared by the Trinity test).</summary>
     internal static (string transcript, string? err, string status) Play(IEnumerable<string> cmds, string story = "Starcross.z3", byte version = 3)
+        => Play(cmds, story, () => new ClassicMachine(version));
+
+    /// <summary>Same for any Classic-based machine (e.g. LargeMachine for V8).</summary>
+    internal static (string transcript, string? err, string status) Play(IEnumerable<string> cmds, string story, Func<ClassicMachine> create)
     {
         var io = new StarIO();
         foreach (var c in cmds) io.Inputs.Enqueue(c);
-        var machine = new ClassicMachine(version);
+        var machine = create();
         machine.SetIO(io);
         machine.SetErrorLevel(Skald.Config.ErrorLevel.Once);
         var boot = machine.Boot(File.ReadAllBytes(Find(story)!));

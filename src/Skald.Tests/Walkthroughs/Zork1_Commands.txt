@@ -1,0 +1,23 @@
+# Zork I (zork1.z3), opening without fights: leaflet, egg from the tree, kitchen window,
+# lamp and sword, egg into the trophy case, rug and trap door, down into the cellar.
+open mailbox
+read leaflet
+north
+north
+up
+take egg
+down
+south
+east
+open window
+west
+west
+take lamp
+take sword
+open case
+put egg in case
+move rug
+open trap door
+turn on lamp
+down
+score

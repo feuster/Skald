@@ -13,6 +13,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Title and edition of Magnetic Scrolls games read from the story file (header), shown with the title picture
 - Web: game selection as a carousel (cards with title picture, title and release; Skald icon when a game has no picture; arrow keys, Enter; remembers the last selected game, hint instead of the carousel when GAME is empty); header button "Games" returns from a running game to the carousel
 - Magnetic Scrolls: SAVE/RESTORE use the same slot dialogs as Infocom games (web modal, terminal picker), also when the game asks for a filename itself
+- Magnetic Scrolls: the Save/Load buttons work like typing SAVE/RESTORE; the game's "Are you sure (y/n)?" after the slot dialog is answered by the dialog (before, the next command was taken as the answer and nothing was saved)
+- Web: closing the browser tab ends the running game session; before, the game thread kept waiting for input forever (one leaked session per closed tab)
+- Setup: the MSI licence dialog shows LICENSING.md as readable text (no Markdown marks, table as a list, paragraphs reflowed)
+- Tests: web protocol end to end (load, input, save/restore dialogs, restart, disconnect), HTTP endpoints, config/theme files, Magnetic pictures; opening walkthroughs for Zork I, The Lurking Horror, Beyond Zork and Jigsaw
 - Web: `/saves` lists all saved games (`.qzl` and `.msav`); `/saves/<id>` accepts subfolder ids and lists `.msav` too
 - Web: AltGr keys (German `]` `\` `@` `{` `}`) reach the game; before, AltGr counted as Ctrl+Alt and was dropped (Beyond Zork character setup)
 - Beyond Zork: Infocom graphics font (font 3) shown in V5 too: key hints as arrows ↑↓←→ (were `\ ] ! "`), attribute bars as blocks; notes in `docs/GAMES.md`

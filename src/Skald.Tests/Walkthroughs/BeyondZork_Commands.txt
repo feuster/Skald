@@ -1,0 +1,11 @@
+# Beyond Zork (BeyondZork.z5) opening: new game, default character (Enter), first moves.
+# "!" = Enter key (character setup and "press any key" are read_char).
+begin
+!
+!
+!
+!
+inventory
+west
+east
+score

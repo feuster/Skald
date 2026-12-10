@@ -1,0 +1,23 @@
+# The Lurking Horror (Lurking.z3), opening: log in at the terminal room PC and open the paper.
+sit down
+turn on pc
+login 872325412
+password uhlersoth
+click on edit
+click on paper
+read screen
+read screen
+read screen
+read screen
+read screen
+read screen
+read screen
+wait
+wait
+take stone
+wait
+wait
+wait
+look
+inventory
+score

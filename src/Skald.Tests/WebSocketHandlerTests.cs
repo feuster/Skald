@@ -1,0 +1,210 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Skald.Config;
+using Skald.Web;
+using Xunit;
+
+namespace Skald.Tests;
+
+/// <summary>
+/// Web protocol end to end: WebSocketHandler + WebSocketIO over a real WebSocket (loopback TCP, no HTTP server).
+/// Plays the client side like the browser: load, input, dialogs (Skald save/load buttons), restart.
+/// Game-dependent tests skip when GAME is missing.
+/// </summary>
+public sealed class WebSocketHandlerTests : IDisposable
+{
+    private readonly string _saveDir = Path.Combine(Path.GetTempPath(), "skald-web-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { if (Directory.Exists(_saveDir)) Directory.Delete(_saveDir, true); }
+
+    private static string? GameDir() =>
+        StarcrossWalkthroughTests.Find("Starcross.z3") is { } p ? Path.GetDirectoryName(p) : null;
+
+    /// <summary>Browser side of one web session.</summary>
+    private sealed class Client : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly TcpClient _tcp;
+        private readonly WebSocket _ws;
+        private readonly Task _handler;
+        public Task Handler => _handler;
+        public Task Close() => _ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "tab closed", CancellationToken.None);
+        public readonly StringBuilder Text = new();
+        public readonly List<string> Types = [];
+
+        private Client(TcpListener l, TcpClient tcp, WebSocket ws, Task handler) { _listener = l; _tcp = tcp; _ws = ws; _handler = handler; }
+
+        public static async Task<Client> Load(WebSocketHandlerOptions opts, string game)
+        {
+            var l = new TcpListener(IPAddress.Loopback, 0);
+            l.Start();
+            var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)l.LocalEndpoint).Port);
+            var serverSide = await l.AcceptTcpClientAsync();
+            var serverWs = WebSocket.CreateFromStream(serverSide.GetStream(), isServer: true, subProtocol: null, keepAliveInterval: TimeSpan.Zero);
+            var clientWs = WebSocket.CreateFromStream(tcp.GetStream(), isServer: false, subProtocol: null, keepAliveInterval: TimeSpan.Zero);
+            var handler = Task.Run(() => new WebSocketHandler(opts).HandleAsync(serverWs, CancellationToken.None));
+            var c = new Client(l, tcp, clientWs, handler);
+            await c.Send(new { type = "command", action = "load", argument = game });
+            return c;
+        }
+
+        public Task Send(object msg) =>
+            _ws.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msg)), WebSocketMessageType.Text, true, CancellationToken.None);
+
+        /// <summary>Reads server messages (collecting game text) until one of the given type arrives.</summary>
+        public async Task<JsonElement> Until(string type, int timeoutMs = 30000)
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            var buf = new byte[1 << 16];
+            var ms = new MemoryStream();
+            while (true)
+            {
+                var r = await _ws.ReceiveAsync(buf, cts.Token);
+                if (r.MessageType == WebSocketMessageType.Close) throw new Xunit.Sdk.XunitException($"closed while waiting for '{type}'; text: {Text}");
+                ms.Write(buf, 0, r.Count);
+                if (!r.EndOfMessage) continue;
+                var root = JsonDocument.Parse(ms.ToArray()).RootElement.Clone();
+                ms.SetLength(0);
+                var t = root.GetProperty("type").GetString()!;
+                Types.Add(t);
+                if (t == "game-output") Text.Append(root.GetProperty("text").GetString());
+                if (t == type) return root;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await _ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "test done", CancellationToken.None); } catch { }
+            await Task.WhenAny(_handler, Task.Delay(5000));
+            _ws.Dispose(); _tcp.Dispose(); _listener.Stop();
+        }
+    }
+
+    private WebSocketHandlerOptions Opts(string gameDir) => new() { GameDirectory = gameDir, SaveDirectory = _saveDir };
+
+    [Fact]
+    public async Task Web_UnknownGame_SendsError()
+    {
+        await using var c = await Client.Load(Opts(Path.GetTempPath()), "no-such-game-" + Guid.NewGuid().ToString("N"));
+        var err = await c.Until("error");
+        Assert.False(string.IsNullOrEmpty(err.GetProperty("text").GetString()));
+    }
+
+    [Fact]
+    public async Task Web_PathOutsideGameDir_IsRejected()
+    {
+        await using var c = await Client.Load(Opts(Path.Combine(Path.GetTempPath(), "skald-nogame")), "../../Windows/win");
+        await c.Until("error");
+    }
+
+    [Fact]
+    public async Task Web_TextGame_InputSaveRestoreRestart()
+    {
+        if (GameDir() is not { } dir) return;   // GAME missing (fresh clone/CI)
+        await using var c = await Client.Load(Opts(dir), "Starcross");
+        var req = await c.Until("input-request");
+        Assert.Equal("line", req.GetProperty("mode").GetString());
+        Assert.Contains("STARCROSS", c.Text.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("status-line", c.Types);
+
+        c.Text.Clear();
+        await c.Send(new { type = "input", value = "inventory" });
+        await c.Until("input-request");
+        Assert.Contains("empty handed", c.Text.ToString(), StringComparison.OrdinalIgnoreCase);   // the client echoes input, the server sends only the answer
+
+        // Skald "Save" button = typed SAVE -> slot dialog
+        await c.Send(new { type = "input", value = "save" });
+        var dlg = await c.Until("dialog-request");
+        Assert.Equal("save", dlg.GetProperty("kind").GetString());
+        await c.Send(new { type = "dialog-response", path = "webtest" });
+        await c.Until("input-request");
+        Assert.True(File.Exists(Path.Combine(_saveDir, "Starcross_webtest.qzl")));
+
+        await c.Send(new { type = "input", value = "restore" });
+        dlg = await c.Until("dialog-request");
+        Assert.Equal("restore", dlg.GetProperty("kind").GetString());
+        Assert.Contains("webtest", dlg.GetProperty("slots").EnumerateArray().Select(s => s.GetString()));
+        await c.Send(new { type = "dialog-response", path = "webtest" });
+        await c.Until("input-request");
+
+        c.Text.Clear();
+        await c.Send(new { type = "command", action = "restart" });
+        await c.Until("input-request");   // the unblocked read sends nothing; this is the restarted game's prompt
+        Assert.Contains("STARCROSS", c.Text.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Web_Magnetic_SaveButtonConfirmsAndRestores()
+    {
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "MagneticScrolls", "pawnall", "pawn.mag"))) return;
+        await using var c = await Client.Load(Opts(dir), "MagneticScrolls/pawnall/pawn");
+        await c.Until("input-request");
+        Assert.Contains("picture", c.Types);
+
+        await c.Send(new { type = "input", value = "save" });
+        Assert.Equal("save", (await c.Until("dialog-request")).GetProperty("kind").GetString());
+        c.Text.Clear();
+        await c.Send(new { type = "dialog-response", path = "webbtn" });
+        await c.Until("input-request");               // no second prompt: the "(y/n)" was answered by the dialog
+        Assert.Contains("(y/n)? y", c.Text.ToString());
+        Assert.True(File.Exists(Path.Combine(_saveDir, "pawn_webbtn.msav")));
+
+        await c.Send(new { type = "input", value = "restore" });
+        var dlg = await c.Until("dialog-request");
+        Assert.Equal(new[] { "webbtn" }, dlg.GetProperty("slots").EnumerateArray().Select(s => s.GetString()!).ToArray());
+        await c.Send(new { type = "dialog-response", path = "webbtn" });
+        await c.Until("input-request");
+    }
+
+    [Fact]
+    public async Task Web_Magnetic_CancelledDialog_AnswersNo()
+    {
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "MagneticScrolls", "pawnall", "pawn.mag"))) return;
+        await using var c = await Client.Load(Opts(dir), "MagneticScrolls/pawnall/pawn");
+        await c.Until("input-request");
+        await c.Send(new { type = "input", value = "save" });
+        await c.Until("dialog-request");
+        await c.Send(new { type = "dialog-response", path = (string?)null });
+        await c.Until("input-request");
+        Assert.False(Directory.Exists(_saveDir) && Directory.GetFiles(_saveDir).Length > 0);
+    }
+
+    [Theory]
+    [InlineData("Starcross")]
+    [InlineData("MagneticScrolls/pawnall/pawn")]
+    public async Task Web_ClientDisconnect_EndsSession(string game)
+    {
+        // a closed browser tab must end the game thread, which waits for input at that moment
+        if (GameDir() is not { } dir || GameLibrary.ResolveStory(dir, game) is null) return;
+        await using var c = await Client.Load(Opts(dir), game);
+        await c.Until("input-request");
+        await c.Close();
+        Assert.Same(c.Handler, await Task.WhenAny(c.Handler, Task.Delay(5000)));
+    }
+
+    [Fact]
+    public async Task Web_ClientDisconnect_DuringDialog_EndsSession()
+    {
+        if (GameDir() is not { } dir) return;
+        await using var c = await Client.Load(Opts(dir), "Starcross");
+        await c.Until("input-request");
+        await c.Send(new { type = "input", value = "save" });
+        await c.Until("dialog-request");
+        await c.Close();
+        Assert.Same(c.Handler, await Task.WhenAny(c.Handler, Task.Delay(5000)));
+        Assert.False(Directory.Exists(_saveDir) && Directory.GetFiles(_saveDir).Length > 0);
+    }
+
+    [Fact]
+    public async Task Web_V6Game_SendsCanvasInit()
+    {
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "ZorkZero.z6"))) return;
+        await using var c = await Client.Load(Opts(dir), "ZorkZero");
+        var init = await c.Until("gfx-init");
+        Assert.True(init.GetProperty("width").GetInt32() > 0);
+        await c.Until("gfx");
+    }
+}

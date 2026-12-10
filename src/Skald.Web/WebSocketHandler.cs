@@ -59,6 +59,7 @@ public sealed class WebSocketHandler
                 var mRecv = ReceiveLoop(ws, io, ct);
                 await Task.WhenAny(mLoop, mRecv);
                 mCts.Cancel();
+                io.EndInput();   // client gone: release the game thread waiting for input
                 try { quitNormally = await mLoop; } catch (OperationCanceledException) { }
                 if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
                 {
@@ -99,6 +100,7 @@ public sealed class WebSocketHandler
 
             await Task.WhenAny(gameLoop, recvLoop);
             gameCts.Cancel();
+            io.EndInput();   // client gone: release the game thread waiting for input
 
             try   { quitNormally = await gameLoop; }
             catch (OperationCanceledException) { }

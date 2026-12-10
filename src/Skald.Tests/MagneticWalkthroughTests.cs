@@ -189,12 +189,13 @@ public sealed class MagneticWalkthroughTests
     public void Magnetic_PawnSaveRestore_UseHostDialogs()
     {
         if (GameFile("pawnall/pawn.mag") is null) { _out.WriteLine("SKIP"); return; }
-        // Pawn (V0) asks "Please enter filename" itself: the dialog answers instead of a typed line
+        // Pawn (V0) asks "Please enter filename" itself: the dialog answers instead of a typed line,
+        // and the following "Are you sure (y/n)?" is confirmed by the dialog too (no typed "y")
         var dir = Path.Combine(Path.GetTempPath(), "skald-msav-" + Guid.NewGuid().ToString("N"));
         try
         {
             var io = new MockIO();
-            foreach (var l in new[] { "e", "save", "y", "w", "e", "restore", "y", "look" }) io.EnqueueLine(l);
+            foreach (var l in new[] { "e", "save", "w", "e", "restore", "look" }) io.EnqueueLine(l);
             var mm = new MagneticMachine(io, GameFile("pawnall/pawn.mag")!, dir);
             int saves = 0, restores = 0;
             mm.OnSavePrompt    = _ => { saves++; return "dlg"; };

@@ -192,6 +192,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             return Result<string>.Ok(input);
         }
         catch (OperationCanceledException) { return Result<string>.Ok(string.Empty); }
+        catch (ChannelClosedException) { return Result<string>.Fail("connection closed"); }
     }
 
     public virtual async Task<Result<char>> ReadCharAsync(
@@ -216,6 +217,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             return Result<char>.Ok(c);
         }
         catch (OperationCanceledException) { return Result<char>.Ok('\0'); }
+        catch (ChannelClosedException) { return Result<char>.Fail("connection closed"); }
     }
 
     /// <summary>Hook: subclasses flush buffered output before an input request is sent.</summary>
@@ -226,6 +228,17 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
 
     /// <summary>Feeds a line of input into the machine's input channel.</summary>
     public void FeedInput(string text) => _inputChannel.Writer.TryWrite(text);
+
+    private volatile bool _inputEnded;
+
+    /// <summary>The client is gone: pending and later reads fail, a pending dialog counts as cancelled,
+    /// so the game thread waiting for input ends instead of blocking forever.</summary>
+    public void EndInput()
+    {
+        _inputEnded = true;
+        _inputChannel.Writer.TryComplete();
+        CompleteDialog(null);
+    }
 
     // ── Dialog ────────────────────────────────────────────────────────────
 
@@ -244,6 +257,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
         Volatile.Write(ref _dialogTcs, tcs);
         try
         {
+            if (_inputEnded) return null;
             await SendMessage(new DialogRequestMessage(kind, defaultName, slots), ct);
             return await tcs.Task.WaitAsync(ct);
         }

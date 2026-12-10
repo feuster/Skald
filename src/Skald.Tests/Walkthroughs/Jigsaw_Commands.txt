@@ -1,0 +1,11 @@
+# Jigsaw (Jigsaw.z8, V8) opening: title key, Century Park, beer tent, the first jigsaw piece, churchyard.
+! 
+inventory
+examine ticket
+east
+take sparkler
+west
+take piece
+examine piece
+northeast
+score

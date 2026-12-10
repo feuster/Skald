@@ -22,6 +22,7 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     bool _lineRead;
     string _lastCommand = "";                        // last input line: "save"/"restore" decides which dialog answers the game's filename question
     bool _dialogCancelled;                           // the filename dialog was cancelled: do not ask again in SaveFileFor
+    string? _confirm;                                // answer to the game's "(y/n)" right after a filename dialog: the dialog already decided
     readonly StringBuilder _tail = new();            // end of the recent output, to spot "enter filename"   // a new input line was read: Step returns so the host can act between turns (restart)
     string? _lastPicture;
 
@@ -125,13 +126,20 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         {
             Flush();
             string line;
-            if (FilenameDialog() is { } chosen) line = chosen;   // V1-3 games ask for the file name themselves
+            if (_confirm is { } yn && _tail.ToString().Contains("y/n", StringComparison.OrdinalIgnoreCase))
+            {
+                line = yn;
+                _io.Print(yn);
+                _confirm = null;
+            }
+            else if (FilenameDialog() is { } chosen) line = chosen;   // V1-3 games ask for the file name themselves
             else
             {
                 var r = _io.ReadLineAsync(255).GetAwaiter().GetResult();
                 if (!r.IsOk) { _emu.Stop(); return 1; }
                 line = r.Value ?? "";
                 _dialogCancelled = false;
+                _confirm = null;
             }
             _tail.Clear();
             _lastCommand = line.Trim().ToLowerInvariant();
@@ -157,6 +165,7 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         if (prompt is null) return null;
         var name = prompt(ListSlots());
         _dialogCancelled = name is null;
+        _confirm = name is null ? "n" : "y";
         name ??= "";
         _io.Print(name);   // echo like typed input
         return name;
