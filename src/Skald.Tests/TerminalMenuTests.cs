@@ -18,7 +18,7 @@ public sealed class TerminalMenuCollection;
 public sealed class TerminalMenuTests : IDisposable
 {
     private const int SettingsItems = 10;   // toggle sound, volume, undo, colours, scaler, frame, theme, error level, language, back
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "skald-menu-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "skald menu-" + Guid.NewGuid().ToString("N"));   // space: like C:\Program Files\Skald
     private readonly IAnsiConsole _saved = AnsiConsole.Console;
     private readonly TestConsole _con = new();
 
@@ -189,6 +189,50 @@ public sealed class TerminalMenuTests : IDisposable
         Choose(3);
         await app.RunAsync();
         Assert.Contains("No story files", _con.Output);
+    }
+
+    [Theory]
+    [InlineData('o')]
+    [InlineData('0')]   // 0 too: O and 0 look alike
+    public async Task MainMenu_LoadGame_NoStories_OpensGameFolder(char key)
+    {
+        var (app, _, dirs) = App("en");
+        Directory.Delete(dirs.GamePath, true);           // OpenFolder creates it again
+        var started = new List<System.Diagnostics.ProcessStartInfo>();
+        var saved = TerminalApp.StartProcess;
+        TerminalApp.StartProcess = started.Add;          // no file manager window in tests
+        try
+        {
+            Choose(0); _con.Input.PushCharacter(key);
+            Choose(3);
+            await app.RunAsync();
+        }
+        finally { TerminalApp.StartProcess = saved; }
+        var psi = Assert.Single(started);
+        var path = Path.GetFullPath(dirs.GamePath).TrimEnd('\\', '/');
+        Assert.True(Directory.Exists(path));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("explorer.exe", psi.FileName);
+            Assert.Equal($"\"{path}\"", psi.Arguments);   // quoted: the path contains a space
+        }
+        else Assert.Equal([path], psi.ArgumentList);
+    }
+
+    [Theory]
+    [InlineData(GraphicsMode.HalfBlock)]
+    [InlineData(GraphicsMode.Sixel)]   // redirected output (test host, pipes): never Sixel bytes, ASCII logo instead
+    public void Logo_WithoutSixelOutput_IsAsciiArt(GraphicsMode mode)
+    {
+        var cfg = new InterpreterConfig();
+        cfg.Graphics.Mode = mode;
+        var stdout = Console.Out;
+        using var raw = new StringWriter();
+        Console.SetOut(raw);
+        try { TerminalApp.WriteLogo(cfg); }
+        finally { Console.SetOut(stdout); }
+        Assert.Contains("/ ___|", _con.Output);           // Figlet "Skald"
+        Assert.DoesNotContain("\x1bP", raw.ToString());   // no Sixel (DCS) written past Spectre
     }
 
     [Fact]

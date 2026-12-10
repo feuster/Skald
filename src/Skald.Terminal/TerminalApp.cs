@@ -742,6 +742,9 @@ public sealed class TerminalApp
         });
     }
 
+    /// <summary>Starts the file manager; tests replace it so no window opens.</summary>
+    internal static Action<System.Diagnostics.ProcessStartInfo> StartProcess = psi => System.Diagnostics.Process.Start(psi)?.Dispose();
+
     /// <summary>Opens a folder in the system file manager; failures are ignored (headless, no xdg-open).</summary>
     private static void OpenFolder(string path)
     {
@@ -753,7 +756,7 @@ public sealed class TerminalApp
             var psi = OperatingSystem.IsWindows()
                 ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = false }
                 : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { ArgumentList = { path } };
-            System.Diagnostics.Process.Start(psi);
+            StartProcess(psi);
         }
         catch { /* no file manager available */ }
     }
