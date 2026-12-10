@@ -1805,10 +1805,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // near column/row 0 anyway.
             // Bug #103: Bild-X rundet auf die naechste Zelle (x=850 -> Spalte 85 statt 84): rechte Saeule buendig mit Banner-Aussenkante
             var sxv = x == 0 ? 0 : Math.Max(1, (int)Math.Round((x - 1) / (double)FontPixelWidth, MidpointRounding.AwayFromZero) + 1);
-            // Shogun: explicit x with y=0 in window 0 (storm picture at x=343) anchors at the window top, as in
-            // WinFrotz -- not at the cursor row (the text printed before it would push the picture off screen).
+            // Shogun: explicit x with y=0 in window 0 = side picture at the cursor row (Frotz z_draw_picture: y 0 -> y_cursor;
+            // Anjiro harbour is drawn after the game made room with blank lines, not at the window top).
             var topAnchored = _activeWindow == 0 && x > 0 && y == 0;
-            var syv = topAnchored ? 1 : y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
+            var syv = y == 0 ? 0 : Math.Max(1, (y - 1) / FontPixelHeight + 1);
             var (rowOrigin, colOrigin) = GetWindowOrigin(_activeWindow);
             var targetCol = sxv == 0 ? IoTrace.SafeCursorLeft() : Math.Max(0, colOrigin + sxv - 1);
             // Shogun: a top-anchored side picture sits at window X + x in device px; the left margin (text only) and the double ceil/round
