@@ -956,6 +956,7 @@ public class TerminalIO : IZMachineIO
         FlushWordBuffer();
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
         if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
+        if (ConsumeWidthBreak()) { _transcript?.WriteLine(); return; }
         _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
@@ -979,6 +980,17 @@ public class TerminalIO : IZMachineIO
     private readonly Dictionary<int, int> _rightTextStart = new();
     // True right after an automatic wrap: a space chunk there is dropped (Frotz screen_word drops the ZC_GAP sentence space at a wrap).
     private bool _wrapSpace;
+    // Row reached by an automatic break after a line that filled the width exactly; a newline right after it
+    // is already done (Frotz: an exactly fitting line plus new_line gives no blank line, ZorkZero Kitchen "A baker").
+    private int _widthBreakRow = -1;
+
+    private bool ConsumeWidthBreak()
+    {
+        var pending = _widthBreakRow >= 0 && _column == 0 && IoTrace.SafeCursorTop() == _widthBreakRow;
+        _widthBreakRow = -1;
+        if (pending) _wrapSpace = false;   // like an explicit newline: keep the next paragraph's indent
+        return pending;
+    }
 
     private void WriteStyledTracked(string text)
     {
@@ -1007,6 +1019,7 @@ public class TerminalIO : IZMachineIO
             var width = Math.Max(1, GetEffectiveWidth());
             if (text[i] == '\n')
             {
+                if (ConsumeWidthBreak()) { i++; continue; }
                 _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
                 _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
@@ -1041,12 +1054,13 @@ public class TerminalIO : IZMachineIO
             int chunkRow = -1, chunkCol = -1;
             try { chunkRow = Console.CursorTop; chunkCol = Console.CursorLeft; } catch { }
             if (FrameCaptureEnabled && chunkRow >= 0) chunk = CaptureFrameChunk(chunkRow, chunkCol, chunk);
+            _widthBreakRow = -1;
             WriteStyled(chunk);
             if (chunkRow >= 0) OnTextChunkWritten(chunkRow, chunkCol, chunk, _currentStyle, _currentFg, _currentBg);
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width && !SuppressWidthBreak()) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); _wrapSpace = true; }
+            if (_column >= width && !SuppressWidthBreak()) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); _wrapSpace = true; _widthBreakRow = IoTrace.SafeCursorTop(); }
             i = spaceEnd;
         }
     }

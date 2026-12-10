@@ -236,6 +236,27 @@ public sealed class TerminalMenuTests : IDisposable
     }
 
     [Fact]
+    public void Print_LineFillingWidthExactly_ThenNewLine_GivesNoBlankLine()
+    {
+        // Frotz: an exactly fitting line followed by new_line ends the line once (ZorkZero Kitchen, "A baker").
+        var io = new FixedWidthIO();
+        var stdout = Console.Out;
+        using var raw = new StringWriter();
+        Console.SetOut(raw);
+        try
+        {
+            io.Print(new string('x', io.ScreenWidth));
+            io.PrintLine();
+            io.Print("next");
+            io.PrintLine();
+        }
+        finally { Console.SetOut(stdout); }
+        Assert.Equal(2, raw.ToString().Count(c => c == '\n'));   // auto break + the one after "next" (was 3: blank line)
+    }
+
+    private sealed class FixedWidthIO : TerminalIO { public override int ScreenWidth => 40; }   // test host has no console
+
+    [Fact]
     public async Task MainMenu_LoadGame_FileNamesWithBrackets_DoNotCrash()
     {
         var (app, _, dirs) = App("en");
