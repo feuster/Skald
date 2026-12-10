@@ -32,12 +32,13 @@ mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 cp "$STAGE/Skald" "$APPDIR/usr/bin/skald"   # AssemblyName is "Skald" (case-sensitive on Linux)
 chmod +x "$APPDIR/usr/bin/skald"
 
-cp installer/skald.desktop "$APPDIR/skald.desktop"
+APPID="io.github.feuster.Skald"   # AppStream id: desktop and metainfo file names must match it (appstreamcli)
+cp installer/skald.desktop "$APPDIR/$APPID.desktop"
 mkdir -p "$APPDIR/usr/share/doc/skald"
 cp LICENSING.md COPYING LICENSE THIRD-PARTY-NOTICES.md docs/GAMES.md "$APPDIR/usr/share/doc/skald/"   # GPL-3.0-or-later binary + notices
-cp installer/skald.desktop "$APPDIR/usr/share/applications/skald.desktop"
+cp installer/skald.desktop "$APPDIR/usr/share/applications/$APPID.desktop"
 mkdir -p "$APPDIR/usr/share/metainfo"
-cp installer/skald.appdata.xml "$APPDIR/usr/share/metainfo/skald.appdata.xml"   # AppStream (appimagetool warns without it)
+cp installer/skald.appdata.xml "$APPDIR/usr/share/metainfo/$APPID.appdata.xml"   # AppStream (appimagetool warns without it)
 
 # Icon: use PNG from assets if available, otherwise create a placeholder
 if [ -f "assets/icons/skald-256.png" ]; then

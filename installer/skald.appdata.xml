@@ -13,7 +13,7 @@
       in the terminal or in the web browser.
     </p>
   </description>
-  <launchable type="desktop-id">skald.desktop</launchable>
+  <launchable type="desktop-id">io.github.feuster.Skald.desktop</launchable>
   <url type="homepage">https://github.com/feuster/Skald</url>
   <developer id="io.github.feuster">
     <name>Alexander Feuster</name>
