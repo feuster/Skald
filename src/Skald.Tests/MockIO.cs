@@ -41,6 +41,9 @@ public sealed class MockIO : IGraphicIO
     public int LastCursorRow { get; private set; }
     public int LastCursorCol { get; private set; }
     public void SetCursor(int r, int c)                { LastCursorRow = r; LastCursorCol = c; }
+    /// <summary>Character cursor reported to the machine (null = unknown, the default of real IOs outside the upper window).</summary>
+    public (int row, int column)? Cursor { get; set; }
+    public (int row, int column)? GetCursor()          => Cursor;
     public void SetBuffering(bool b)                   { }
     public void SetTranscript(TextWriter? w)           { }
     public void SetCommandRecording(TextWriter? w)     { }

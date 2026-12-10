@@ -752,4 +752,43 @@ public sealed class ExecutionLoopTests
         Assert.True(quit.IsOk);
         Assert.False(quit.Value);
     }
+
+    // ── print_table / get_cursor (Z-Machine Standard §15) ──────────────────
+
+    /// <summary>print_table "abcdef" width 2 height 3 at 0x0290; code at 0x0200.</summary>
+    private static byte[] PrintTableStory()
+    {
+        var code = new byte[0x96];
+        new byte[] { 0xFE, 0x17, 0x02, 0x90, 0x02, 0x03, 0xBA }.CopyTo(code, 0);   // print_table 0x0290 2 3; quit
+        "abcdef"u8.ToArray().CopyTo(code, 0x90);
+        return code;
+    }
+
+    [Fact]
+    public void Op_PrintTable_RowsStartInTheFirstRowsColumn()
+    {
+        var (loop, io, _) = MakeLoopVersioned(5, PrintTableStory());
+        io.Cursor = (3, 7);
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal((5, 7), (io.LastCursorRow, io.LastCursorCol));   // rows 2 and 3 at (4,7) and (5,7)
+        Assert.Equal("abcdef", io.Output.Replace("\n", ""));
+    }
+
+    [Fact]
+    public void Op_PrintTable_UnknownCursor_UsesNewLines()
+    {
+        var (loop, io, _) = MakeLoopVersioned(5, PrintTableStory());
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal(0, io.LastCursorRow);                              // no positioning without a known cursor
+        Assert.Equal("ab\ncd\nef", io.Output);
+    }
+
+    [Fact]
+    public void Op_GetCursor_V5_UsesCharacterCursor()
+    {
+        var (loop, io, mem) = MakeLoopVersioned(5, 0xF0, 0x3F, 0x02, 0x80, 0xBA);   // get_cursor 0x0280; quit
+        io.Cursor = (4, 12);
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal((4, 12), ((int)mem.ReadWord(0x0280).Value, (int)mem.ReadWord(0x0282).Value));
+    }
 }

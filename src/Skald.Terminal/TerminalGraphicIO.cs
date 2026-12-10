@@ -1020,6 +1020,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     /// screen-top row instead of the constantly-drifting Console.WindowTop
     /// (see Bug #35/#36/#37).
     /// </summary>
+    /// <summary>V6 positions in pixels (GetCursorPixels); print_table keeps its plain new lines here.</summary>
+    public override (int row, int column)? GetCursor() => null;
+
     public override void SetCursor(int row, int column)
     {
         try

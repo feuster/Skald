@@ -1052,9 +1052,10 @@ public sealed class ExecutionLoop
     private Result<bool> Op_GetCursor(ushort[] ops)
     {
         // get_cursor array: writes row(2B) + col(2B) to array
-        // We don't track cursor position yet — write (1,1) as safe default
+        // V6: pixels from the graphic IO; V4/5: character cell from the IO (upper window); unknown: (1,1)
         var arr = ops[0];
         var pos = (_io as Skald.IO.IGraphicIO)?.GetCursorPixels();
+        if (pos is null && _io.GetCursor() is { } cell) pos = (cell.row, cell.column);
         _mem.WriteWord(arr,     (ushort)(pos?.y ?? 1));
         _mem.WriteWord(arr + 2, (ushort)(pos?.x ?? 1));
         return Continue();
@@ -1097,6 +1098,8 @@ public sealed class ExecutionLoop
         var height = ops.Length > 2 ? ops[2] : (ushort)1;
         var skip   = ops.Length > 3 ? ops[3] : (ushort)0;
         var ptr    = table;
+        // every row starts in the column of the first one (§15); unknown cursor or stream 3: plain new lines
+        var start  = (_outputStreams & 0x04) != 0 && _stream3.Count > 0 ? null : _io.GetCursor();
 
         for (var row = 0; row < height; row++)
         {
@@ -1109,7 +1112,8 @@ public sealed class ExecutionLoop
             Output(sb.ToString());
             if (row < height - 1)
             {
-                NewLine();
+                if (start is { } s) _io.SetCursor(s.row + row + 1, s.column);
+                else NewLine();
                 ptr += skip;
             }
         }

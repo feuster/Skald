@@ -10,13 +10,45 @@ file static class BleepHelper
         try
         {
 #if WINDOWS
-            Console.Beep(number == 1 ? 440 : 880, 120);
+            if (OperatingSystem.IsWindows()) Console.Beep(number == 1 ? 440 : 880, 120);
 #endif
             return Result.Ok();
         }
         catch { return Result.Ok(); }
     }
 }
+
+// ── Shared volume mapping ─────────────────────────────────────────────────────
+file static class SoundVolume
+{
+    /// <summary>Z-Machine Standard §9 / sound_effect: volume 1 (quietest) .. 8 (loudest), 255 = loudest.</summary>
+    public static double Of(int volume) => volume is >= 1 and <= 8 ? volume / 8.0 : 1.0;
+}
+
+#if WINDOWS
+/// <summary>Plays the source <c>times</c> times in a row (0 = forever, for sound_effect repeats 255).</summary>
+file sealed class LoopStream(NAudio.Wave.WaveStream source, int times) : NAudio.Wave.WaveStream
+{
+    private int _left = times;
+    public override NAudio.Wave.WaveFormat WaveFormat => source.WaveFormat;
+    public override long Length => source.Length;
+    public override long Position { get => source.Position; set => source.Position = value; }
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var total = 0;
+        while (total < count)
+        {
+            var n = source.Read(buffer, offset + total, count - total);
+            if (n > 0) { total += n; continue; }
+            if (_left == 1 || source.Length == 0) break;
+            if (_left > 1) _left--;
+            source.Position = 0;
+        }
+        return total;
+    }
+    protected override void Dispose(bool disposing) { if (disposing) source.Dispose(); base.Dispose(disposing); }
+}
+#endif
 
 // ── Windows (NAudio) ─────────────────────────────────────────────────────────
 
@@ -53,14 +85,13 @@ internal sealed class WindowsSoundPlayer : ISoundPlayer
             {
                 DisposeCurrentPlayback();
 #if WINDOWS
-                var raw    = r.Value!;
-                // Strip the 8-byte Blorb IFF chunk header (chunk-id + size) to get
-                // raw AIFF data starting with "FORM".
-                var aiff   = raw.Length > 8 ? raw[8..] : raw;
-                var stream = new System.IO.MemoryStream(aiff);
-                var reader = new NAudio.Wave.AiffFileReader(stream);
+                // The Blorb sound resource is the complete AIFF file ("FORM"<size>"AIFF"...). Played as WAV: NAudio's
+                // AiffFileReader rejects Sherlock's AIFFs (no pad byte after the odd-sized SSND) and throws at the end of the data.
+                var wav    = BlorbResourceMap.AiffToWav(r.Value!);
+                if (wav is null) return Result.Fail("Sound: unsupported AIFF format");
+                var reader = new LoopStream(new NAudio.Wave.WaveFileReader(new System.IO.MemoryStream(wav)), repeats == 255 ? 0 : Math.Max(1, repeats));
                 var output = new NAudio.Wave.WaveOutEvent();
-                output.Volume = Math.Clamp(volume / 255f, 0f, 1f);
+                output.Volume = (float)SoundVolume.Of(volume);
                 output.Init(reader);
                 output.Play();
                 _currentReader = reader;
@@ -68,9 +99,7 @@ internal sealed class WindowsSoundPlayer : ISoundPlayer
 #endif
                 if (IsTlhMode)
                 {
-                    // GetAiffDurationSeconds expects raw AIFF (no Blorb prefix).
-                    var aiffForDur = r.Value!.Length > 8 ? r.Value![8..] : r.Value!;
-                    var dur = BlorbResourceMap.GetAiffDurationSeconds(aiffForDur);
+                    var dur = BlorbResourceMap.GetAiffDurationSeconds(r.Value!);
                     _playingUntil = dur > 0
                         ? DateTime.UtcNow.AddSeconds(dur)
                         : DateTime.MinValue;
@@ -129,15 +158,16 @@ internal sealed class LinuxSoundPlayer : ISoundPlayer
             try
             {
                 StopCurrent();
-                // Strip the 8-byte Blorb IFF chunk header so aplay receives raw AIFF.
-                // Use GetRandomFileName to avoid the orphaned 0-byte file that
-                // Path.GetTempFileName() would create as a side effect.
-                var raw  = r.Value!;
-                var aiff = raw.Length > 8 ? raw[8..] : raw;
+                // The Blorb resource is the complete AIFF file; convert to WAV: aplay plays only
+                // raw/WAV/VOC/AU, not AIFF. Use GetRandomFileName to avoid the orphaned 0-byte file
+                // that Path.GetTempFileName() would create as a side effect.
+                var aiff = r.Value!;
+                var wav  = BlorbResourceMap.AiffToWav(aiff);
+                if (wav is null) return Result.Fail("Sound: unsupported AIFF format for aplay");
                 var tmp  = System.IO.Path.Combine(
                     System.IO.Path.GetTempPath(),
-                    System.IO.Path.GetRandomFileName() + ".aiff");
-                System.IO.File.WriteAllBytes(tmp, aiff);
+                    System.IO.Path.GetRandomFileName() + ".wav");
+                System.IO.File.WriteAllBytes(tmp, wav);
                 _lastTmpPath = tmp;
                 _current = System.Diagnostics.Process.Start(
                     new System.Diagnostics.ProcessStartInfo("aplay", tmp)
@@ -208,14 +238,13 @@ internal sealed class MacSoundPlayer : ISoundPlayer
             try
             {
                 StopCurrent();
-                var raw  = r.Value!;
-                var aiff = raw.Length > 8 ? raw[8..] : raw;
+                var aiff = r.Value!;   // complete AIFF file ("FORM"<size>"AIFF"...)
                 var tmp  = System.IO.Path.Combine(
                     System.IO.Path.GetTempPath(),
                     System.IO.Path.GetRandomFileName() + ".aiff");
                 System.IO.File.WriteAllBytes(tmp, aiff);
                 _lastTmpPath = tmp;
-                var vol  = (volume / 255.0).ToString("F2",
+                var vol  = SoundVolume.Of(volume).ToString("F2",
                     System.Globalization.CultureInfo.InvariantCulture);
                 // afplay -r N repeats the file N times; 255 = indefinite in Z-Machine
                 // spec, so cap at a large number rather than passing 255 directly.

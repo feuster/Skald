@@ -40,6 +40,11 @@
           <File Id="FileReadme" Source="README.md" KeyPath="yes" />
         </Component>
 
+        <!-- Game-specific hints (docs\GAMES.md), linked in the start menu -->
+        <Component Id="CompGamesDoc" Guid="B3333333-3333-3333-3333-333333333330">
+          <File Id="FileGamesDoc" Source="docs\GAMES.md" KeyPath="yes" />
+        </Component>
+
         <!-- Licences: binaries are GPL-3.0-or-later (LICENSING.md), Skald's own source MIT -->
         <Component Id="CompLicenses" Guid="B3333333-3333-3333-3333-333333333320">
           <File Id="FileLicensing" Source="LICENSING.md" KeyPath="yes" />
@@ -117,7 +122,7 @@
           <Shortcut Id="ShortcutGameDir"
                     Name="Skald GAME-Ordner"
                     Description="Story-Dateien (.z3-.z8) hier ablegen"
-                    Target="[SystemFolder]explorer.exe"
+                    Target="[WindowsFolder]explorer.exe"
                     Arguments="&quot;[GAMEFOLDER]&quot;" />
           <RegistryValue Root="HKLM"
                          Key="Software\Skald"
@@ -126,7 +131,21 @@
                          KeyPath="yes" />
         </Component>
 
-        <!-- 5. Uninstall shortcut -->
+        <!-- 5. Game hints (GAMES.md), opened in Notepad: .md has no default program on Windows -->
+        <Component Id="CompShortcutGames" Guid="C7777777-7777-7777-7777-777777777707">
+          <Shortcut Id="ShortcutGames"
+                    Name="Skald Spielhinweise"
+                    Description="Hinweise zu einzelnen Spielen und zur Terminal-Darstellung (GAMES.md)"
+                    Target="[SystemFolder]notepad.exe"
+                    Arguments="&quot;[#FileGamesDoc]&quot;" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Skald"
+                         Name="GamesShortcut"
+                         Type="integer" Value="1"
+                         KeyPath="yes" />
+        </Component>
+
+        <!-- 6. Uninstall shortcut -->
         <Component Id="CompShortcutUninstall" Guid="C5555555-5555-5555-5555-555555555505">
           <Shortcut Id="ShortcutUninstall"
                     Name="Skald deinstallieren"
@@ -193,11 +212,13 @@
       <ComponentRef Id="CompSkaldExe" />
       <ComponentRef Id="CompReadme" />
       <ComponentRef Id="CompLicenses" />
+      <ComponentRef Id="CompGamesDoc" />
       <ComponentRef Id="CompGameDir" />
       <ComponentRef Id="CompShortcutApp" />
       <ComponentRef Id="CompShortcutWeb" />
       <ComponentRef Id="CompShortcutUrl" />
       <ComponentRef Id="CompShortcutGameDir" />
+      <ComponentRef Id="CompShortcutGames" />
       <ComponentRef Id="CompShortcutUninstall" />
       <ComponentRef Id="CompDesktopShortcuts" />
     </Feature>

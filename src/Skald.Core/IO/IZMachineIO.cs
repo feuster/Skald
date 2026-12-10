@@ -19,6 +19,10 @@ public interface IZMachineIO
     void EraseWindow(int window);
     void SetCursor(int row, int column);
 
+    /// <summary>Character cursor (1-based row/column) in the current window, or null when unknown.
+    /// print_table uses it to start every row in the column of the first one (Z-Machine Standard §15).</summary>
+    (int row, int column)? GetCursor() => null;
+
     /// <summary>Erases from the current cursor position to the end of the current line.</summary>
     void EraseLine() { }   // default no-op — override in IO implementations
     void EraseLine(int pixels) => EraseLine();   // v6: value > 1 = clear that many pixels from the cursor, 1 = to the end of the line

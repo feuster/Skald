@@ -943,6 +943,8 @@ public class TerminalIO : IZMachineIO
     protected virtual int RightAlignShift(string text, int width) => 0;
 
     private readonly Dictionary<int, int> _rightTextStart = new();
+    // True right after an automatic wrap: a space chunk there is dropped (Frotz screen_word drops the ZC_GAP sentence space at a wrap).
+    private bool _wrapSpace;
 
     private void WriteStyledTracked(string text)
     {
@@ -974,6 +976,7 @@ public class TerminalIO : IZMachineIO
                 _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
                 _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
+                _wrapSpace = false;
                 i++;
                 continue;
             }
@@ -991,10 +994,13 @@ public class TerminalIO : IZMachineIO
                 _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
                 _prevLineCol = _column; _column = 0;
                 AfterLineBreak();
+                _wrapSpace = true;
                 width = Math.Max(1, GetEffectiveWidth());
             }
 
             var chunk = text[i..spaceEnd];
+            if (_wrapSpace && chunk == " ") { i = spaceEnd; continue; }   // second space of "end.  Next" at the start of a wrapped line
+            _wrapSpace = false;
             if (_column + chunk.Length > width && chunk.EndsWith(' '))
                 chunk = chunk.TrimEnd();
 
@@ -1006,7 +1012,7 @@ public class TerminalIO : IZMachineIO
             _column += chunk.Length;
             if (IoTrace.Enabled) IoTrace.Log($"WriteStyledTracked CHUNK col={_column} chunkLen={chunk.Length} chunk=\"{IoTrace.Truncate(chunk)}\"");
 
-            if (_column >= width && !SuppressWidthBreak()) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); }
+            if (_column >= width && !SuppressWidthBreak()) { _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n'); _prevLineCol = _column; _column = 0; AfterLineBreak(); _wrapSpace = true; }
             i = spaceEnd;
         }
     }
@@ -1253,6 +1259,14 @@ public class TerminalIO : IZMachineIO
         }
     }
 
+    /// <summary>Upper window only (same row base as SetCursor); the lower window flows and has no fixed position.</summary>
+    public virtual (int row, int column)? GetCursor()
+    {
+        if (_activeWindow != 1 || _upperLines < 1) return null;
+        try { return (Console.CursorTop - Console.WindowTop + 1, Console.CursorLeft + 1); }
+        catch { return null; }   // no console (redirected output)
+    }
+
     public virtual void SetCursor(int row, int column)
     {
         try
@@ -1267,6 +1281,7 @@ public class TerminalIO : IZMachineIO
             // newline (moving the cursor away from the position we just set) before
             // it even started writing the new text (see Bug #38).
             _column = Math.Max(0, column - 1);
+            _wrapSpace = false;
             if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) realAfter={IoTrace.Cursor()}");
         }
         catch (Exception ex) { if (IoTrace.Enabled) IoTrace.Log($"SetCursor(base) EXCEPTION {ex.Message}"); }
@@ -1347,7 +1362,7 @@ public class TerminalIO : IZMachineIO
             {
                 case ConsoleKey.Enter:
                     _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.WriteLine();
-                    _prevLineCol = _column; _column = 0; AfterLineBreak();
+                    _prevLineCol = _column; _column = 0; AfterLineBreak(); _wrapSpace = false;
                     var result = buf.ToString();
                     if (HistoryOverride is null && !string.IsNullOrWhiteSpace(result)) _history.Insert(0, result);
                     return result;

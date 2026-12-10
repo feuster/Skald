@@ -33,6 +33,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         public int LM, RM;              // margins in px
         public int CurX, CurY;          // cursor in px, relative to the window, 0-based
         public bool Wrap = true;
+        public bool WrapSpace;   // Umbruch fiel auf ein Leerzeichen: ein weiteres am Zeilenanfang verwerfen
         public int Fg = 9, Bg = 2;   // Frotz colour codes; Infocom V6 default = white on black
     }
 
@@ -245,8 +246,10 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         {
             if (!w.Wrap) return;
             NewLine(w);
-            if (ch == ' ') return;   // Frotz screen_word: Leerzeichen am Umbruch nicht an den Zeilenanfang uebernehmen
+            if (ch == ' ') { w.WrapSpace = true; return; }   // Frotz screen_word: Leerzeichen am Umbruch nicht an den Zeilenanfang uebernehmen
         }
+        if (ch == ' ' && w.WrapSpace && w.CurX == w.LM) return;   // zweites Leerzeichen von "Ende.  Weiter" (ZSCII 11) ebenfalls
+        w.WrapSpace = false;
         int ax = w.X + w.CurX, ay = w.Y + w.CurY;
         var (fg, bg, st) = Attr(w);
         if (_run.Length > 0 && (ay != _runY || ax != _runEndX || st != _runStyle || fg != _runFg || bg != _runBg))
@@ -260,6 +263,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
     private void NewLine(Win w)
     {
         FlushRun();
+        w.WrapSpace = false;
         w.CurX = w.LM;
         w.CurY += CellH;
         if (_active == 0 && w.CurY + CellH > w.H)
@@ -351,8 +355,11 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         if (window == 7) _w7Pieces.Clear();
         var w = _w[window];
         Fill(w.X, w.Y, w.W, w.H, Solid(w.Bg));
-        w.CurX = w.LM; w.CurY = 0;
+        w.CurX = w.LM; w.CurY = 0; w.WrapSpace = false;
     }
+
+    /// <summary>V6 positions in pixels (GetCursorPixels); print_table keeps its plain new lines here.</summary>
+    public override (int row, int column)? GetCursor() => null;
 
     public override void SetCursor(int row, int column)
     {
@@ -360,7 +367,7 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
         if (row is -1 or -2) return;   // cursor visibility toggle
         var w = _w[_active];
         w.CurY = Math.Max(0, row - 1);
-        w.CurX = column < 0 ? Math.Max(0, w.W + column) : Math.Max(0, column - 1);
+        w.CurX = column < 0 ? Math.Max(0, w.W + column) : Math.Max(0, column - 1); w.WrapSpace = false;
         Trace($"SetCursor win={_active} row={row} col={column} -> ({w.CurX},{w.CurY})");
     }
 

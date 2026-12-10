@@ -108,8 +108,9 @@ public sealed class BlorbResourceMap
             var size = (aiffData[pos+4] << 24) | (aiffData[pos+5] << 16)
                      | (aiffData[pos+6] <<  8) |  aiffData[pos+7];
             pos += 8;
+            if (size < 0) return 0.0;   // corrupt size (> 2 GB): never index with it
 
-            if (id == "COMM" && size >= 18)
+            if (id == "COMM" && size >= 18 && pos + 18 <= aiffData.Length)
             {
                 // numChannels  : 2 bytes
                 // numFrames    : 4 bytes (offset 2 in chunk)
@@ -126,6 +127,61 @@ public sealed class BlorbResourceMap
             if ((size & 1) != 0) pos++;  // IFF word-alignment pad
         }
         return 0.0;
+    }
+
+    /// <summary>
+    /// Converts uncompressed AIFF (big-endian PCM) to a WAV file (little-endian PCM) for players without AIFF
+    /// support (Linux aplay). Returns null for AIFC, a missing COMM/SSND chunk or an unsupported sample size.
+    /// </summary>
+    public static byte[]? AiffToWav(byte[] aiff)
+    {
+        if (aiff is null || aiff.Length < 12 || System.Text.Encoding.ASCII.GetString(aiff, 8, 4) != "AIFF") return null;
+        int channels = 0, bits = 0, dataPos = -1, dataLen = 0;
+        uint frames = 0;
+        double rate = 0;
+        var pos = 12;
+        while (pos + 8 <= aiff.Length)
+        {
+            var id   = System.Text.Encoding.ASCII.GetString(aiff, pos, 4);
+            var size = (aiff[pos+4] << 24) | (aiff[pos+5] << 16) | (aiff[pos+6] << 8) | aiff[pos+7];
+            pos += 8;
+            if (size < 0 || pos + size > aiff.Length) size = aiff.Length - pos;   // truncated last chunk: take what is there
+            if (id == "COMM" && size >= 18)
+            {
+                channels = (aiff[pos] << 8) | aiff[pos+1];
+                frames   = (uint)((aiff[pos+2] << 24) | (aiff[pos+3] << 16) | (aiff[pos+4] << 8) | aiff[pos+5]);
+                bits     = (aiff[pos+6] << 8) | aiff[pos+7];
+                rate     = Extended80ToDouble(aiff, pos + 8);
+            }
+            else if (id == "SSND" && size >= 8)
+            {
+                var offset = (aiff[pos] << 24) | (aiff[pos+1] << 16) | (aiff[pos+2] << 8) | aiff[pos+3];
+                dataPos = pos + 8 + offset;
+                dataLen = size - 8 - offset;
+            }
+            pos += size + (size & 1);   // IFF word-alignment pad
+        }
+        var bps = (bits + 7) / 8;
+        if (channels < 1 || bps is < 1 or > 4 || rate < 1 || dataPos < 0 || dataPos > aiff.Length || dataLen <= 0) return null;
+        dataLen = (int)Math.Min(Math.Min((long)dataLen, aiff.Length - dataPos), (long)frames * channels * bps);
+        dataLen -= dataLen % (channels * bps);
+        if (dataLen <= 0) return null;
+
+        var wav = new byte[44 + dataLen];
+        void Text(int o, string s) => System.Text.Encoding.ASCII.GetBytes(s, 0, 4, wav, o);
+        void I32(int o, int v) { wav[o] = (byte)v; wav[o+1] = (byte)(v >> 8); wav[o+2] = (byte)(v >> 16); wav[o+3] = (byte)(v >> 24); }
+        void I16(int o, int v) { wav[o] = (byte)v; wav[o+1] = (byte)(v >> 8); }
+        var hz = (int)Math.Round(rate);
+        Text(0, "RIFF"); I32(4, 36 + dataLen); Text(8, "WAVE");
+        Text(12, "fmt "); I32(16, 16); I16(20, 1); I16(22, channels);
+        I32(24, hz); I32(28, hz * channels * bps); I16(32, channels * bps); I16(34, bps * 8);
+        Text(36, "data"); I32(40, dataLen);
+        for (var i = 0; i < dataLen; i += bps)
+        {
+            if (bps == 1) { wav[44 + i] = (byte)(aiff[dataPos + i] ^ 0x80); continue; }   // 8 bit: AIFF signed, WAV unsigned
+            for (var b = 0; b < bps; b++) wav[44 + i + b] = aiff[dataPos + i + bps - 1 - b];   // big- to little-endian
+        }
+        return wav;
     }
 
     /// <summary>Converts an Apple 80-bit extended-precision float to double.</summary>

@@ -14,6 +14,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Web: game selection as a carousel (cards with title picture, title and release; Skald icon when a game has no picture; arrow keys, Enter; remembers the last selected game, hint instead of the carousel when GAME is empty); header button "Games" returns from a running game to the carousel
 - Magnetic Scrolls: SAVE/RESTORE use the same slot dialogs as Infocom games (web modal, terminal picker), also when the game asks for a filename itself
 - Magnetic Scrolls: the Save/Load buttons work like typing SAVE/RESTORE; the game's "Are you sure (y/n)?" after the slot dialog is answered by the dialog (before, the next command was taken as the answer and nothing was saved)
+- Windows sound: the NAudio playback code was never compiled (missing WINDOWS symbol), so Windows played no sound at all; volume 1-8 of sound_effect was treated as 0-255 (inaudible), repeats were ignored (Sherlock's six chimes after "wait until 6")
+- Setup: GAMES.md (game hints, terminal settings such as transparency) is installed and linked in the start menu ("Skald Spielhinweise"); the "Skald GAME-Ordner" start menu shortcut pointed to a non-existent System32\explorer.exe
+- Sound: Blorb sounds (The Lurking Horror, Sherlock) did not play at all: the players cut 8 bytes off the AIFF file (Windows: "no FORM header"), and Sherlock's AIFFs lack the final pad byte NAudio needs; the duration for the TLH timing could not be computed either
+- Linux sound: aplay cannot play AIFF, sounds are converted to WAV first
+- V6 (terminal and web): the sentence space (ZSCII 11) no longer leaves a leading space on a wrapped line
+- print_table starts every row in the column of the first one (Z-Machine Standard §15): Beyond Zork attribute screen labels aligned in web and terminal ("Endurance" was shifted)
+- get_cursor in V4/V5 returns the real cursor of the upper window (was always 1,1)
+- Terminal: console output is UTF-8; Beyond Zork's bars and arrow keys (font 3) were shown as `?` with the OEM code page
 - Web: closing the browser tab ends the running game session; before, the game thread kept waiting for input forever (one leaked session per closed tab)
 - Setup: the MSI licence dialog shows LICENSING.md as readable text (no Markdown marks, table as a list, paragraphs reflowed)
 - Tests: web protocol end to end (load, input, save/restore dialogs, restart, disconnect), HTTP endpoints, config/theme files, Magnetic pictures; opening walkthroughs for Zork I, The Lurking Horror, Beyond Zork and Jigsaw

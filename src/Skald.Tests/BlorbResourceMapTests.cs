@@ -255,4 +255,86 @@ public sealed class BlorbResourceMapTests
 
         Assert.Equal((10, 20), dims);
     }
+
+    // ── AIFF -> WAV (Linux aplay has no AIFF support) ─────────────────────
+
+    /// <summary>Minimal AIFF: COMM (channels, frames, bits, 80-bit rate) + SSND with the given big-endian samples.</summary>
+    private static byte[] Aiff(int channels, int bits, int rate, byte[] samples)
+    {
+        var bps = (bits + 7) / 8;
+        var frames = samples.Length / (channels * bps);
+        var exp = 16383 + 63 - System.Numerics.BitOperations.LeadingZeroCount((ulong)rate) ;
+        var mant = (ulong)rate << System.Numerics.BitOperations.LeadingZeroCount((ulong)rate);
+        var ms = new MemoryStream();
+        void Be(long v, int n) { for (var i = n - 1; i >= 0; i--) ms.WriteByte((byte)(v >> (8 * i))); }
+        void Id(string t) => ms.Write(System.Text.Encoding.ASCII.GetBytes(t));
+        Id("FORM"); Be(4 + 26 + 16 + samples.Length, 4); Id("AIFF");
+        Id("COMM"); Be(18, 4); Be(channels, 2); Be(frames, 4); Be(bits, 2); Be(exp, 2); Be((long)mant, 8);
+        Id("SSND"); Be(8 + samples.Length, 4); Be(0, 4); Be(0, 4); ms.Write(samples);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void AiffToWav_16BitStereo_SwapsBytesAndWritesHeader()
+    {
+        var wav = BlorbResourceMap.AiffToWav(Aiff(2, 16, 22050, [0x12, 0x34, 0xAB, 0xCD]))!;
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wav, 0, 4));
+        Assert.Equal("WAVE", System.Text.Encoding.ASCII.GetString(wav, 8, 4));
+        Assert.Equal(2, BitConverter.ToInt16(wav, 22));          // channels
+        Assert.Equal(22050, BitConverter.ToInt32(wav, 24));      // sample rate
+        Assert.Equal(16, BitConverter.ToInt16(wav, 34));         // bits
+        Assert.Equal(4, BitConverter.ToInt32(wav, 40));          // data length
+        Assert.Equal(new byte[] { 0x34, 0x12, 0xCD, 0xAB }, wav[44..]);
+    }
+
+    [Fact]
+    public void AiffToWav_8Bit_SignedBecomesUnsigned()
+    {
+        var wav = BlorbResourceMap.AiffToWav(Aiff(1, 8, 11025, [0x00, 0x7F, 0x80]))!;
+        Assert.Equal(new byte[] { 0x80, 0xFF, 0x00 }, wav[44..]);
+    }
+
+    [Fact]
+    public void AiffToWav_RejectsNonAiff() =>
+        Assert.Null(BlorbResourceMap.AiffToWav(System.Text.Encoding.ASCII.GetBytes("FORM\0\0\0\u0004AIFCxxxx")));
+
+    [Theory]
+    [InlineData("Lurking.blb")]
+    [InlineData("Sherlock.blb")]   // odd-sized SSND without pad byte at the end
+    public void AiffToWav_RealGameSounds_AllConvertWithSameDuration(string file)
+    {
+        var blb = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "GAME", file);
+        if (!File.Exists(blb)) return;   // GAME is local only
+        var map = BlorbResourceMap.Load(blb).Value!;
+        var n = 0;
+        for (var i = 3; i < 100; i++)
+        {
+            var r = map.TryGetSound(i);
+            if (!r.IsOk) continue;
+            var aiff = r.Value!;   // complete AIFF file
+            var wav = BlorbResourceMap.AiffToWav(aiff);
+            Assert.NotNull(wav);
+            var seconds = BitConverter.ToInt32(wav, 40) / (double)BitConverter.ToInt32(wav, 28);
+            Assert.Equal(BlorbResourceMap.GetAiffDurationSeconds(aiff), seconds, 2);
+            n++;
+        }
+        Assert.True(n > 0);
+    }
+
+    [Theory]
+    [InlineData("Lurking.blb")]
+    [InlineData("Sherlock.blb")]
+    public void SoundPlayer_PlaysRealBlorbSound(string file)
+    {
+        var blb = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "GAME", file);
+        if (!File.Exists(blb) || !OperatingSystem.IsWindows()) return;   // GAME is local only; aplay/afplay need a device
+        using var player = SoundPlayerFactory.Create(BlorbResourceMap.Load(blb).Value!);
+        player.IsTlhMode = true;
+        var r = player.Play(3, 1, 2);   // volume 1 of 8, two repeats
+        Assert.True(r.IsOk, r.Error);
+        // The NAudio code really ran (it was compiled out before: the WINDOWS symbol was never defined)
+        var output = player.GetType().GetField("_currentOut", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(player);
+        Assert.NotNull(output);
+        player.Stop(3);
+    }
 }

@@ -199,6 +199,30 @@ public sealed class WebSocketHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Web_BeyondZork_AttributeLabelsRightAligned()
+    {
+        // character setup "Create your own character": all attribute labels end in the same column (Endurance was shifted right)
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "BeyondZork.z5"))) return;
+        await using var c = await Client.Load(Opts(dir), "BeyondZork");
+        await c.Until("input-request");
+        await c.Send(new { type = "input", value = "begin" });
+        JsonElement up = default;
+        foreach (var key in new[] { "\n", "\n", "\u0082", "\u0082", "\u0082", "\n" })   // Enter x2, Down x3, Enter
+        {
+            await c.Until("input-request");
+            await c.Send(new { type = "input", value = key });
+        }
+        while (true)
+        {
+            var m = await c.Until("upper-window");
+            if (m.GetProperty("lines").EnumerateArray().Any(l => l.GetString()!.Contains("Endurance"))) { up = m; break; }
+        }
+        var lines = up.GetProperty("lines").EnumerateArray().Select(l => l.GetString()!).ToList();
+        int End(string label) => lines.Single(l => l.Contains(label)).IndexOf(label) + label.Length;
+        Assert.All(new[] { "Endurance", "Dexterity", "Intelligence", "Compassion", "Luck" }, l => Assert.Equal(End("Strength"), End(l)));
+    }
+
+    [Fact]
     public async Task Web_V6Game_SendsCanvasInit()
     {
         if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "ZorkZero.z6"))) return;

@@ -13,6 +13,10 @@
     <!-- SharpScaler (feuster): pixel-art scalers, all-in-one package (core MIT + hqx LGPL + xBRZ GPL-3.0 => combination GPL-3.0-only) -->
     <PackageReference Include="SharpScaler.All" Version="1.0.0" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <!-- Enables the NAudio playback code (#if WINDOWS) in SoundPlayers.cs; without it the Windows player was silent -->
+    <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
     <!-- NAudio: MIT license, Windows playback backend -->
     <PackageReference Include="NAudio" Version="2.2.1" />

@@ -332,8 +332,8 @@ Nur zwei Infocom-Spiele haben Sampled-Sound: **TLH** (`.z3`, Release 219/221) un
 
 ```csharp
 SoundPlayerFactory.Create(BlorbResourceMap) → ISoundPlayer
-// Windows: NAudio AiffFileReader + WaveOutEvent
-// Linux:   aplay via Process.Start() — HINWEIS: aplay versteht kein AIFF-Format nativ
+// Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke 1-8 -> v/8
+// Linux:   aplay via Process.Start() — aplay kann kein AIFF, daher vorher BlorbResourceMap.AiffToWav (WAV-Tempdatei)
 // macOS:   afplay -v {volume} "{path}" via Process.Start()
 ```
 

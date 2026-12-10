@@ -122,13 +122,14 @@ public sealed class SherlockWalkthroughTests
     }
 
     /// <summary>Spielt die Befehle; Transkript = Fenster-0-Text je Prompt, Fehler/Ende in err.</summary>
-    internal (string transcript, string? err) Play(IEnumerable<string> cmds)
+    internal (string transcript, string? err) Play(IEnumerable<string> cmds, Skald.IO.ISoundPlayer? sound = null)
     {
         var io = new ScriptIO();
         io.Inputs.Enqueue("!");
         foreach (var c in cmds) io.Inputs.Enqueue(c);
         var machine = new ClassicMachine(5);
         machine.SetIO(io);
+        if (sound is not null) machine.SetSoundPlayer(sound);
         machine.SetErrorLevel(Skald.Config.ErrorLevel.Once);
         var boot = machine.Boot(File.ReadAllBytes(Find("Sherlock.z5")!));
         Assert.True(boot.IsOk, boot.Error);

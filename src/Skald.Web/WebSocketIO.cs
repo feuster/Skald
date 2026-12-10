@@ -162,6 +162,10 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
         if (_window == 1) { _curRow = r - 1; _curCol = c - 1; }
     }
 
+    /// <summary>Known only in the upper window (fixed grid); the lower window is a flowing text stream.</summary>
+    public virtual (int row, int column)? GetCursor() =>
+        _window == 1 && _upperRows > 0 ? (_curRow + 1, _curCol + 1) : null;
+
     public virtual void EraseLine()
     {
         if (_window != 1 || _curRow < 0 || _curRow >= _upperRows) return;

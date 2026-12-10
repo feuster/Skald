@@ -37,6 +37,9 @@ if (args.Any(a => a is "-h" or "--help" or "-?" or "/?"))
 // Not in a Sixel-capable terminal (e.g. started by double click -> conhost): restart in Windows Terminal if available.
 if (TerminalRelauncher.TryRelaunchInSixelTerminal(args)) return;
 
+// UTF-8 before Spectre/any game output: the OEM code page (850/437) has no ▕▏ bars or ↑↓←→ arrows (Beyond Zork font 3) -> '?'
+try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch (IOException) { }
+
 // ── Parse arguments ───────────────────────────────────────────────────────────
 bool   webMode = args.Contains("--web");
 int    port    = 5000;
