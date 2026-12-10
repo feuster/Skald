@@ -155,7 +155,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_layout is not null)
             foreach (var w in _layout)
                 if (w.Window == window && w.Width > 0)
-                    return (w.X - 1) / FontPixelWidth + w.Width / FontPixelWidth;
+                    return (w.X - 1 + w.Width) / FontPixelWidth;   // sum first, like GetWindowTextRightEdgeCol: flooring both parts lost a column (Arthur: 121 instead of 122, the repainted strip ate the last letter)
         return null;
     }
 
