@@ -25,6 +25,12 @@
     <PublishTrimmed>false</PublishTrimmed>
     <ApplicationIcon>..\..\assets\icons\icon.ico</ApplicationIcon>
   </PropertyGroup>
+  <!-- Linux publish (AppImage): no libicu needed on the target system. Skald only uses cultures to pick the
+       .resx language; PredefinedCulturesOnly=false keeps "de"/"de-DE" creatable in invariant mode. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skald.Core\Skald.Core.csproj" />
     <ProjectReference Include="..\Skald.Classic\Skald.Classic.csproj" />

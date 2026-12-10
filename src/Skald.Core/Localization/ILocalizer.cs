@@ -35,7 +35,23 @@ public sealed class LocaleDetector
         if (Supported.Contains(systemTag))
             return systemTag;
 
+        // Invariant globalization (Linux AppImage without libicu): the current culture is always the invariant one,
+        // so read the POSIX locale variables directly.
+        var posix = FromPosixLocale(Environment.GetEnvironmentVariable("LC_ALL"))
+                 ?? FromPosixLocale(Environment.GetEnvironmentVariable("LC_MESSAGES"))
+                 ?? FromPosixLocale(Environment.GetEnvironmentVariable("LANG"));
+        if (posix is not null && Supported.Contains(posix))
+            return posix;
+
         return "en";
+    }
+
+    /// <summary>Language of a POSIX locale value ("de_DE.UTF-8" -> "de"); null when unset, "C" or "POSIX".</summary>
+    public static string? FromPosixLocale(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var lang = value.Split('_', '.', '@', '-')[0].ToLowerInvariant();
+        return lang is "" or "c" or "posix" ? null : lang;
     }
 
     public static IReadOnlySet<string> SupportedLocales => Supported;

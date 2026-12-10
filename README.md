@@ -73,7 +73,7 @@ Saves use the game's own SAVE/RESTORE (`SAVE/<game>_<name>.msav`). This module i
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
   shortcuts for Skald and Skald Web; every user may copy games into its `GAME` folder), or the
   self-contained `Skald.exe` (no .NET installation needed)
-- **Linux:** AppImage (needs the ICU library, package `libicu`, which most desktop distributions include)
+- **Linux:** AppImage (no extra libraries needed; built with .NET invariant globalization, so `libicu` is not required)
 
 Building it yourself (Windows, .NET 10 SDK): `.\build.ps1` publishes the self-contained `Skald.exe`
 to `publish\` and builds the MSI and the AppImage into `release\`. The AppImage step runs in WSL

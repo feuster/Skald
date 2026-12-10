@@ -29,6 +29,17 @@ public sealed class LocaleDetectorTests
         Assert.True(result is "en" or "de");
     }
 
+    [Theory]   // Linux without libicu (invariant globalization): system language comes from LC_ALL/LC_MESSAGES/LANG
+    [InlineData("de_DE.UTF-8", "de")]
+    [InlineData("de_AT@euro", "de")]
+    [InlineData("en_US", "en")]
+    [InlineData("C.UTF-8", null)]
+    [InlineData("POSIX", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void FromPosixLocale_ReturnsLanguage(string? value, string? expected) =>
+        Assert.Equal(expected, LocaleDetector.FromPosixLocale(value));
+
     [Fact]
     public void EmptyOverride_ReturnsOsOrEn()
     {
