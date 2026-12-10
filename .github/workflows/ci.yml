@@ -1,4 +1,4 @@
-# Build + tests on Windows and Linux for every push/PR; setups (MSI, AppImage) for tags v*/V* (e.g. V1.2.0) or on demand.
+# Build + tests on Windows and Linux for every push/PR; setups (MSI, AppImage) for every push to main, tags v*/V* (e.g. V1.2.0) and manual runs.
 # Game-dependent tests (walkthroughs, real stories) skip themselves: GAME/ is not in the repository.
 name: CI
 
@@ -51,7 +51,7 @@ jobs:
   msi:
     name: Windows MSI
     needs: test
-    if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')) || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'   # every push (main, tags v*/V*) and manual runs: the badge covers the setups too
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -66,11 +66,12 @@ jobs:
         with:
           path: release/*.msi
           archive: false   # uploaded as-is, artifact name = file name (skald-<version>-<commit>-win-x64.msi, as built locally)
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}   # tag builds kept longer
 
   appimage:
     name: Linux AppImage
     needs: test
-    if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')) || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'   # every push (main, tags v*/V*) and manual runs: the badge covers the setups too
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -93,3 +94,4 @@ jobs:
         with:
           path: release/*.AppImage
           archive: false   # artifact name = file name (skald-<version>-<commit>-linux-x64.AppImage)
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}
