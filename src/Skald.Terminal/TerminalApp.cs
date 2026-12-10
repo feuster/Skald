@@ -89,6 +89,36 @@ public sealed class TerminalApp
         }
     }
 
+    /// <summary>Volume 0-255 as a bar: Left/Right +-5, Up/Down +-25, Home/End 0/255, Enter takes it, Esc keeps the old value.</summary>
+    private int VolumeSlider(int start)
+    {
+        const int width = 32;
+        var v = Math.Clamp(start, 0, 255);
+        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Settings.VolumeHelp"))}[/]");
+        AnsiConsole.Cursor.Hide();   // no blinking cursor behind the bar
+        try
+        {
+            while (true)
+            {
+                var filled = (v * width + 127) / 255;
+                AnsiConsole.Markup($"\r{Markup.Escape(_loc.T("Settings.VolumePrompt"))} [green]{new string('█', filled)}[/][grey]{new string('░', width - filled)}[/] {v,3}/255 ");
+                var key = MenuKey().Key;
+                switch (key)
+                {
+                    case ConsoleKey.Enter:      AnsiConsole.WriteLine(); return v;
+                    case ConsoleKey.Escape:     AnsiConsole.WriteLine(); return start;
+                    case ConsoleKey.LeftArrow:  v = Math.Max(0, v - 5);    break;
+                    case ConsoleKey.RightArrow: v = Math.Min(255, v + 5);  break;
+                    case ConsoleKey.DownArrow:  v = Math.Max(0, v - 25);   break;
+                    case ConsoleKey.UpArrow:    v = Math.Min(255, v + 25); break;
+                    case ConsoleKey.Home:       v = 0;   break;
+                    case ConsoleKey.End:        v = 255; break;
+                }
+            }
+        }
+        finally { AnsiConsole.Cursor.Show(); }
+    }
+
     /// <summary>Waits for a key in the menus. Through Spectre's input (also Console.ReadKey), so tests can drive the menus with a TestConsole.</summary>
     private static ConsoleKeyInfo MenuKey() => AnsiConsole.Console.Input.ReadKey(intercept: true) ?? default;
 
@@ -146,12 +176,7 @@ public sealed class TerminalApp
             }
             else if (action == setVolume)
             {
-                _config.Sound.Volume = AnsiConsole.Prompt(
-                    new TextPrompt<int>(Markup.Escape(_loc.T("Settings.VolumePrompt")))
-                        .DefaultValue(_config.Sound.Volume)
-                        .Validate(v => v is >= 0 and <= 255
-                            ? ValidationResult.Success()
-                            : ValidationResult.Error("0-255")));
+                _config.Sound.Volume = VolumeSlider(_config.Sound.Volume);
             }
             else if (action == setUndo)
             {

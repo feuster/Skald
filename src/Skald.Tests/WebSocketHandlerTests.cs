@@ -223,8 +223,8 @@ public sealed class WebSocketHandlerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(255, 0.375)]
-    [InlineData(51, 0.075)]     // user volume 51/255 = 20 %
+    [InlineData(255, 0.1961)]   // game volume 3 of 8 = -14.2 dB (Frotz)
+    [InlineData(128, 0.0624)]   // user setting about half: another -10 dB
     public async Task Web_Sherlock_SoundPlaysInBrowser(int userVolume, double expected)
     {
         // "wait until 6": Big Ben's six chimes = sound 17, volume 3 of 8, 6 repeats; sent to the browser as WAV, not played on the server

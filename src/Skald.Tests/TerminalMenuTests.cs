@@ -52,23 +52,43 @@ public sealed class TerminalMenuTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void Settings_SetVolume_DoesNotCrashAndIsSaved(string lang)
+    public void Settings_VolumeSlider_ArrowKeysAndSaved(string lang)
     {
+        _con.EmitAnsiSequences();   // to see the cursor hide/show sequences
         var (app, cfg, dirs) = App(lang);
-        Choose(1); _con.Input.PushTextWithEnter("300");   // out of range: rejected, asked again
-        _con.Input.PushTextWithEnter("128");
+        Choose(1);
+        foreach (var k in new[] { ConsoleKey.Home, ConsoleKey.LeftArrow,                   // 0, stays 0
+                                  ConsoleKey.UpArrow, ConsoleKey.UpArrow, ConsoleKey.UpArrow, ConsoleKey.UpArrow, ConsoleKey.UpArrow,   // 125
+                                  ConsoleKey.RightArrow, ConsoleKey.LeftArrow, ConsoleKey.RightArrow, ConsoleKey.Enter })                 // 130
+            _con.Input.PushKey(k);
         Choose(SettingsItems - 1);
         app.ShowSettings();
-        Assert.Equal(128, cfg.Sound.Volume);
-        Assert.Contains("0-255", _con.Output);              // the prompt text itself is shown, not parsed as markup
-        Assert.Equal(128, ConfigLoader.Load(dirs.DataPath).Sound.Volume);
+        Assert.Equal(130, cfg.Sound.Volume);
+        Assert.Contains("130/255", _con.Output);
+        Assert.True(_con.Output.IndexOf("\x1b[?25h") > _con.Output.IndexOf("\x1b[?25l") && _con.Output.Contains("\x1b[?25l"));   // cursor hidden behind the bar, shown again
+        Assert.Equal(130, ConfigLoader.Load(dirs.DataPath).Sound.Volume);
+    }
+
+    [Fact]
+    public void Settings_VolumeSlider_EndAndEscape()
+    {
+        var (app, cfg, _) = App("en");
+        cfg.Sound.Volume = 80;
+        Choose(1); _con.Input.PushKey(ConsoleKey.End); _con.Input.PushKey(ConsoleKey.Escape);   // Esc: old value stays
+        Choose(1); _con.Input.PushKey(ConsoleKey.End); _con.Input.PushKey(ConsoleKey.UpArrow); _con.Input.PushKey(ConsoleKey.Enter);
+        Choose(SettingsItems - 1);
+        app.ShowSettings();
+        Assert.Equal(255, cfg.Sound.Volume);   // End = 255, Up does not go past it
+        Assert.Contains("80/255", _con.Output);
     }
 
     [Theory]
     [InlineData(8, 255, 1.0)]
     [InlineData(8, 0, 0.0)]
-    [InlineData(4, 255, 0.5)]
-    [InlineData(255, 51, 0.2)]     // game asks loudest, user set 51/255
+    [InlineData(4, 255, 0.3162)]   // half the game volume = -10 dB, like Windows Frotz
+    [InlineData(2, 255, 0.1)]      // quarter = -20 dB
+    [InlineData(1, 255, 0.0316)]   // Frotz: -30 dB
+    [InlineData(255, 128, 0.3183)] // user setting about half = about -10 dB
     [InlineData(8, 999, 1.0)]      // out of range from a hand-edited config.json
     public void SoundVolume_ScaledByUserSetting(int game, int master, double expected) =>
         Assert.Equal(expected, Skald.Sound.SoundVolume.Of(game, master), 3);

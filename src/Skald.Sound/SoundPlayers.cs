@@ -21,11 +21,16 @@ file static class BleepHelper
 // ── Shared volume mapping ─────────────────────────────────────────────────────
 public static class SoundVolume
 {
-    /// <summary>Z-Machine Standard §9 / sound_effect: volume 1 (quietest) .. 8 (loudest), 255 = loudest.</summary>
-    public static double Of(int volume) => volume is >= 1 and <= 8 ? volume / 8.0 : 1.0;
+    /// <summary>Z-Machine Standard §9 / sound_effect: volume 1 (quietest) .. 8 (loudest), 255 = loudest.
+    /// Returns the linear amplitude (NAudio, afplay, HTML5 audio.volume), perceptually scaled like Windows Frotz.</summary>
+    public static double Of(int volume) => Loudness(volume is >= 1 and <= 8 ? volume / 8.0 : 1.0);
 
     /// <summary>Game volume scaled by the user's setting (config sound.volume, 0-255).</summary>
-    public static double Of(int volume, int master) => Of(volume) * Math.Clamp(master, 0, 255) / 255.0;
+    public static double Of(int volume, int master) => Of(volume) * Loudness(Math.Clamp(master, 0, 255) / 255.0);
+
+    /// <summary>Perceived loudness 0..1 -> amplitude: -10 dB per halving (Weber-Fechner; Frotz GetDecibelVolume),
+    /// i.e. amplitude = 10^(10*log2(x)/20) = x^(log2(10)/2). Half the setting sounds half as loud.</summary>
+    private static double Loudness(double x) => x <= 0 ? 0 : Math.Pow(x, Math.Log2(10) / 2);
 }
 
 #if WINDOWS

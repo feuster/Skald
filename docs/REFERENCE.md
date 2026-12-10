@@ -332,7 +332,7 @@ Nur zwei Infocom-Spiele haben Sampled-Sound: **TLH** (`.z3`, Release 219/221) un
 
 ```csharp
 SoundPlayerFactory.Create(BlorbResourceMap) → ISoundPlayer
-// Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke 1-8 -> v/8, mal config sound.volume/255 (SoundVolume.Of(v, master))
+// Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke logarithmisch wie Windows Frotz (-10 dB je Halbierung, Amplitude = x^(log2(10)/2)): Spiel 1-8 (x = v/8) mal config sound.volume (x = m/255), SoundVolume.Of(v, master)
 // Linux:   aplay via Process.Start() — aplay kann kein AIFF, daher vorher BlorbResourceMap.AiffToWav (WAV-Tempdatei)
 // macOS:   afplay -v {volume} "{path}" via Process.Start()
 // Web:     WebSoundPlayer (Skald.Web) statt Factory: Nachricht "sound" (SoundMessage: number, src = WAV-Data-URL nur beim

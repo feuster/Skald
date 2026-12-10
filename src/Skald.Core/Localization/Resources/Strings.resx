@@ -94,7 +94,8 @@
   <data name="Settings.On"             xml:space="preserve"><value>on</value></data>
   <data name="Settings.Off"            xml:space="preserve"><value>off</value></data>
   <data name="Settings.System"         xml:space="preserve"><value>(system)</value></data>
-  <data name="Settings.VolumePrompt"   xml:space="preserve"><value>Volume [0-255]:</value></data>
+  <data name="Settings.VolumePrompt"   xml:space="preserve"><value>Volume:</value></data>
+  <data name="Settings.VolumeHelp"     xml:space="preserve"><value>&#8592;/&#8594; &#177;5, &#8593;/&#8595; &#177;25, Home/End 0/255, Enter = OK, Esc = cancel</value></data>
   <data name="Settings.UndoPrompt"     xml:space="preserve"><value>Undo slots [0-200]:</value></data>
   <data name="Settings.LangSystem"     xml:space="preserve"><value>(system default)</value></data>
   <data name="Settings.ErrorPrompt"    xml:space="preserve"><value>Error level:</value></data>

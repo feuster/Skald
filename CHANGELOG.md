@@ -44,6 +44,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Terminal settings menu crashed when setting the volume or undo slots: the prompt text "[0-255]" was read as Spectre markup. Prompts, menu entries, game and save names (e.g. "Zork [r88].z5") are now shown literally
 - Unit tests for the terminal menus (settings, main menu, about, game choice, save/restore slots)
 - The volume setting (`sound.volume`, 0-255) had no effect; it now scales game sounds on Windows (NAudio) and macOS (afplay). The system beep stays unchanged, Linux (aplay) has no volume control. Default is now 255 (full volume). In the web client it scales the HTML5 Audio volume in the browser
+- Terminal settings: the volume is set with a slider (Left/Right +-5, Up/Down +-25, Home/End, Enter, Esc; cursor hidden while it is shown) instead of typing a number
+- Sound volume is perceptual (logarithmic, -10 dB per halving like Windows Frotz) instead of linear, for game volumes 1-8 and the volume setting; quiet game sounds were too loud before
 
 ---
 
