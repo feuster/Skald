@@ -222,19 +222,21 @@ public sealed class WebSocketHandlerTests : IDisposable
         Assert.All(new[] { "Endurance", "Dexterity", "Intelligence", "Compassion", "Luck" }, l => Assert.Equal(End("Strength"), End(l)));
     }
 
-    [Fact]
-    public async Task Web_Sherlock_SoundPlaysInBrowser()
+    [Theory]
+    [InlineData(255, 0.375)]
+    [InlineData(51, 0.075)]     // user volume 51/255 = 20 %
+    public async Task Web_Sherlock_SoundPlaysInBrowser(int userVolume, double expected)
     {
         // "wait until 6": Big Ben's six chimes = sound 17, volume 3 of 8, 6 repeats; sent to the browser as WAV, not played on the server
         if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "Sherlock.z5"))) return;
-        await using var c = await Client.Load(Opts(dir), "Sherlock");
+        await using var c = await Client.Load(new WebSocketHandlerOptions { GameDirectory = dir, SaveDirectory = _saveDir, SoundVolume = userVolume }, "Sherlock");
         await c.Until("input-request");
         await c.Send(new { type = "input", value = "\n" });   // title screen: any key
         await c.Until("input-request");
         await c.Send(new { type = "input", value = "wait until 6" });
         var snd = await c.Until("sound");
         Assert.Equal(17, snd.GetProperty("number").GetInt32());
-        Assert.Equal(0.375, snd.GetProperty("volume").GetDouble());
+        Assert.Equal(expected, snd.GetProperty("volume").GetDouble(), 3);
         Assert.Equal(6, snd.GetProperty("repeats").GetInt32());
         Assert.StartsWith("data:audio/wav;base64,UklGR", snd.GetProperty("src").GetString());   // "RIFF"
     }

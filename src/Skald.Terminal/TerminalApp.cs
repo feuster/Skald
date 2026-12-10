@@ -489,7 +489,7 @@ public sealed class TerminalApp
                     if (v6Blorb.IsOk)
                     {
                         gm.SetBlorbResources(v6Blorb.Value!);
-                        if (_config.Sound.Enabled) gm.SetSoundPlayer(SoundPlayerFactory.Create(v6Blorb.Value!));
+                        if (_config.Sound.Enabled) gm.SetSoundPlayer(SoundPlayerFactory.Create(v6Blorb.Value!, _config.Sound.Volume));
                     }
                 }
                 var gBoot = gm.Boot(storyData);
@@ -528,7 +528,7 @@ public sealed class TerminalApp
             var blorb = BlorbResourceMap.Load(blorbPath);
             if (blorb.IsOk)
             {
-                var player  = SoundPlayerFactory.Create(blorb.Value!);
+                var player  = SoundPlayerFactory.Create(blorb.Value!, _config.Sound.Volume);
                 var release = storyData.Length > 3
                     ? (ushort)((storyData[2] << 8) | storyData[3])
                     : (ushort)0;

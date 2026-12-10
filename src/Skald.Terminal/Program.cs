@@ -105,6 +105,7 @@ if (webMode)
         SaveDirectory   = dirs.SavePath,
         AllowGameColors = config.AllowGameColors,
         Scaler          = config.Graphics.Scaler,
+        SoundVolume     = config.Sound.Volume,
         Localizer       = localizer,
     };
 

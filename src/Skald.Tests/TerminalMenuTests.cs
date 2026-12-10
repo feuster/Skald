@@ -65,6 +65,15 @@ public sealed class TerminalMenuTests : IDisposable
     }
 
     [Theory]
+    [InlineData(8, 255, 1.0)]
+    [InlineData(8, 0, 0.0)]
+    [InlineData(4, 255, 0.5)]
+    [InlineData(255, 51, 0.2)]     // game asks loudest, user set 51/255
+    [InlineData(8, 999, 1.0)]      // out of range from a hand-edited config.json
+    public void SoundVolume_ScaledByUserSetting(int game, int master, double expected) =>
+        Assert.Equal(expected, Skald.Sound.SoundVolume.Of(game, master), 3);
+
+    [Theory]
     [InlineData("en")]
     [InlineData("de")]
     public void Settings_SetUndoSlots(string lang)
@@ -124,7 +133,7 @@ public sealed class TerminalMenuTests : IDisposable
     {
         var (app, _, _) = App("en");
         Choose(1); _con.Input.PushTextWithEnter("my slot");   // "+ new slot"
-        Assert.Equal("my slot", app.PickSaveSlot([("a", DateTime.Now)]).Replace('_', ' '));
+        Assert.Equal("my slot", app.PickSaveSlot([("a", DateTime.Now)])?.Replace('_', ' '));
         Choose(2);                                               // "x cancel"
         Assert.Null(app.PickSaveSlot([("a", DateTime.Now)]));
     }

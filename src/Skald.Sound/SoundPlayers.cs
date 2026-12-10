@@ -23,6 +23,9 @@ public static class SoundVolume
 {
     /// <summary>Z-Machine Standard §9 / sound_effect: volume 1 (quietest) .. 8 (loudest), 255 = loudest.</summary>
     public static double Of(int volume) => volume is >= 1 and <= 8 ? volume / 8.0 : 1.0;
+
+    /// <summary>Game volume scaled by the user's setting (config sound.volume, 0-255).</summary>
+    public static double Of(int volume, int master) => Of(volume) * Math.Clamp(master, 0, 255) / 255.0;
 }
 
 #if WINDOWS
@@ -62,7 +65,8 @@ internal sealed class WindowsSoundPlayer : ISoundPlayer
     private DateTime                  _playingUntil = DateTime.MinValue;
 
     public bool IsTlhMode { get; set; }
-    public WindowsSoundPlayer(BlorbResourceMap resources) => _resources = resources;
+    private readonly int              _master;
+    public WindowsSoundPlayer(BlorbResourceMap resources, int master) { _resources = resources; _master = master; }
     public bool IsAvailable => true;
 
     public Result Play(int number, int volume, int repeats)
@@ -91,7 +95,7 @@ internal sealed class WindowsSoundPlayer : ISoundPlayer
                 if (wav is null) return Result.Fail("Sound: unsupported AIFF format");
                 var reader = new LoopStream(new NAudio.Wave.WaveFileReader(new System.IO.MemoryStream(wav)), repeats == 255 ? 0 : Math.Max(1, repeats));
                 var output = new NAudio.Wave.WaveOutEvent();
-                output.Volume = (float)SoundVolume.Of(volume);
+                output.Volume = (float)SoundVolume.Of(volume, _master);
                 output.Init(reader);
                 output.Play();
                 _currentReader = reader;
@@ -217,7 +221,8 @@ internal sealed class MacSoundPlayer : ISoundPlayer
     private DateTime                            _playingUntil = DateTime.MinValue;
 
     public bool IsTlhMode { get; set; }
-    public MacSoundPlayer(BlorbResourceMap resources) => _resources = resources;
+    private readonly int                        _master;
+    public MacSoundPlayer(BlorbResourceMap resources, int master) { _resources = resources; _master = master; }
     public bool IsAvailable => true;
 
     public Result Play(int number, int volume, int repeats)
@@ -244,7 +249,7 @@ internal sealed class MacSoundPlayer : ISoundPlayer
                     System.IO.Path.GetRandomFileName() + ".aiff");
                 System.IO.File.WriteAllBytes(tmp, aiff);
                 _lastTmpPath = tmp;
-                var vol  = SoundVolume.Of(volume).ToString("F2",
+                var vol  = SoundVolume.Of(volume, _master).ToString("F2",
                     System.Globalization.CultureInfo.InvariantCulture);
                 // afplay -r N repeats the file N times; 255 = indefinite in Z-Machine
                 // spec, so cap at a large number rather than passing 255 directly.

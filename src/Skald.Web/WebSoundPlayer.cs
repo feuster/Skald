@@ -7,7 +7,7 @@ namespace Skald.Web;
 /// Plays Blorb sounds in the player's browser instead of on the server: each sound goes once as a WAV data URL
 /// (<see cref="BlorbResourceMap.AiffToWav"/>), afterwards only play/stop commands (<see cref="SoundMessage"/>).
 /// </summary>
-internal sealed class WebSoundPlayer(BlorbResourceMap resources, WebSocketIO io) : ISoundPlayer
+internal sealed class WebSoundPlayer(BlorbResourceMap resources, WebSocketIO io, int master = 255) : ISoundPlayer
 {
     private readonly HashSet<int> _sent = [];
     private DateTime _playingUntil = DateTime.MinValue;
@@ -38,7 +38,7 @@ internal sealed class WebSoundPlayer(BlorbResourceMap resources, WebSocketIO io)
             if (wait.TotalMilliseconds > 0 && wait.TotalSeconds < 10) Thread.Sleep(wait);
             _playingUntil = seconds > 0 ? DateTime.UtcNow.AddSeconds(seconds) : DateTime.MinValue;
         }
-        try { io.SendSound(new SoundMessage(number, src, SoundVolume.Of(volume), repeats, false)); }
+        try { io.SendSound(new SoundMessage(number, src, SoundVolume.Of(volume, master), repeats, false)); }
         catch (Exception ex) { return Result.Fail(ex.Message); }
         if (src is not null) _sent.Add(number);
         return Result.Ok();

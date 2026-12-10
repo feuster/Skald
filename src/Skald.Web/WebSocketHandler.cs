@@ -177,7 +177,7 @@ public sealed class WebSocketHandler
             var blorb = BlorbResourceMap.Load(blorbPath);
             if (blorb.IsOk)
             {
-                var player  = new WebSoundPlayer(blorb.Value!, io);   // plays in the browser, not on the server
+                var player  = new WebSoundPlayer(blorb.Value!, io, _opts.SoundVolume);   // plays in the browser, not on the server
                 var release = storyData.Length > 3
                     ? (ushort)((storyData[2] << 8) | storyData[3])
                     : (ushort)0;
@@ -405,6 +405,8 @@ public sealed class WebSocketHandlerOptions
     public bool      AllowGameColors     { get; init; } = true;
     /// <summary>Mirrors GraphicsConfig.Scaler: pixel-art scaler for V6 pictures (SharpScaler family id, "off" = none).</summary>
     public string    Scaler              { get; init; } = "off";
+    /// <summary>Mirrors SoundConfig.Volume (0-255): scales the HTML5 Audio volume (0.0-1.0) in the browser.</summary>
+    public int       SoundVolume         { get; init; } = 255;
     /// <summary>Localizer for UI strings (error messages, dialog prompts).</summary>
     public ILocalizer Localizer          { get; init; } = NullLocalizer.Instance;
 }

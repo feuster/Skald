@@ -105,5 +105,5 @@ public sealed class SoundConfig
     public bool Enabled { get; set; } = true;
 
     [JsonPropertyName("volume")]
-    public int Volume { get; set; } = 80;
+    public int Volume { get; set; } = 255;   // 0-255, scales sound effects (not the system beep)
 }

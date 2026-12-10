@@ -88,7 +88,7 @@ Geladen aus `DATA/config.json`.
   "undoSlots": 50,
   "expandAbbreviations": false,
   "allowGameColors": true,
-  "sound": { "enabled": true, "volume": 80 },
+  "sound": { "enabled": true, "volume": 255 },   // volume 0-255 skaliert Sound-Effekte (NAudio/afplay/Browser), nicht den System-Piepton; aplay (Linux) ignoriert ihn
   "graphics": { "mode": "auto", "sixelColorLevels": 6, "scaler": "off", "frameOverlay": true }
 }
 ```
@@ -332,11 +332,11 @@ Nur zwei Infocom-Spiele haben Sampled-Sound: **TLH** (`.z3`, Release 219/221) un
 
 ```csharp
 SoundPlayerFactory.Create(BlorbResourceMap) → ISoundPlayer
-// Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke 1-8 -> v/8
+// Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke 1-8 -> v/8, mal config sound.volume/255 (SoundVolume.Of(v, master))
 // Linux:   aplay via Process.Start() — aplay kann kein AIFF, daher vorher BlorbResourceMap.AiffToWav (WAV-Tempdatei)
 // macOS:   afplay -v {volume} "{path}" via Process.Start()
 // Web:     WebSoundPlayer (Skald.Web) statt Factory: Nachricht "sound" (SoundMessage: number, src = WAV-Data-URL nur beim
-//          ersten Abspielen je Nummer, volume 0..1, repeats, stop) -> Browser spielt per HTML5 Audio, Wiederholungen per 'ended'
+//          ersten Abspielen je Nummer, volume 0..1 inkl. sound.volume/255 -> audio.volume, repeats, stop) -> Browser spielt per HTML5 Audio, Wiederholungen per 'ended'
 ```
 
 **TLH IsTlhMode:** Release 219 oder 221 → `player.IsTlhMode = true`.
