@@ -1930,7 +1930,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
 
         wb!.Merged = Skald.Sound.ImageCompositor.Over(scaledLayer, wb.Merged);
         wb.NativeLayers.Add(nativeLayer);
-        wb.Seq = ++_drawSeq;
+        // Replay keeps the stacking order: a repainted banner (window 7) must stay below the compass of window 1 drawn after it.
+        if (!(_isReplayingWindow7 && !needsFresh)) wb.Seq = ++_drawSeq;
         if (IoTrace.Enabled) IoTrace.Log($"WindowBuffer win={window} merged key=({col},{row}) {wb.Merged.Width}x{wb.Merged.Height}px seq={wb.Seq}");
         return wb;
     }

@@ -186,6 +186,23 @@ public sealed class SixelEncoderTests
     }
 
     [Fact]
+    public void Encode_ManyColours_KeepsMostFrequentColoursExact()
+    {
+        // 300 distinct greys once each + a dominant brown (120,48,0): no coarse cube, brown stays exact, <= 256 registers.
+        var w = 400;
+        var pixels = new byte[w * 4];
+        for (var x = 0; x < w; x++)
+        {
+            var (r, g, b) = x < 300 ? ((byte)(x * 255 / 299), (byte)(x * 255 / 299), (byte)(x % 7)) : ((byte)120, (byte)48, (byte)0);
+            pixels[x * 4] = r; pixels[x * 4 + 1] = g; pixels[x * 4 + 2] = b; pixels[x * 4 + 3] = 255;
+        }
+        var sixel = SixelEncoder.Encode(new PngDecoder.PngImage(w, 1, pixels));
+
+        Assert.Contains(";2;47;19;0", sixel);   // 120,48,0 in percent
+        Assert.InRange(System.Text.RegularExpressions.Regex.Matches(sixel, @"#\d+;2;").Count, 2, SixelEncoder.MaxRegisters);
+    }
+
+    [Fact]
     public void Encode_FewColours_UsesExactPalette()
     {
         var img = SolidImage(1, 1, 181, 181, 181);

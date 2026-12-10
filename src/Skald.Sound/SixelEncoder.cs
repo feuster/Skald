@@ -58,7 +58,10 @@ public static class SixelEncoder
                 var (r0, g0, b0, a0) = img.GetPixel(x0, y0);
                 if (a0 >= AlphaThreshold) exact.Add((r0 << 16) | (g0 << 8) | b0);
             }
-        var useExact = exactPalette && exact.Count <= MaxExactColours;
+        // Too many colours for an exact palette (smoothed art composed with icons): map onto the most frequent colours
+        // instead of the coarse cube, which shifted whole banners to a few wrong tones (ZorkZero Kitchen: 11 cube colours).
+        var popular = exactPalette && exact.Count > MaxExactColours ? PopularColourMap(img) : null;
+        var useExact = exactPalette;
 
         for (var y = 0; y < height; y++)
         {
@@ -68,7 +71,8 @@ public static class SixelEncoder
                 var (r, g, b, a) = img.GetPixel(x, y);
                 if (a < AlphaThreshold) { cubeIndex[i] = -1; continue; }
 
-                var cube = useExact ? ((r << 16) | (g << 8) | b) : ToCubeIndex(r, g, b, levelsPerChannel);
+                var rgb = (r << 16) | (g << 8) | b;
+                var cube = popular is not null ? popular[rgb] : useExact ? rgb : ToCubeIndex(r, g, b, levelsPerChannel);
                 cubeIndex[i] = cube;
                 if (!registerOf.ContainsKey(cube))
                 {
@@ -129,6 +133,37 @@ public static class SixelEncoder
 
         sb.Append("\x1b\\");
         return sb.ToString();
+    }
+
+    /// <summary>Maximum number of Sixel colour registers used for a many-colour image (common terminal limit).</summary>
+    public const int MaxRegisters = 256;
+
+    /// <summary>Maps every opaque colour of the image to the nearest of its <see cref="MaxRegisters"/> most frequent colours.</summary>
+    private static Dictionary<int, int> PopularColourMap(PngDecoder.PngImage img)
+    {
+        var count = new Dictionary<int, int>();
+        for (var y = 0; y < img.Height; y++)
+            for (var x = 0; x < img.Width; x++)
+            {
+                var (r, g, b, a) = img.GetPixel(x, y);
+                if (a < AlphaThreshold) continue;
+                var rgb = (r << 16) | (g << 8) | b;
+                count[rgb] = count.GetValueOrDefault(rgb) + 1;
+            }
+        var palette = count.OrderByDescending(kv => kv.Value).Take(MaxRegisters).Select(kv => kv.Key).ToArray();
+        var map = new Dictionary<int, int>(count.Count);
+        foreach (var rgb in count.Keys)
+        {
+            int best = palette[0], bestD = int.MaxValue;
+            foreach (var p in palette)
+            {
+                int dr = ((rgb >> 16) & 255) - ((p >> 16) & 255), dg = ((rgb >> 8) & 255) - ((p >> 8) & 255), db = (rgb & 255) - (p & 255);
+                var d = dr * dr + dg * dg + db * db;
+                if (d < bestD) { bestD = d; best = p; if (d == 0) break; }
+            }
+            map[rgb] = best;
+        }
+        return map;
     }
 
     // ── Colour cube quantisation ────────────────────────────────────────────
