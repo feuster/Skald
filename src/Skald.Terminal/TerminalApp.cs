@@ -1340,6 +1340,9 @@ public class TerminalIO : IZMachineIO
     /// <summary>v6 hook: width of one text cell in pixels (0 = unknown, erase_line then always clears to the end of the line).</summary>
     protected virtual int EraseLineCellPixels => 0;
 
+    /// <summary>v6 hook: cells [col, col+count) of <paramref name="row"/> were cleared by erase_line.</summary>
+    protected virtual void OnEraseLine(int row, int col, int count) { }
+
     public void EraseLine(int pixels)
     {
         try
@@ -1347,6 +1350,7 @@ public class TerminalIO : IZMachineIO
             var col = Console.CursorLeft;
             var rem = Math.Max(0, ScreenWidth - col);
             if (pixels > 1 && EraseLineCellPixels > 0) rem = Math.Min(rem, (pixels + EraseLineCellPixels - 1) / EraseLineCellPixels);   // v6: erase_line <pixels> clears only that width (Journey menu columns)
+            OnEraseLine(Console.CursorTop, col, rem);
             // Hintergrund weiss (Z-Farbe 9): erase_line zeichnet in Frotz eine helle Linie -> hier als duenne Linie (Journey-Rahmen)
             if (rem > 0) { if (_lastSetBgIndex == 9 && FrameCaptureEnabled) { for (var q = 0; q < rem; q++) CaptureFrameGlyph(Console.CursorTop, col + q, '─'); Console.Write(new string(' ', rem)); } else Console.Write(new string(_lastSetBgIndex == 9 ? '─' : ' ', rem)); }
             Console.SetCursorPosition(col, Console.CursorTop);

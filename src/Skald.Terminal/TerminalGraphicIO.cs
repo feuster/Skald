@@ -109,8 +109,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // (X+Width), not the screen width: RM=490 in an 822px window ends the text at px 402, left of the side picture.
         if (GetWindowTextRightEdgeCol(0) is int declaredRight)
             rightAdjusted = Math.Max(1, Math.Min(rightAdjusted, declaredRight));
-        // Shogun (WinFrotz comparison): the game resets set_margins to (2,2) after the first prompt, but WinFrotz keeps wrapping at the side picture; never let text run under the top-anchored picture.
-        if (_marginPicture is { } marginPic && marginPic.X > 1)
+        // Shogun (WinFrotz comparison): the game resets set_margins to (2,2) (newline interrupt), but WinFrotz keeps wrapping at the side
+        // picture on the rows beside it; rows below the (scrolled) picture use the full width.
+        var curRow = IoTrace.SafeCursorTop();
+        if (_marginPicture is { } marginPic && marginPic.X > 1 && curRow >= _marginPicTop && curRow <= _marginPicBottom)
             {
             // marginPic.X is relative to window 0 (X=457 in a window starting at X=93); the text must end left of the picture's absolute edge.
             var win0X = _layout is not null && Array.Find(_layout, lw => lw.Window == 0) is { } w0 ? w0.X : 1;
@@ -170,7 +172,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_activeWindow != 0) return;
         if (TryManualScrollWindow0()) return;
         // Bug #99: cursor did not advance => terminal scrolled 1 line, shifting used rows up
-        if (_rowBeforeBreak >= 0 && IoTrace.SafeCursorTop() == _rowBeforeBreak && _maxWin0Row >= 0) _maxWin0Row--;
+        var scrolled = _rowBeforeBreak >= 0 && IoTrace.SafeCursorTop() == _rowBeforeBreak;
+        if (scrolled && _maxWin0Row >= 0) _maxWin0Row--;
+        if (scrolled && _marginPicture is not null && --_marginPicBottom < GetWindowOrigin(0).row) _marginPicture = null;   // scrolled out completely
+        if (scrolled) _marginPicTop--;
         // Bug #98: after a line break the cursor row is still EMPTY; last used row is one above.
         _textSincePicture = true; _maxWin0Row = Math.Max(_maxWin0Row, IoTrace.SafeCursorTop() - (_prevLineCol > 0 ? 1 : 0)); if (IoTrace.Enabled) IoTrace.Log($"AfterLineBreak maxRow={_maxWin0Row} cur={IoTrace.SafeCursorTop()} prevCol={_prevLineCol}");
         var row = IoTrace.SafeCursorTop();
@@ -290,8 +295,11 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             sb.Append($"\x1b[48;2;{br};{bg2};{bb}m");
             for (var row = fromRow; row <= toRow; row++)
             {
+                // default end (window edge): never paint over the margin picture beside the text
+                var n = endCol is null ? RepaintEndCol(row, edge) - startCol : count;
+                if (n <= 0) continue;
                 sb.Append($"\x1b[{row + 1};{startCol + 1}H");
-                sb.Append(spaces);
+                sb.Append(n == count ? spaces : spaces[..n]);
             }
             sb.Append($"\x1b[{curRow + 1};{curCol + 1}H");
             Console.Write(sb.ToString());
@@ -406,6 +414,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
     // Shogun: top-anchored window-0 picture in the right text margin (x>0, y=0). BeforeBlockingRead repaints the
     // margin strip with the game bg, so the picture is replayed after that (like the window-7 frame pieces).
     private (int PicNum, byte[] Png, int X, int Y)? _marginPicture;
+    // Screen rows the margin picture covers now; like WinFrotz it scrolls up with the text (shifted in AfterLineBreak) and is forgotten once gone.
+    private int _marginPicTop = -1, _marginPicBottom = -1, _marginPicCol = -1, _marginPicEnd = -1;
+    /// <summary>Right end (exclusive) for bg repaints on <paramref name="row"/>: stops at the margin picture so it is not overwritten.</summary>
+    private int RepaintEndCol(int row, int end) => _marginPicture is not null && row >= _marginPicTop && row <= _marginPicBottom ? Math.Min(end, _marginPicCol) : end;
     // Window-7 frame pieces are composed+sent ONCE when the game leaves window 7 or blocks for input
     // (WinFrotz shows only the final frame; drawing each piece at once flashed the old pillars before the stone pattern).
     private WindowPictureBuffer? _pendingWin7Wb;
@@ -845,7 +857,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
             // Arthur: keep the window-3 message bar row (below the scroll region) untouched.
             if (_scrollRegionBottomRow is int sBot && sBot < Console.WindowHeight) lastRow = Math.Max(sTop, sBot - 1);
             PaintWindow0Rows(sTop, lastRow, 0, GetWindowRawOriginCol(0));
-            PaintWindow0Rows(sTop, lastRow, rEdge, Math.Max(rEdge, ScreenWidth));
+            for (var r = sTop; r <= lastRow; r++)   // rows beside the margin picture: its last column may reach into the strip
+                PaintWindow0Rows(r, r, RepaintEndCol(r, int.MaxValue) == int.MaxValue ? rEdge : Math.Max(rEdge, _marginPicEnd), Math.Max(rEdge, ScreenWidth));
             _outsideFilledHex = null; FillOutsideGameArea();   // Randstreifen rechts vom Spielbereich: Scroll nach fettem Text hinterliess einen Streifen in Fremdfarbe
             // Bug #98: rows below the prompt were never written -> terminal default grey (204); paint game bg.
             // Rows below the prompt may already hold text of another window (Shogun menu: RESTORE/QUIT below the cursor row) -> never blank those cells, only paint around the existing text.
@@ -860,8 +873,9 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                     var seg = line.Length > c0 ? line.Substring(c0, Math.Min(rEdge, line.Length) - c0) : "";
                     var first = seg.Length - seg.TrimStart().Length;
                     var lastEnd = seg.TrimEnd().Length;
-                    if (seg.Trim().Length == 0) PaintWindow0Rows(r, r, c0, rEdge);
-                    else { PaintWindow0Rows(r, r, c0, c0 + first); PaintWindow0Rows(r, r, c0 + lastEnd, rEdge); }
+                    var e = RepaintEndCol(r, rEdge);
+                    if (seg.Trim().Length == 0) PaintWindow0Rows(r, r, c0, e);
+                    else { PaintWindow0Rows(r, r, c0, Math.Min(e, c0 + first)); if (c0 + lastEnd < e) PaintWindow0Rows(r, r, c0 + lastEnd, e); }
                 }
             }
         }
@@ -894,7 +908,6 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 DrawPicture(picNum, pngData, x, y);
             }
             FlushPendingWin7();
-            if (_marginPicture is { } mp) { _activeWindow = 0; DrawPicture(mp.PicNum, mp.Png, mp.X, mp.Y); }
             _paletteDirty = false;
         }
         finally
@@ -1222,12 +1235,18 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (insetTop) { _column = 0; _maxWin0Row = -1; }
         return true;
     }
+    // Shogun status line: erase_line clears leftovers like '; course west' -> drop them from the replay history too, but keep 'Moves:' beyond the erased width.
+    protected override void OnEraseLine(int row, int col, int count)
+    {
+        if (_activeWindow == 1 && _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < col + count && e.Col + e.Text.Length > col) > 0) _bar1Rows.Remove(row);
+    }
+
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");
         if (window is -1 or -2 or 1) ResetFrameOverlay();
         if (window is -1 or -2) { _win0Chunks.Clear(); _marginPicture = null; _savedWin0Row = -1; _screenTopRow = null; _canvas = null; _windowBuffers.Clear(); _sideFlowColStart = -1; _maxWin0Row = -1; _lastPicRows = 0; _textSincePicture = false; _window1TextHistory.Clear(); _window7History.Clear(); }   // Vollbild-Clear (z.B. Restart): alte Banner-Historie nicht erneut zeichnen
-        else if (window >= 0) { _windowBuffers.Remove(window); if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
+        else if (window >= 0) { _windowBuffers.Remove(window); if (window == 0) _marginPicture = null; if (window == 1) { _window1TextHistory.Clear(); _bar1Rows.Clear(); } }
         base.EraseWindow(window);
         if (window == 7 && IsShogun && !Console.IsOutputRedirected)   // WinFrotz: erase_window 7 (full-screen picture window) wipes the old title picture; sixels stay until cells are overwritten
         {
@@ -1309,7 +1328,6 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_activeWindow == 3 && row >= 0 && col >= 0 && !string.IsNullOrEmpty(chunk) && !Console.IsOutputRedirected) PaintMessageBar(row, col, chunk);
         if (_activeWindow == 0 && bg.Hex is not null && bg.Hex != _win0BgHex) { _win0BgHex = bg.Hex; FillOutsideGameArea(); }
         if (_activeWindow != 1 || row < 0 || col < 0 || string.IsNullOrEmpty(chunk)) return;
-        if (IsShogun && col == GetWindowOrigin(1).col && _window1TextHistory.RemoveAll(e => e.Row == row && e.Col > col) > 0) _bar1Rows.Remove(row);   // Shogun: status text restarting at the line start replaces the old line (WinFrotz shows no leftovers like '; course west')
         var newEnd = col + chunk.Length;
         _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < newEnd && (e.Col + e.Text.Length) > col);
         _window1TextHistory.Add((row, col, chunk, style, fg, bg));
@@ -1595,6 +1613,7 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
                 var preDrawCur = topAnchoredDraw ? (Left: IoTrace.SafeCursorLeft(), Top: IoTrace.SafeCursorTop()) : (Left: -1, Top: -1);
                 var (targetCol, targetRow) = PositionCursor(x, y);
                 var scaled = ApplyPictureScale(img);
+                if (topAnchoredDraw && !_isReplayingWindow7) { _marginPicTop = targetRow; _marginPicBottom = targetRow + (scaled.Height + FontPixelHeight - 1) / FontPixelHeight - 1; _marginPicCol = targetCol; _marginPicEnd = targetCol + (scaled.Width + FontPixelWidth - 1) / FontPixelWidth; }
                 // Bug #121: frame pieces (windows 1/7) keep their sub-cell pixel position: x/y were floored to whole cells (pillar y=118 -> row 5 = 100px, 17px too high vs WinFrotz). Pad transparent px top/left instead.
                 // Bug #123: windows 2-7 were quantised to whole cells INDEPENDENTLY (banner hole vs room picture, up to 1 cell off each way -> grey gap left of the Arthur room picture). Use the absolute device-pixel position (window origin + x/y), floor to a cell and pad the remainder as transparent px so relative placement is pixel-exact.
                 if (_activeWindow is >= 2 and <= 7 && x > 0 && y > 0 && _layout is not null && Array.Find(_layout, w => w.Window == _activeWindow) is { } lw)
