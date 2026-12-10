@@ -138,7 +138,7 @@ Notes for individual games (keys, quirks): [docs/GAMES.md](docs/GAMES.md).
 Start with `Skald --web`, then open `http://localhost:5000/play` (the console shows the address,
 including the LAN address for other devices). Choose a game and play with the keyboard; the toolbar
 offers save, restore, restart and settings (font size, theme, language, picture scaler).
-Sound is played on the computer running Skald, not in the browser.
+Sound is played in the browser (HTML5 audio), so it is also heard on another computer or phone.
 
 The server also offers a small HTTP API (all `GET`): `/games` (game ids), `/cover?game=<id>` (title
 picture), `/gameinfo?game=<id>` (title and release), `/saves` (all saved games) and `/saves/<game>` (slots of one game), `/about`,

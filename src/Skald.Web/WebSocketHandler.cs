@@ -177,7 +177,7 @@ public sealed class WebSocketHandler
             var blorb = BlorbResourceMap.Load(blorbPath);
             if (blorb.IsOk)
             {
-                var player  = SoundPlayerFactory.Create(blorb.Value!);
+                var player  = new WebSoundPlayer(blorb.Value!, io);   // plays in the browser, not on the server
                 var release = storyData.Length > 3
                     ? (ushort)((storyData[2] << 8) | storyData[3])
                     : (ushort)0;

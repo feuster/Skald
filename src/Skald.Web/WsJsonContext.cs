@@ -21,6 +21,7 @@ namespace Skald.Web;
 [JsonSerializable(typeof(GfxOpsMessage))]
 [JsonSerializable(typeof(PictureMessage))]
 [JsonSerializable(typeof(UpperWindowMessage))]
+[JsonSerializable(typeof(SoundMessage))]
 [JsonSerializable(typeof(ClientMessage))]
 [JsonSerializable(typeof(InputMessage))]
 [JsonSerializable(typeof(DialogResponseMessage))]

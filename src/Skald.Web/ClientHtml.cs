@@ -537,6 +537,31 @@ function startGame(id) {
 function send(o) { if (ws&&ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify(o)); }
 
 // ── Message handling ──────────────────────────────────────────────────────
+// Sound effects (Blorb AIFF as WAV data URL, sent once per number): HTML5 Audio; repeats via 'ended'; 1/2 = beeps (WebAudio)
+const sounds = {}; let audioCtx = null;
+function beep(n) {
+  try {
+    audioCtx = audioCtx || new AudioContext();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = n === 1 ? 440 : 880; g.gain.value = 0.2;
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.12);
+  } catch (e) { }
+}
+function playSound(m) {
+  let a = sounds[m.number];
+  if (m.stop) { if (a) { a.left = 0; a.pause(); } return; }
+  if (!a && !m.src) { if (m.number <= 2) beep(m.number); return; }
+  if (m.src) {   // first play in this session (a new game sends its sounds again)
+    if (a) { a.left = 0; a.pause(); }
+    a = sounds[m.number] = new Audio(m.src);
+    a.addEventListener('ended', () => { if (a.left !== 0 && --a.left !== 0) { a.currentTime = 0; a.play().catch(() => {}); } });
+  }
+  for (const k in sounds) if (sounds[k] !== a) { sounds[k].left = 0; sounds[k].pause(); }   // one sample at a time, like Frotz
+  a.volume = Math.min(1, Math.max(0, m.volume));
+  a.left = m.repeats === 255 ? -1 : Math.max(1, m.repeats);   // -1 = forever
+  a.currentTime = 0; a.play().catch(() => {});
+}
+
 function handleMsg(m) {
   switch(m.type) {
     case 'game-output':  appendGameOutput(m); break;
@@ -550,6 +575,7 @@ function handleMsg(m) {
     case 'game-ended':   gameEnded=true; break;
     case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
     case 'theme-update': applyExternalTheme(m.css||''); break;
+    case 'sound':        playSound(m); break;
   }
 }
 

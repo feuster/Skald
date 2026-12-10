@@ -16,6 +16,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(GfxOpsMessage),        "gfx")]
 [JsonDerivedType(typeof(PictureMessage),       "picture")]
 [JsonDerivedType(typeof(UpperWindowMessage),   "upper-window")]
+[JsonDerivedType(typeof(SoundMessage),         "sound")]
 public abstract record ServerMessage;
 
 public sealed record GameOutputMessage(
@@ -65,6 +66,10 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
 /// <summary>Inline picture in the text flow (Magnetic Scrolls), Src = data URL.</summary>
 public sealed record PictureMessage(string Src) : ServerMessage;
+
+/// <summary>Sound effect played in the browser (HTML5 Audio). <c>Src</c> = WAV data URL, sent only the first time a number is
+/// played (the client keeps it); Volume 0..1; Repeats 255 = forever; Stop = stop this number. Numbers 1/2 without Src = beeps.</summary>
+public sealed record SoundMessage(int Number, string? Src, double Volume, int Repeats, bool Stop) : ServerMessage;
 
 /// <summary>Upper window (window 1) of a V4+ text game: fixed-pitch rows; <c>Reverse</c> marks reverse-video cells with '1'.</summary>
 public sealed record UpperWindowMessage(string[] Lines, string[] Reverse, string[] Attrs, string[] Palette) : ServerMessage;

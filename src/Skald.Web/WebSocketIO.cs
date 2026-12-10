@@ -295,6 +295,9 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
         finally { _sendLock.Release(); }
     }
 
+    /// <summary>Sends a sound command after the pending output, so the text that triggers a sound is shown first.</summary>
+    public void SendSound(SoundMessage msg) { FlushPending(); SendMessage(msg).GetAwaiter().GetResult(); }
+
     public async Task SendError(string text, CancellationToken ct = default) =>
         await SendMessage(new ErrorMessage(text), ct);
 

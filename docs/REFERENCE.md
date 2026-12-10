@@ -335,6 +335,8 @@ SoundPlayerFactory.Create(BlorbResourceMap) → ISoundPlayer
 // Windows: AiffToWav + NAudio WaveFileReader (LoopStream fuer Wiederholungen) + WaveOutEvent; Lautstaerke 1-8 -> v/8
 // Linux:   aplay via Process.Start() — aplay kann kein AIFF, daher vorher BlorbResourceMap.AiffToWav (WAV-Tempdatei)
 // macOS:   afplay -v {volume} "{path}" via Process.Start()
+// Web:     WebSoundPlayer (Skald.Web) statt Factory: Nachricht "sound" (SoundMessage: number, src = WAV-Data-URL nur beim
+//          ersten Abspielen je Nummer, volume 0..1, repeats, stop) -> Browser spielt per HTML5 Audio, Wiederholungen per 'ended'
 ```
 
 **TLH IsTlhMode:** Release 219 oder 221 → `player.IsTlhMode = true`.

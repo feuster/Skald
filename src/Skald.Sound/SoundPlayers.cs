@@ -19,7 +19,7 @@ file static class BleepHelper
 }
 
 // ── Shared volume mapping ─────────────────────────────────────────────────────
-file static class SoundVolume
+public static class SoundVolume
 {
     /// <summary>Z-Machine Standard §9 / sound_effect: volume 1 (quietest) .. 8 (loudest), 255 = loudest.</summary>
     public static double Of(int volume) => volume is >= 1 and <= 8 ? volume / 8.0 : 1.0;
