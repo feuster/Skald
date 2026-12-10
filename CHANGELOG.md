@@ -40,6 +40,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Licensing: binaries and setups are distributed under GPL-3.0-or-later (`LICENSING.md`, `COPYING`); Skald's own source stays MIT. The setups include the licence files and show GPLv3 in the licence dialog
 - Story/companion file handling of the `GAME` folder in one place (`GameLibrary`), with unit tests
 
+### Fixed
+- Terminal settings menu crashed when setting the volume or undo slots: the prompt text "[0-255]" was read as Spectre markup. Prompts, menu entries, game and save names (e.g. "Zork [r88].z5") are now shown literally
+- Unit tests for the terminal menus (settings, main menu, about, game choice, save/restore slots)
+
 ---
 
 ## [1.2.0] — 2026-12-09

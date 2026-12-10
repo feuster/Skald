@@ -89,9 +89,12 @@ public sealed class TerminalApp
         }
     }
 
+    /// <summary>Waits for a key in the menus. Through Spectre's input (also Console.ReadKey), so tests can drive the menus with a TestConsole.</summary>
+    private static ConsoleKeyInfo MenuKey() => AnsiConsole.Console.Input.ReadKey(intercept: true) ?? default;
+
     // -- Settings -----------------------------------------------------------
 
-    private void ShowSettings()
+    internal void ShowSettings()
     {
         while (true)
         {
@@ -111,7 +114,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
             table.AddRow(_loc.T("Settings.ColScaler"),     _config.Graphics.Scaler == Skald.Sound.PictureScaler.Off ? off : $"[green]{Skald.Sound.PictureScaler.DisplayName(_config.Graphics.Scaler)}[/]");
             table.AddRow(_loc.T("Settings.ColFrameOverlay"), _config.Graphics.FrameOverlay ? on : off);
-            table.AddRow(_loc.T("Settings.ColTheme"),      _config.Theme);
+            table.AddRow(_loc.T("Settings.ColTheme"),      Markup.Escape(_config.Theme));   // config.json is user-editable
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
             table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
             AnsiConsole.Write(table);
@@ -144,7 +147,7 @@ public sealed class TerminalApp
             else if (action == setVolume)
             {
                 _config.Sound.Volume = AnsiConsole.Prompt(
-                    new TextPrompt<int>(_loc.T("Settings.VolumePrompt"))
+                    new TextPrompt<int>(Markup.Escape(_loc.T("Settings.VolumePrompt")))
                         .DefaultValue(_config.Sound.Volume)
                         .Validate(v => v is >= 0 and <= 255
                             ? ValidationResult.Success()
@@ -153,7 +156,7 @@ public sealed class TerminalApp
             else if (action == setUndo)
             {
                 _config.UndoSlots = AnsiConsole.Prompt(
-                    new TextPrompt<int>(_loc.T("Settings.UndoPrompt"))
+                    new TextPrompt<int>(Markup.Escape(_loc.T("Settings.UndoPrompt")))
                         .DefaultValue(_config.UndoSlots)
                         .Validate(v => v is >= 0 and <= 200
                             ? ValidationResult.Success()
@@ -315,7 +318,7 @@ public sealed class TerminalApp
             AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Ended")}[/]");
         }
-        Console.ReadKey(intercept: true);
+        MenuKey();
     }
 
     // -- Logo ---------------------------------------------------------------
@@ -362,7 +365,7 @@ public sealed class TerminalApp
         AnsiConsole.WriteLine(_loc.T("About.NameExplain"));
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-        Console.ReadKey(intercept: true);
+        MenuKey();
     }
 
     // -- Load and play ------------------------------------------------------
@@ -373,11 +376,11 @@ public sealed class TerminalApp
 
         if (storyFiles.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[yellow]{_loc.T("Game.NoStoriesFound", _dirs.GamePath)}[/]");
+            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(_loc.T("Game.NoStoriesFound", _dirs.GamePath))}[/]");
             AnsiConsole.MarkupLine($"[grey]({Markup.Escape(_loc.T("Game.PlaceStories", _dirs.GamePath))})[/]");
             AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.OpenFolderPrompt"))}[/]");
-            var key = Console.ReadKey(intercept: true);
+            var key = MenuKey();
             if (char.ToUpperInvariant(key.KeyChar) is 'O' or '0') OpenFolder(_dirs.GamePath);   // 0 too: O and 0 look alike
             return;
         }
@@ -392,7 +395,7 @@ public sealed class TerminalApp
                 : Path.Combine(_dirs.GamePath, presetStoryFile);
             if (!File.Exists(storyPath))
             {
-                AnsiConsole.MarkupLine($"[red]{_loc.T("Error.FileNotFound", storyPath)}[/]");
+                AnsiConsole.MarkupLine($"[red]{Markup.Escape(_loc.T("Error.FileNotFound", storyPath))}[/]");
                 return;
             }
         }
@@ -405,17 +408,18 @@ public sealed class TerminalApp
             var name = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title(_loc.T("Dialog.SelectStoryFile"))
+                    .UseConverter(Markup.Escape)   // file names like "Zork [r88].z5" are not markup
                     .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f))));
             storyPath = Path.Combine(_dirs.GamePath, name);
         }
 
-        AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.Loading", Path.GetFileName(storyPath))}[/]");
+        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.Loading", Path.GetFileName(storyPath)))}[/]");
 
         byte[] storyData;
         try   { storyData = await File.ReadAllBytesAsync(storyPath); }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[red]{_loc.T("Error.FileNotFound", ex.Message)}[/]");
+            AnsiConsole.MarkupLine($"[red]{Markup.Escape(_loc.T("Error.FileNotFound", ex.Message))}[/]");
             return;
         }
 
@@ -444,7 +448,7 @@ public sealed class TerminalApp
                     $"[red]{_loc.T("Error.InvalidVersion", version)}[/] " +
                     $"[grey]{_loc.T("Game.V1V2Unsupported")}[/]");
                 AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-                Console.ReadKey(intercept: true);
+                MenuKey();
                 return;
 
             case 6:
@@ -509,7 +513,7 @@ public sealed class TerminalApp
             default:
                 AnsiConsole.MarkupLine($"[red]{_loc.T("Error.InvalidVersion", version)}[/]");
                 AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-                Console.ReadKey(intercept: true);
+                MenuKey();
                 return;
         }
 
@@ -587,7 +591,7 @@ public sealed class TerminalApp
         if (Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is not null) return;   // automation scripts cannot press a key here
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-        Console.ReadKey(intercept: true);
+        MenuKey();
     }
 
     /// <summary>Title and details shown with the title picture: Magnetic from its header table, Z-Machine as file name + release/serial/version.</summary>
@@ -602,7 +606,7 @@ public sealed class TerminalApp
     }
 
     /// <summary>Save slot picker: existing slots, "new slot" (asks for a name) or cancel; returns the slot name or null.</summary>
-    private string? PickSaveSlot(IEnumerable<(string Name, DateTime Saved)> existing)
+    internal string? PickSaveSlot(IEnumerable<(string Name, DateTime Saved)> existing)
     {
         var slots  = existing.OrderByDescending(s => s.Saved).ToList();
         var lines  = slots.Select(s => $"  {s.Name,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
@@ -617,6 +621,7 @@ public sealed class TerminalApp
                 .Title($"[cyan]{_loc.T("Dialog.SaveChooseSlot")}[/]")
                 .PageSize(12)
                 .HighlightStyle(new Style(Color.Cyan1))
+                .UseConverter(Markup.Escape)   // slot names come from file names
                 .AddChoices(lines));
 
         if (choice == cancelOpt) return null;
@@ -632,14 +637,14 @@ public sealed class TerminalApp
     }
 
     /// <summary>Restore slot picker over <paramref name="list"/> (newest first); returns the chosen index or -1.</summary>
-    private int PickRestoreSlot(IReadOnlyList<(string Name, DateTime Saved)> list)
+    internal int PickRestoreSlot(IReadOnlyList<(string Name, DateTime Saved)> list)
     {
         AnsiConsole.WriteLine();
         if (list.Count == 0)
         {
             AnsiConsole.MarkupLine($"[yellow]{_loc.T("Dialog.NoSaveFiles")}[/]");
             AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-            Console.ReadKey(intercept: true);
+            MenuKey();
             return -1;
         }
         var lines     = list.Select(s => $"  {s.Name,-20}  {s.Saved:yyyy-MM-dd HH:mm}").ToList();
@@ -650,6 +655,7 @@ public sealed class TerminalApp
                 .Title($"[cyan]{_loc.T("Dialog.RestoreChooseSlot")}[/]")
                 .PageSize(12)
                 .HighlightStyle(new Style(Color.Cyan1))
+                .UseConverter(Markup.Escape)   // slot names come from file names
                 .AddChoices(lines));
         var idx = lines.IndexOf(choice);
         return choice == cancelOpt || idx >= list.Count ? -1 : idx;

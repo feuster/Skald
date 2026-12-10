@@ -23,6 +23,8 @@
     </PackageReference>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="Moq" Version="4.20.69" />
+    <!-- Spectre.Console.Testing (MIT): TestConsole to drive the terminal menus in tests; same version as Spectre.Console -->
+    <PackageReference Include="Spectre.Console.Testing" Version="0.49.1" />
   </ItemGroup>
   <ItemGroup>
     <!-- Walkthrough command scripts (versioned; the story files themselves stay local in GAME\) -->
