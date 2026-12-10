@@ -936,7 +936,7 @@ public class TerminalIO : IZMachineIO
             FlushWordBuffer();
             WriteStyledTracked(text);
         }
-        _transcript?.Write(text);
+        if (_activeWindow == 0) _transcript?.Write(text);   // Frotz: only window 0 has the scripting attribute (no status line in the transcript)
     }
 
     /// <summary>Frotz os_more_prompt: [MORE] an der Cursorposition, wartet auf Taste, loescht den Prompt. Ohne Konsole oder bei Command-Playback uebersprungen.</summary>
@@ -955,12 +955,13 @@ public class TerminalIO : IZMachineIO
     {
         FlushWordBuffer();
         if (IoTrace.Enabled) IoTrace.Log($"PrintLine win={_activeWindow} col={_column} real={IoTrace.Cursor()}");
-        if (SuppressLineBreak) { _transcript?.WriteLine(); return; }
-        if (ConsumeWidthBreak()) { _transcript?.WriteLine(); return; }
+        var script = _activeWindow == 0 ? _transcript : null;
+        if (SuppressLineBreak) { script?.WriteLine(); return; }
+        if (ConsumeWidthBreak()) { script?.WriteLine(); return; }
         _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.Write('\n');
         _prevLineCol = _column; _column = 0;
         AfterLineBreak();
-        _transcript?.WriteLine();
+        script?.WriteLine();
     }
 
     /// <summary>True when a line break must not be emitted (Arthur's last-row message bar, window 3).</summary>

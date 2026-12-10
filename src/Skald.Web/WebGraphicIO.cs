@@ -200,12 +200,12 @@ public sealed class WebGraphicIO : WebSocketIO, IGraphicIO
 
     public override void Print(string text)
     {
-        _transcript?.Write(text);
+        if (_active == 0) _transcript?.Write(text);   // Frotz: only window 0 is transcripted by default
         Emit(text);
         if (_ops.Count > 300) FlushPending();
     }
 
-    public override void PrintLine() { _transcript?.WriteLine(); Emit("\n"); }
+    public override void PrintLine() { if (_active == 0) _transcript?.WriteLine(); Emit("\n"); }
 
     private void Emit(string text)
     {

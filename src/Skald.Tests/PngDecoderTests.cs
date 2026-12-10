@@ -18,7 +18,7 @@ public sealed class PngDecoderTests
     /// decoder can be exercised without needing real Blorb assets.
     /// CRCs are zeroed — PngDecoder does not validate them.
     /// </summary>
-    private static byte[] BuildIndexedPng(
+    internal static byte[] BuildIndexedPng(
         int width, int height, int bitDepth,
         byte[] pixelIndices,                 // row-major, one entry per pixel
         (byte r, byte g, byte b)[] palette,

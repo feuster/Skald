@@ -19,6 +19,8 @@ deserve to be heard again.
 
 ## Features
 - Plays Infocom games and modern Inform games for the Z-Machine
+- Plays the Magnetic Scrolls adventures (The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth,
+  Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
 - Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
   (or coloured half-blocks on request), in the browser on a canvas
@@ -63,11 +65,28 @@ Use the plain story file instead.
 file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero.blb`). Without it,
 V6 games run without pictures and sound effects are silent.
 
-**Magnetic Scrolls** (graphic adventures from 1985-1991): story files `.mag`, with optional pictures `.gfx`,
-hints `.hnt` and music `.snd` of the same name next to them. Supported: The Pawn, The Guild of Thieves, Jinxter,
-Corruption, Fish!, Myth, Wonderland and the Magnetic Windows editions (pictures in the text flow, in the terminal
-via Sixel). Not yet: animations and music. `.mag` files are also found in subfolders of `GAME`.
-Saves use the game's own SAVE/RESTORE (`SAVE/<game>_<name>.msav`). This module is GPL-licensed, see *License*.
+### Magnetic Scrolls
+
+Graphic adventures from 1985-1991, played by a C# port of the [Magnetic](https://github.com/DavidKinder/Magnetic)
+interpreter (GPL-licensed, see *License*).
+
+| File | Purpose |
+|---|---|
+| `<name>.mag` | story file (required) |
+| `<name>.gfx` | pictures (optional) |
+| `<name>.hnt` | hints of the Magnetic Windows editions (optional) |
+| `<name>.snd` | music (optional; not played yet) |
+
+Supported: The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth, Wonderland and the Magnetic Windows
+editions.
+- **Pictures:** in the text flow, in the terminal via Sixel, in the browser as images.
+- **Hints:** the game's own hint menu (Magnetic Windows `.hnt`), shown as text.
+- **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<name>.msav`.
+  The game's own "(y/n)" confirmation is answered by the dialog.
+- **Undo:** the game's `undo` command.
+- **Game info:** title, version and original system are read from the story file and shown with the title
+  picture.
+- **Not yet:** animations (Magnetic Windows) and music.
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
