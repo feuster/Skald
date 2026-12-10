@@ -1,5 +1,6 @@
 # Build + tests on Windows and Linux for every push/PR; setups (MSI, AppImage) for every push to main, tags v*/V* (e.g. V1.2.0) and manual runs.
 # Game-dependent tests (walkthroughs, real stories) skip themselves: GAME/ is not in the repository.
+# Downloads that do not expire: tag v*/V* -> draft release with the setups; main -> pre-release 'latest' (replaced each time).
 name: CI
 
 on:
@@ -66,7 +67,7 @@ jobs:
         with:
           path: release/*.msi
           archive: false   # uploaded as-is, artifact name = file name (skald-<version>-<commit>-win-x64.msi, as built locally)
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}   # tag builds kept longer
+          retention-days: 14   # lasting downloads: GitHub releases (job publish)
 
   appimage:
     name: Linux AppImage
@@ -94,4 +95,33 @@ jobs:
         with:
           path: release/*.AppImage
           archive: false   # artifact name = file name (skald-<version>-<commit>-linux-x64.AppImage)
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}
+          retention-days: 14
+
+  publish:
+    name: GitHub Release
+    needs: [msi, appimage]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # only this job may create releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: skald-*
+          path: dist
+          merge-multiple: true
+      - name: Version release (draft, publish it by hand)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "Skald $GITHUB_REF_NAME"
+      - name: Pre-release 'latest' = last commit on main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          # replace the previous build: only the newest main build stays available (release files do not expire)
+          if gh release view latest >/dev/null 2>&1; then gh release delete latest --cleanup-tag --yes; fi
+          gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "Latest main build (${GITHUB_SHA::7})" \
+            --notes "Automatic build of the newest commit on main (${GITHUB_SHA::7}). Not a release: it is replaced on every push."
