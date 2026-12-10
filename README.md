@@ -1,6 +1,14 @@
 ![Skald - Interactive Fiction Interpreter](assets/banner.png)
 
 # Skald
+
+[![CI](https://github.com/feuster/Skald/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/feuster/Skald/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/feuster/Skald)](https://github.com/feuster/Skald/releases)
+[![Source: MIT](https://img.shields.io/badge/source-MIT-blue)](LICENSE)
+[![Binaries: GPL-3.0-or-later](https://img.shields.io/badge/binaries-GPL--3.0--or--later-blue)](LICENSING.md)
+![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
+![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
+
 Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games) and Magnetic Scrolls (including Magnetic Windows).
 
 ## About

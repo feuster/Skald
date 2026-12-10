@@ -64,8 +64,8 @@ jobs:
         run: .\installer\build-msi.ps1 -Version (Get-Content VERSION -Raw).Trim()
       - uses: actions/upload-artifact@v7
         with:
-          name: skald-msi
           path: release/*.msi
+          archive: false   # uploaded as-is, artifact name = file name (skald-<version>-<commit>-win-x64.msi, as built locally)
 
   appimage:
     name: Linux AppImage
@@ -91,5 +91,5 @@ jobs:
         run: GITREV="$(git describe --always --dirty --abbrev=7)" bash installer/build-appimage.sh "$(tr -d '[:space:]' < VERSION)"
       - uses: actions/upload-artifact@v7
         with:
-          name: skald-appimage
           path: release/*.AppImage
+          archive: false   # artifact name = file name (skald-<version>-<commit>-linux-x64.AppImage)
