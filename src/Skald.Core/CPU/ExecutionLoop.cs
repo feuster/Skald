@@ -1080,8 +1080,8 @@ public sealed class ExecutionLoop
             sb.Append(ZsciiEncoder.ZsciiToChar(b));
         }
 
-        // Encode to 6 z-chars (v3 dict width) packed into 2 words
-        var encoded = _text.EncodeForDictionary(sb.ToString(), 6);
+        // Dictionary width: 6 z-chars (2 words) in v1-3, 9 z-chars (3 words) in v4+ -- encode_text only exists in v5+
+        var encoded = _text.EncodeForDictionary(sb.ToString(), _mem.Header.Version <= 3 ? 6 : 9);
         for (var i = 0; i < encoded.Length; i++)
             _mem.WriteWord(dest + i * 2, encoded[i]);
 

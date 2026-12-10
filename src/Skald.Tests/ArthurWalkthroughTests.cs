@@ -24,7 +24,7 @@ public sealed class ArthurWalkthroughTests
     }
 
     [Fact]
-    public void Arthur_Walkthrough_BisCrystalCave()
+    public void Arthur_Walkthrough_BisThronraum()
     {
         var p = ZorkZeroWalkthroughTests.Find("Arthur_Commands.txt");
         if (ZorkZeroWalkthroughTests.Find("Arthur.z6") is null || p is null) { _out.WriteLine("SKIP"); return; }
@@ -45,6 +45,15 @@ public sealed class ArthurWalkthroughTests
         Assert.Contains("You take the bag.", flat);
         Assert.Contains("you disabled the hints", flat);
         Assert.Contains("You have twenty chivalry points, zero wisdom points, five experience points, and two quest points.", flat);
+        // Taverne, Badger-Bau, Zelle, Geheimgang bis hinter den Thron
+        Assert.Contains("You gobble up the piece of cheese and your hunger disappears.", flat);
+        Assert.Contains("It looks like a badger tunnel leading underground.", flat);
+        Assert.Contains("It wobbles. You give it another push and it falls into the room beyond!", flat);
+        Assert.Contains("bean the guard with the stone", flat);
+        Assert.Contains("The smith puts on the helmet.", flat);
+        Assert.Contains("BEHIND THE THRONE", flat);
+        Assert.Contains("\"The new password is verse three, line three.\"", flat);
+        Assert.Contains("You have forty chivalry points, ten wisdom points, twelve experience points, and nine quest points.", flat);
     }
 
     [Fact]

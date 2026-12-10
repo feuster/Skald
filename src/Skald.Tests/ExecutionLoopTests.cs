@@ -791,4 +791,62 @@ public sealed class ExecutionLoopTests
         Assert.True(loop.Step().IsOk);
         Assert.Equal((4, 12), ((int)mem.ReadWord(0x0280).Value, (int)mem.ReadWord(0x0282).Value));
     }
+
+    // ── Coverage gaps: encode_text, print_unicode, check_unicode, output_stream 2, read_mouse ──
+
+    [Fact]
+    public void Op_EncodeText_V5_WritesThreeWordDictionaryEntry()
+    {
+        // encode_text 0x0250 5 0 0x0260 ("hello"): V4+ dictionary words are 9 Z-chars = 3 words (Standard 15, encode_text)
+        var (loop, _, mem) = MakeLoopVersioned(5, 0xFC, 0x00, 0x02, 0x50, 0x00, 0x05, 0x00, 0x00, 0x02, 0x60, 0xBA);
+        for (var i = 0; i < 5; i++) mem.WriteByte(0x0250 + i, (byte)"hello"[i]);
+        Assert.True(loop.Step().IsOk);
+        var expected = new ZsciiEncoder(mem).EncodeForDictionary("hello", 9);
+        Assert.Equal(3, expected.Length);
+        for (var i = 0; i < 3; i++) Assert.Equal(expected[i], mem.ReadWord(0x0260 + i * 2).Value);
+    }
+
+    [Theory]
+    [InlineData(0x00E4, "\u00e4")]   // ä
+    [InlineData(0xD800, "?")]         // lone surrogate cannot be printed
+    public void Op_PrintUnicode_PrintsCodePoint(int codePoint, string expected)
+    {
+        var (loop, io, _) = MakeLoopVersioned(5, 0xBE, 0x0B, 0x3F, (byte)(codePoint >> 8), (byte)codePoint, 0xBA);
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal(expected, io.Output);
+    }
+
+    [Theory]
+    [InlineData(0x0041, 3)]   // ASCII: printable and typeable
+    [InlineData(0x00E4, 1)]   // printable only
+    [InlineData(0xD800, 0)]   // surrogate: neither
+    public void Op_CheckUnicode_StoresFlags(int codePoint, int expected)
+    {
+        var (loop, _, mem) = MakeLoopVersioned(5, 0xBE, 0x0C, 0x3F, (byte)(codePoint >> 8), (byte)codePoint, 0x10, 0xBA);   // -> global 0x10
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal(expected, mem.ReadWord(0x0100).Value);
+    }
+
+    [Fact]
+    public void Op_OutputStream_Transcript_TogglesFlags2Bit0()
+    {
+        // output_stream 2; output_stream -2
+        var (loop, _, mem) = MakeLoopVersioned(5, 0xF3, 0x7F, 0x02, 0xF3, 0x3F, 0xFF, 0xFE, 0xBA);
+        var toggles = new List<bool>();
+        loop.OnTranscriptToggle = on => toggles.Add(on);
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal(1, mem.ReadWord(0x10).Value & 1);
+        Assert.True(loop.Step().IsOk);
+        Assert.Equal(0, mem.ReadWord(0x10).Value & 1);
+        Assert.Equal([true, false], toggles);
+    }
+
+    [Fact]
+    public void Op_ReadMouse_V6_WritesZeros()
+    {
+        var (loop, _, mem) = MakeLoopVersioned(6, 0xBE, 0x16, 0x3F, 0x02, 0x70, 0xBA);   // read_mouse 0x0270
+        for (var i = 0; i < 8; i += 2) mem.WriteWord(0x0270 + i, 0xFFFF);
+        Assert.True(loop.Step().IsOk);
+        for (var i = 0; i < 8; i += 2) Assert.Equal(0, mem.ReadWord(0x0270 + i).Value);
+    }
 }

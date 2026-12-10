@@ -70,4 +70,54 @@ public class GraphicMachineRestartTests
         // than leaving PC wherever it happened to be.
         Assert.Equal(65, snapAfter.Value!.ProgramCounter);
     }
+
+    // ── Coverage gaps: guards before Boot, wrong version, verify, undo ──
+
+    [Fact]
+    public void Calls_BeforeBoot_Fail()
+    {
+        var m = new GraphicMachine();
+        Assert.False(m.Step().IsOk);
+        Assert.False(m.CaptureSnapshot().IsOk);
+        Assert.False(m.Verify().IsOk);
+        Assert.False(m.Restart().IsOk);
+    }
+
+    [Fact]
+    public void Boot_NonV6Story_Fails()
+    {
+        var story = MinimalSteppableV6Story(0xBA);
+        story[0] = 5;
+        var m = new GraphicMachine();
+        m.SetIO(new MockIO());
+        Assert.False(m.Boot(story).IsOk);
+    }
+
+    [Fact]
+    public void Verify_ChecksumMatchesHeader()
+    {
+        var story = MinimalSteppableV6Story(0xBA);
+        ushort sum = 0;
+        for (var i = 64; i < story.Length; i++) sum += story[i];
+        story[0x1C] = (byte)(sum >> 8); story[0x1D] = (byte)sum;
+        var m = new GraphicMachine();
+        m.SetIO(new MockIO());
+        Assert.True(m.Boot(story).IsOk);
+        Assert.True(m.Verify().Value);
+    }
+
+    [Fact]
+    public void SaveUndo_ThenRestoreUndo_BringsBackMemory()
+    {
+        // save_undo -> sp; storeb 120 0 0x55; restore_undo -> sp; quit
+        var story = MinimalSteppableV6Story(0xBE, 0x09, 0xFF, 0x00, 0xE2, 0x57, 120, 0, 0x55, 0xBE, 0x0A, 0xFF, 0x00, 0xBA);
+        var m = new GraphicMachine();
+        m.SetIO(new MockIO());
+        Assert.True(m.Boot(story).IsOk);
+        Assert.True(m.Step().IsOk);                                    // save_undo
+        Assert.True(m.Step().IsOk);                                    // storeb
+        Assert.Equal(0x55, m.CaptureSnapshot().Value!.DynamicMemory[120]);
+        Assert.True(m.Step().IsOk);                                    // restore_undo
+        Assert.Equal(0, m.CaptureSnapshot().Value!.DynamicMemory[120]);
+    }
 }

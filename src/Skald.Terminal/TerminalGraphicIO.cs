@@ -2484,8 +2484,10 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         // Bug #107: Sixel bands are 6px high; an image reaching the viewport bottom whose height is not a multiple of 6
         // (e.g. 800px) is rounded UP by the terminal and scrolls the screen by one row per render (prompt/echo drift).
         // Crop to the largest multiple of 6 that still fits the visible rows.
-        var fitPx = Math.Max(6, (int)((Math.Max(1, Console.WindowHeight) - startRow) * realRowPx) / 6 * 6);
-        if (renderImg.Height > fitPx && startRow + rowsOccupied >= Console.WindowHeight)
+        // Same for the bottom of a scroll region (Arthur: window-3 bar below it): an image ending on the region's last row scrolled the text up one line (extra blank line after room headings).
+        var bottomRow = _scrollRegionBottomRow is int sb && sb < Console.WindowHeight && startRow < sb ? sb : Math.Max(1, Console.WindowHeight);
+        var fitPx = Math.Max(6, (int)((bottomRow - startRow) * realRowPx) / 6 * 6);
+        if (renderImg.Height > fitPx && startRow + rowsOccupied >= bottomRow)
             renderImg = new Skald.Sound.PngDecoder.PngImage(renderImg.Width, fitPx, renderImg.Pixels[..(renderImg.Width * fitPx * 4)]);
         var sixel = Skald.Sound.SixelEncoder.Encode(renderImg, _config.Graphics.SixelColorLevels);
         if (IoTrace.Enabled) IoTrace.Log($"RenderSixel palette={System.Text.RegularExpressions.Regex.Matches(sixel, @"#\d+;2;").Count} levels={_config.Graphics.SixelColorLevels} src={src.Width}x{src.Height} render={renderImg.Width}x{renderImg.Height} fewSrc={HasFewColours(src, 16)}");

@@ -212,6 +212,109 @@ public sealed class PngDecoderTests
         Assert.Equal(0, img.GetPixel(0, 0).a);
         Assert.Equal(255, img.GetPixel(1, 0).a);
     }
+    // ── Non-indexed colour types, bit depths and scanline filters (coverage gaps) ──
+
+    /// <summary>Builds a PNG from unfiltered scanlines, filtering every row with <paramref name="filter"/> (encoder side of PNG 9.2).</summary>
+    private static byte[] BuildPng(int width, int height, int bitDepth, int colourType, byte[][] rows, int filter = 0, byte[]? trns = null)
+    {
+        var spp = colourType switch { 0 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 1 };
+        var bpp = Math.Max(1, spp * bitDepth / 8);
+        var raw = new MemoryStream();
+        for (var y = 0; y < height; y++)
+        {
+            raw.WriteByte((byte)filter);
+            var cur = rows[y]; var prev = y > 0 ? rows[y - 1] : new byte[cur.Length];
+            for (var i = 0; i < cur.Length; i++)
+            {
+                int a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+                var pred = filter switch
+                {
+                    1 => a,
+                    2 => b,
+                    3 => (a + b) / 2,
+                    4 => Math.Abs(b - c) <= Math.Abs(a - c) && Math.Abs(b - c) <= Math.Abs(a + b - 2 * c) ? a
+                       : Math.Abs(a - c) <= Math.Abs(a + b - 2 * c) ? b : c,
+                    _ => 0,
+                };
+                raw.WriteByte((byte)(cur[i] - pred));
+            }
+        }
+        var deflated = RawDeflate(raw.ToArray());
+        var zlib = new byte[2 + deflated.Length + 4];
+        zlib[0] = 0x78; zlib[1] = 0x9C;
+        Array.Copy(deflated, 0, zlib, 2, deflated.Length);
+        using var ms = new MemoryStream();
+        ms.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        WriteChunk(ms, "IHDR", BuildIhdr(width, height, bitDepth, colourType));
+        if (trns != null) WriteChunk(ms, "tRNS", trns);
+        WriteChunk(ms, "IDAT", zlib);
+        WriteChunk(ms, "IEND", Array.Empty<byte>());
+        return ms.ToArray();
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]
+    public void Decode_Rgb_AllScanlineFilters_ReconstructPixels(int filter)
+    {
+        // 3x3 RGB with irregular values so Sub/Up/Average/Paeth predictions all differ
+        var rows = new[]
+        {
+            new byte[] { 10, 200, 30,   250, 5, 60,    7, 99, 180 },
+            new byte[] { 90, 15, 220,   33, 166, 2,    255, 0, 128 },
+            new byte[] { 1, 2, 3,       140, 141, 142, 77, 210, 9 },
+        };
+        var img = PngDecoder.Decode(BuildPng(3, 3, 8, colourType: 2, rows, filter));
+        Assert.NotNull(img);
+        for (var y = 0; y < 3; y++)
+            for (var x = 0; x < 3; x++)
+                Assert.Equal((rows[y][x * 3], rows[y][x * 3 + 1], rows[y][x * 3 + 2], 255), Tuple(img!.GetPixel(x, y)));
+    }
+
+    [Fact]
+    public void Decode_Greyscale8_WithTrns_MakesKeyValueTransparent()
+    {
+        var img = PngDecoder.Decode(BuildPng(2, 1, 8, colourType: 0, [[0x10, 0x80]], trns: [0x00, 0x10]));
+        Assert.Equal((16, 16, 16, 0), Tuple(img!.GetPixel(0, 0)));
+        Assert.Equal((128, 128, 128, 255), Tuple(img.GetPixel(1, 0)));
+    }
+
+    [Fact]
+    public void Decode_Greyscale2Bit_ScalesSubByteSamples()
+    {
+        // samples 0,1,2,3 packed into one byte: 00 01 10 11
+        var img = PngDecoder.Decode(BuildPng(4, 1, 2, colourType: 0, [[0b00_01_10_11]]));
+        Assert.Equal(new[] { 0, 85, 170, 255 }, Enumerable.Range(0, 4).Select(x => (int)img!.GetPixel(x, 0).r));
+    }
+
+    [Fact]
+    public void Decode_GreyscaleAlpha8_UsesAlphaChannel()
+    {
+        var img = PngDecoder.Decode(BuildPng(1, 1, 8, colourType: 4, [[200, 77]]));
+        Assert.Equal((200, 200, 200, 77), Tuple(img!.GetPixel(0, 0)));
+    }
+
+    [Fact]
+    public void Decode_Rgb8_WithTrns_MakesKeyColourTransparent()
+    {
+        var img = PngDecoder.Decode(BuildPng(2, 1, 8, colourType: 2, [[1, 2, 3, 4, 5, 6]], trns: [0, 1, 0, 2, 0, 3]));
+        Assert.Equal(0, img!.GetPixel(0, 0).a);
+        Assert.Equal((4, 5, 6, 255), Tuple(img.GetPixel(1, 0)));
+    }
+
+    [Fact]
+    public void Decode_Rgb16_UsesHighByte()
+    {
+        var img = PngDecoder.Decode(BuildPng(1, 1, 16, colourType: 2, [[0x12, 0x34, 0xAB, 0xCD, 0xFF, 0x00]]));
+        Assert.Equal((0x12, 0xAB, 0xFF, 255), Tuple(img!.GetPixel(0, 0)));
+    }
+
+    [Fact]
+    public void Decode_Rgba8_KeepsAllChannels()
+    {
+        var img = PngDecoder.Decode(BuildPng(1, 1, 8, colourType: 6, [[9, 8, 7, 6]]));
+        Assert.Equal((9, 8, 7, 6), Tuple(img!.GetPixel(0, 0)));
+    }
+
     private static (int r, int g, int b, int a) Tuple((byte r, byte g, byte b, byte a) p) =>
         (p.r, p.g, p.b, p.a);
 }

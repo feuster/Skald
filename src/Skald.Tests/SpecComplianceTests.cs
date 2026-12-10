@@ -170,4 +170,40 @@ public sealed class SpecComplianceTests
         Assert.Equal(0, tree.GetSibling(0));
         Assert.False(tree.TestAttribute(0, 0));
     }
+
+    // ── ClassicMachine guards and transcript bit (coverage gaps) ──
+
+    [Fact]
+    public void ClassicMachine_InvalidVersion_Throws() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ClassicMachine(6));
+
+    [Fact]
+    public void ClassicMachine_CallsBeforeBoot_Fail()
+    {
+        var m = new ClassicMachine(3);
+        Assert.False(m.Step().IsOk);
+        Assert.False(m.CaptureSnapshot().IsOk);
+        Assert.False(m.Restart().IsOk);
+    }
+
+    [Fact]
+    public void ClassicMachine_BootWrongVersion_Fails()
+    {
+        var m = new ClassicMachine(5);
+        m.SetIO(new MockIO());
+        Assert.False(m.Boot(BuildStory(0xBA)).IsOk);   // story is v3
+    }
+
+    [Fact]
+    public void RestoreAndRestart_KeepTranscriptBit()
+    {
+        // Standard 7.1.2: Flags2 bit 0 (transcript) survives restore and restart
+        var (m, mem) = Boot(0xBA);
+        var snap = m.CaptureSnapshot().Value!;
+        mem.WriteWordUnchecked(0x10, 1);
+        Assert.True(m.RestoreSnapshot(snap).IsOk);
+        Assert.Equal(1, mem.ReadWord(0x10).Value & 1);
+        Assert.True(m.Restart().IsOk);
+        Assert.Equal(1, mem.ReadWord(0x10).Value & 1);
+    }
 }

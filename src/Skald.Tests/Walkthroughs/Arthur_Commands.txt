@@ -1,5 +1,5 @@
 # Arthur (V6) Walkthrough fuer ArthurWalkthroughTests (Seed 1). "!x" = Taste x, "!" = Enter, "! " = Leertaste.
-# Route wie in CLAUDE.md 0.0, gegen WinFrotz abgeglichen bis Crystal cave.
+# Route wie in CLAUDE.md 0.0, gegen WinFrotz abgeglichen bis Crystal cave; danach Taverne, Zelle, Thronraum (Passwort).
 # Vorspann: Taste, Restore-Frage (n), Titel/Merlin-Bilder per Leertaste
 !
 !n
@@ -32,4 +32,54 @@ northwest
 north
 get bag
 look into crystal ball
+score
+# Taverne (Koch weg: sofort Kaefig, Kaese), Badger-Bau, Zelle, Wache, Geheimgang bis hinter den Thron
+south
+southeast
+southeast
+northeast
+east
+east
+south
+south
+examine bird
+wait
+no
+open cage
+get key
+unlock cupboard
+open cupboard
+take bottle and cheese
+north
+eat cheese
+listen
+listen
+listen
+north
+east
+south
+examine hole
+cyr badger
+down
+push stone
+east
+cyr human
+ask prisoner about guards
+get stone
+hide behind door
+call guard
+wait
+no
+hit guard with stone
+get helmet and key
+unlock prisoner with key
+give helmet to prisoner
+north
+east
+east
+move tapestry
+east
+north
+north
+wait for bells
 score
