@@ -20,7 +20,8 @@ public sealed class WebClientScriptTests
             Process? p;
             try { p = Process.Start(new ProcessStartInfo("node", ["--check", js]) { RedirectStandardError = true, UseShellExecute = false }); }
             catch (System.ComponentModel.Win32Exception) { return; }   // shortcut: Node.js not installed -> only the structural checks below run
-            p!.WaitForExit(30_000);
+            using var _ = p;
+            if (!p!.WaitForExit(30_000)) { p.Kill(entireProcessTree: true); Assert.Fail("node --check did not finish within 30 s"); }
             Assert.True(p.ExitCode == 0, p.StandardError.ReadToEnd());
         }
         finally { File.Delete(js); }

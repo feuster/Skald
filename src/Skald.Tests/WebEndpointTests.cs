@@ -38,7 +38,7 @@ public sealed class WebEndpointTests
         return p;
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task Web_Endpoints_AnswerAsDocumented()
     {
         if (ServerExe() is not { } exe) { _out.WriteLine("SKIP: no Skald.Terminal build"); return; }
@@ -48,13 +48,15 @@ public sealed class WebEndpointTests
             WorkingDirectory = Path.GetDirectoryName(exe)!,
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
         };
+        psi.Environment["SKALD_WEB_TIMEOUT"] = "180";   // server ends itself even if this test host dies before the finally below
+        psi.Environment["SKALD_WEB_BIND"] = "127.0.0.1"; // loopback only: no Windows firewall prompt after each new build
         using var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, _) => { };
         p.ErrorDataReceived  += (_, _) => { };
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
         try
         {
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://localhost:{port}") };
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(15) };
             var sw = Stopwatch.StartNew();
             while (true)
             {

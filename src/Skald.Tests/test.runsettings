@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Timeouts so a hung test run ends by itself; blame names the test that was running if the test host crashes or hangs. -->
+<RunSettings>
+  <RunConfiguration>
+    <!-- whole run: 20 min (normal: under 1 min, with coverage a bit more) -->
+    <TestSessionTimeout>1200000</TestSessionTimeout>
+  </RunConfiguration>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="blame" enabled="True">
+        <Configuration>
+          <!-- one test longer than 5 min: kill the test host (no dump) and report the hanging test -->
+          <CollectDumpOnTestSessionHang TestTimeout="5m" HangDumpType="None" />
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

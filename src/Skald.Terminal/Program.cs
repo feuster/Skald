@@ -87,11 +87,13 @@ TerminalApp.WriteLogo(config);
 // ── Web mode ──────────────────────────────────────────────────────────────────
 if (webMode)
 {
-    port = FindFreePort(port);
+    // SKALD_WEB_BIND=127.0.0.1: listen on loopback only (tests; no Windows firewall prompt). Default: all interfaces (LAN).
+    var bind = IPAddress.TryParse(Environment.GetEnvironmentVariable("SKALD_WEB_BIND"), out var b) ? b : IPAddress.Any;
+    port = FindFreePort(bind, port);
 
     var builder = WebApplication.CreateBuilder(
         new WebApplicationOptions { Args = args });
-    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+    builder.WebHost.UseUrls(bind.AddressFamily == AddressFamily.InterNetworkV6 ? $"http://[{bind}]:{port}" : $"http://{bind}:{port}");
     // Ctrl+C should stop quickly even with open WebSocket game sessions.
     // Kestrel's default ShutdownTimeout (30s) otherwise waits for graceful
     // close before forcing the abort.
@@ -117,6 +119,10 @@ if (webMode)
     var webApp = builder.Build();
     webApp.UseWebSockets();
 
+    // SKALD_WEB_TIMEOUT=<seconds>: stop by itself (tests/scripts), so a server whose starter crashed does not linger.
+    if (int.TryParse(Environment.GetEnvironmentVariable("SKALD_WEB_TIMEOUT"), out var webTimeout) && webTimeout > 0)
+        _ = Task.Delay(TimeSpan.FromSeconds(webTimeout)).ContinueWith(_ => webApp.Lifetime.StopApplication());
+
     // Every dynamic response (HTML client, JSON endpoints) must never be cached
     // by the browser — otherwise a server update (new translations, new client
     // features, bugfixes) silently keeps showing the OLD cached page/script
@@ -136,7 +142,7 @@ if (webMode)
     {
         AnsiConsole.MarkupLine($"[grey]Web mode \u2014 http://localhost:{port}/play[/]");
         foreach (var ip in Dns.GetHostAddresses(Dns.GetHostName())
-            .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)))
+            .Where(a => bind.Equals(IPAddress.Any) && a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)))
             AnsiConsole.MarkupLine($"[grey]             http://{ip}:{port}/play  (LAN)[/]");
         AnsiConsole.MarkupLine($"[grey]Games:   {dirs.GamePath}[/]");
         AnsiConsole.MarkupLine($"[grey]Press Ctrl+C to stop.[/]");
@@ -307,11 +313,11 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-static int FindFreePort(int preferred)
+static int FindFreePort(IPAddress bind, int preferred)
 {
     try
     {
-        using var probe = new TcpListener(IPAddress.Any, preferred);
+        using var probe = new TcpListener(bind, preferred);
         probe.Start(); probe.Stop();
         return preferred;
     }
