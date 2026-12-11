@@ -10,7 +10,7 @@ function Convert-Inline([string]$s) {
 function Escape-Rtf([string]$s) { $s -replace '\\', '\\' -replace '\{', '\{' -replace '\}', '\}' }
 
 $paras = New-Object System.Collections.Generic.List[string]
-$text = (Get-Content LICENSING.md -Raw) + "`n`n" + (Get-Content COPYING -Raw)
+$text = (Get-Content LICENSING.md -Raw -Encoding UTF8) + "`n`n" + (Get-Content COPYING -Raw -Encoding UTF8)   # Windows PowerShell 5.1 would read them as ANSI
 foreach ($block in ($text -replace "`r", "") -split "`n\s*`n") {
     $lines = @($block -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if (-not $lines) { continue }
