@@ -81,6 +81,8 @@ public sealed class MagneticEmulator
     public byte Version => _version;
     public bool HasGraphics => _gfxVer != 0;
     public void Stop() => _running = false;
+    /// <summary>Called after every restart (host or the game's RESTART command).</summary>
+    public Action? Restarted { get; set; }
     public void Seed(uint seed) => _rseed = seed;
 
     void Fatal(string text) { _host.Fatal(text); _running = false; }   // ms_fatal: report and stop
@@ -181,6 +183,7 @@ public sealed class MagneticEmulator
         _undoStat[0] = _undoStat[1] = 0;
         _host.ShowPicture(0, 0);
         ResetCpu();
+        Restarted?.Invoke();
         return true;
     }
 

@@ -25,6 +25,9 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     string? _confirm;                                // answer to the game's "(y/n)" right after a filename dialog: the dialog already decided
     readonly StringBuilder _tail = new();            // end of the recent output, to spot "enter filename"   // a new input line was read: Step returns so the host can act between turns (restart)
     string? _lastPicture;
+    bool _autoGraphics;                              // Magnetic Windows games start with graphics off: send a hidden GRAPHICS first
+    bool _hideOutput;                                // output of that hidden GRAPHICS turn ("Graphics on.") is dropped, pictures stay
+    string _heldPrompt = "";                         // the prompt before the hidden turn, printed again after it
 
     /// <summary>Save without a name from the game: existing slot names in, chosen name out (null = cancel). Unset: text prompt.</summary>
     public Func<IReadOnlyList<string>, string?>? OnSavePrompt { get; set; }
@@ -68,6 +71,8 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         if (!_emu.Init(storyData, Companion(".gfx"), Companion(".hnt"), Companion(".snd")))
             return Result.Fail("Not a Magnetic Scrolls story file");
         if (seed != 0) _emu.Seed(seed);
+        _emu.Restarted = () => _autoGraphics = _emu.IsMagneticWindows && _emu.HasGraphics;
+        _emu.Restarted();
         if (_emu.Version < 4) _io.SplitWindow(1);   // status line (room, score/moves) like a V3 Z-machine story
         return Result.Ok();
     }
@@ -84,13 +89,14 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     public override Result RestoreSnapshot(MachineSnapshot snapshot) => Result.Fail("Magnetic Scrolls games save through the game (SAVE/RESTORE)");
     public override Result Restart()
     {
-        _out.Clear(); _status.Clear(); _line = ""; _linePos = 0; _lastPicture = null;   // drop the rest of the pending input line
+        _out.Clear(); _status.Clear(); _line = ""; _linePos = 0; _lastPicture = null; _hideOutput = false;   // drop the rest of the pending input line
         return _emu.Restart() ? Result.Ok() : Result.Fail("restart failed");
     }
 
     // ── IMagneticHost ─────────────────────────────────────────────────────
     public void PutChar(byte c)
     {
+        if (_hideOutput) return;
         if (c == 0x08) { if (_out.Length > 0) _out.Length--; return; }
         _out.Append((char)c);
         _tail.Append((char)c);
@@ -102,7 +108,14 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     {
         if (_out.Length == 0) return;
         var text = _out.ToString();
-        _out.Clear();
+        if (_autoGraphics)   // before the hidden GRAPHICS: hold the unfinished line (the prompt) back, it goes after the start picture
+        {
+            var nl = text.LastIndexOf('\n');
+            if (nl < 0) return;
+            text = text[..(nl + 1)];
+            _out.Remove(0, nl + 1);
+        }
+        else _out.Clear();
         var parts = text.Split('\n');
         for (int i = 0; i < parts.Length; i++)
         {
@@ -122,7 +135,16 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
 
     public byte GetChar(bool translateUndo)
     {
-        if (_linePos == 0)
+        if (_linePos == 0 && _hideOutput) { _hideOutput = false; _io.Print(_heldPrompt); }
+        else if (_linePos == 0 && _autoGraphics)
+        {
+            _autoGraphics = false;   // graphics on by default when there are pictures (V1-3 games already start that way)
+            _heldPrompt = _out.ToString();
+            _out.Clear();
+            _hideOutput = true;
+            _line = "graphics\n";
+        }
+        if (_linePos == 0 && !_hideOutput)
         {
             Flush();
             string line;

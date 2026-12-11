@@ -52,8 +52,10 @@ public sealed class MagneticWalkthroughTests
             if (c == '\n') _pos = 0;
             return c;
         }
+        public bool LogPictures;   // Magnetic_Dump: "[PIC key mode]" in the text
         public void ShowPicture(uint c, byte mode)
         {
+            if (LogPictures) Text.Append($"[PIC {(mode == 0 ? "-" : Emu.PictureKey(c))} {mode}]");
             if (mode == 0) return;
             if (Emu.Extract(c) is { Width: > 0, Height: > 0 }) Pictures++; else { PictureFailures++; Failed.Add(Emu.PictureKey(c)); }
         }
@@ -77,7 +79,7 @@ public sealed class MagneticWalkthroughTests
     {
         var mag = GameFile(game + ".mag")!;
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Walkthroughs", "Magnetic", rec)).ToList();
-        var host = new Host(lines);
+        var host = new Host(lines) { LogPictures = Environment.GetEnvironmentVariable("MAGNETIC_PICLOG") == "1" };
         var emu = new MagneticEmulator(host);
         host.Emu = emu;
         byte[]? Opt(string ext) => GameFile(game + ext) is { } f ? File.ReadAllBytes(f) : null;
@@ -140,6 +142,26 @@ public sealed class MagneticWalkthroughTests
         Assert.Equal(1, io.SplitLines);
         Assert.Contains(io.StatusHistory, s => s.StartsWith("ON THE PATH|0/"));
         Assert.Contains(io.StatusHistory, s => s.StartsWith("GRASSY WILDERNESS|0/"));
+    }
+
+    [Fact]
+    public void Magnetic_Windows_GraphicsOnByDefault_AlsoAfterRestart()
+    {
+        if (GameFile("wonderall/wonder.mag") is null) { _out.WriteLine("SKIP"); return; }
+        // Magnetic Windows games start with graphics off (Magnetic.exe too); Skald switches them on with a hidden GRAPHICS
+        var io = new MockIO();
+        foreach (var l in new[] { "e", "restart", "y", "look" }) io.EnqueueLine(l);
+        var mm = new MagneticMachine(io, GameFile("wonderall/wonder.mag")!, Path.GetTempPath());
+        var pics = new List<int>();
+        mm.OnPicture = p => pics.Add(io.Output.Length);
+        Assert.True(mm.Boot(File.ReadAllBytes(GameFile("wonderall/wonder.mag")!)).IsOk);
+        for (int i = 0; i < 100 && mm.Step().Value; i++) ;
+        var t = io.Output;
+        Assert.DoesNotContain("Graphics", t);
+        Assert.Equal(3, pics.Count);                        // river bank at the start, pear grove, river bank again after the restart
+        Assert.Contains("River Bank", t[..pics[0]]);        // the first picture follows the start room text
+        Assert.False(t[..pics[0]].TrimEnd().EndsWith('>'), "prompt printed before the start picture");
+        Assert.StartsWith(">", t[pics[0]..].TrimStart());   // the prompt follows the picture, once
     }
 
     [Fact]

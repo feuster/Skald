@@ -40,7 +40,7 @@ The same games in the browser (`--web`, canvas with proportional font):
 
 ![Zork Zero in the web interface](docs/screenshots/web-zorkzero.png)
 
-Magnetic Scrolls games in the terminal (room pictures inline as Sixel; Wonderland after `graphics`):
+Magnetic Scrolls games in the terminal (room pictures inline as Sixel):
 
 | The Pawn | Jinxter | Wonderland |
 |---|---|---|
@@ -89,7 +89,8 @@ interpreter (GPL-licensed, see *License*).
 
 Supported: The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth, Wonderland and the Magnetic Windows
 editions.
-- **Pictures:** in the text flow, in the terminal via Sixel, in the browser as images.
+- **Pictures:** in the text flow, in the terminal via Sixel, in the browser as images. Pictures are on from the start, also in the Magnetic Windows editions (where the game itself
+  starts with them off); `graphics` switches them off and on again.
 - **Hints:** the game's own hint menu (Magnetic Windows `.hnt`), shown as text.
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<name>.msav`.
   The game's own "(y/n)" confirmation is answered by the dialog.
