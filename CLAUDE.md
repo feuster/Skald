@@ -259,7 +259,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.3.0** (angehoben 2026-12-09, noch ungetaggt) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
+**Version: 1.3.0** (angehoben 2026-12-09, Git-Tag `V1.3.0` seit 2026-12-11) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
@@ -426,7 +426,7 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 - **CI-Workflow** `.github/workflows/ci.yml` (seit 2026-12-10, laeuft auf GitHub): Job `test` = `dotnet build/test Skald.sln -c Release` auf windows-latest + ubuntu-latest (.NET 10.0.x, spielabhaengige Tests ueberspringen ohne `GAME/`, node vorinstalliert, TRX bei Fehler als Artefakt); Jobs `msi` (`installer\build-msi.ps1`) und `appimage` (`installer/build-appimage.sh` mit appimagetool/type2-runtime, `APPIMAGE_EXTRACT_AND_RUN=1`) bei jedem Push (main, Tags `v*`/`V*` wie `V1.2.0`) und "Run workflow", nicht bei PRs (damit das Badge auch die Setups abdeckt; das Badge zaehlt nur Push-Laeufe von main), Ergebnis als Artefakt (14 Tage) ohne ZIP (`archive: false`, Name = Dateiname wie lokal `skald-<Version>-<git describe>-<rid>.<ext>`; dauerhafte Downloads per Job `publish`: Tag `v*`/`V*` -> Release-ENTWURF mit MSI+AppImage (Benutzer veroeffentlicht von Hand), Push auf main -> Vorab-Release `latest` (Tag `latest` wird jedes Mal geloescht und auf den neuen Commit gesetzt, nur der neueste main-Build bleibt; `/releases/latest` zeigt dagegen weiter die letzte echte Version; lokal `git fetch --tags --force` wegen des wandernden Tags)). Job-Timeouts 30 min, Concurrency je Ereignis+Ref (manueller Lauf bricht Push-Lauf nicht ab). AppStream-Metadaten `installer/skald.appdata.xml`. README traegt Badges (CI, Release, Lizenzen, .NET, Plattform). Erster echter Lauf 2026-12-10 gruen (alle 4 Jobs). Linux-Tests vorab in WSL geprueft: 540/540 (WSL-Debian hat kein curl/git/CA-Zertifikate/libicu -> SDK-Tarball von Windows, Restore aus Windows-NuGet-Cache, Invariant-Globalisierung). Keine Coverage-Messung im CI (bei Bedarf `--collect "Code Coverage"` ergaenzen).
 - **TODO Magnetic Scrolls:** Animationen (Magnetic Windows) und Musik (`.snd`/MIDI) umsetzen.
 - `build.ps1` 2026-12-11 geprueft: MSI + AppImage entstehen, Windows-Setup vom Benutzer installiert und ok. Dabei behoben: unter Windows PowerShell 5.1 brach `make-license-rtf.ps1` ab (LICENSING.md ohne BOM als ANSI gelesen, Â vor ©) -> `Get-Content -Encoding UTF8`.
-- v1.2.0 ist auf GitHub released; Git-Tag `v1.3.0` und MSI-Build fuer 1.3.0 stehen aus — Release-Entscheidung liegt beim Benutzer
+- v1.2.0 ist auf GitHub released; Git-Tag `V1.3.0` gesetzt (2026-12-11, lokal); nach dem Push erzeugt CI daraus einen Release-ENTWURF (MSI+AppImage), Veroeffentlichen macht der Benutzer
 - `ClaudeTools/` ist komplett versioniert, inkl. `Screenshot.exe` und WinFrotz (`WindowsFrotz/Frotz.exe` + Sprach-DLLs, GPL, Quellcode liegt daneben; per `git add -f`, da `*.exe`/`*.dll` sonst ignoriert). Laufzeitdateien (`wf.pid`, `webshots/`) sind ignoriert und werden bei Bedarf neu erzeugt.
 
 ---

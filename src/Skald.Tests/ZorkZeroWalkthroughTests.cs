@@ -191,10 +191,11 @@ public sealed class ZorkZeroWalkthroughTests
     {
         var f = Environment.GetEnvironmentVariable("ZORK0_CMDS");
         var o = Environment.GetEnvironmentVariable("ZORK0_OUT");
-        if (Find("ZorkZero.z6") is null || string.IsNullOrEmpty(f) || string.IsNullOrEmpty(o)) { _out.WriteLine("SKIP"); return; }
+        var story = Environment.GetEnvironmentVariable("ZORK0_STORY") is { Length: > 0 } s ? s : "ZorkZero";   // other V6 games, e.g. Shogun
+        if (Find(story + ".z6") is null || string.IsNullOrEmpty(f) || string.IsNullOrEmpty(o)) { _out.WriteLine("SKIP"); return; }
         var cmds = File.ReadAllLines(f).Where(x => x.Length > 0 && x[0] != '#');
         var saveDir = Environment.GetEnvironmentVariable("ZORK0_SAVEDIR");
-        var (t, err, score) = Play(cmds, string.IsNullOrEmpty(saveDir) ? null : saveDir);
+        var (t, err, score) = Play(cmds, string.IsNullOrEmpty(saveDir) ? null : saveDir, story: story);
         File.WriteAllText(o, t + "\n[ERR=" + err + " SCORE=" + score + "]\n");
     }
 }
