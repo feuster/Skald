@@ -32,7 +32,7 @@ public sealed class TerminalApp
     /// </summary>
     private readonly string? _directStoryFile;
 
-    private static readonly string Version =
+    internal static readonly string Version =
         typeof(TerminalApp).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             is System.Reflection.AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs
@@ -461,6 +461,11 @@ public sealed class TerminalApp
             await PlayMagneticAsync(storyPath, storyData, io);
             return;
         }
+        if (Skald.Tads.TadsMachine.IsT3Story(storyData))
+        {
+            await PlayTadsAsync(storyPath, storyData, io);
+            return;
+        }
         var version = storyData[0];
         io.StoryVersion = version;
         MachinePluginBase machine;
@@ -709,6 +714,24 @@ public sealed class TerminalApp
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(mm, io); }
         catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
+    }
+
+    /// <summary>TADS 3 (.t3): text through TerminalIO with a status line; the game's own files go to SAVE.</summary>
+    private async Task PlayTadsAsync(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        io.StoryVersion = 3;
+        var tm = new Skald.Tads.TadsMachine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.t3sav"));
+        tm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        tm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var boot = tm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        AnsiConsole.Clear();
+        io.PlaceCursorBelowStatus();
+        try   { await RunGameLoopAsync(tm, io); }
         finally { io.FlushTranscript(); }
         ShowGameEnded();
     }

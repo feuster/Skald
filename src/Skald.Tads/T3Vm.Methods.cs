@@ -1,0 +1,409 @@
+using System.Text.RegularExpressions;
+namespace Skald.Tads;
+
+/// <summary>
+/// Intrinsic class methods. Method index order = the intrinsic class declarations of the TADS 3 headers
+/// (systype.h, vector.h, lookup.h): interface information only, the implementation is our own.
+/// </summary>
+public sealed partial class T3Vm
+{
+    static string? ParentMeta(string cls) => cls switch
+    {
+        "root-object" => null,
+        "list" or "vector" or "lookuptable" => "collection",
+        "weakreflookuptable" => "lookuptable",
+        "indexed-iterator" or "lookuptable-iterator" => "iterator",
+        "anon-func-ptr" => "vector",
+        _ => "root-object",
+    };
+
+    int ArgInt(int i, int argc, int def) => i < argc && NArg(i).T != T3Type.Nil ? IntOf(NArg(i)) : def;
+
+    /// <summary>Calls a function value (function pointer, anonymous function, built-in) with arguments, returns R0.</summary>
+    public Val CallFn(Val f, params Val[] args)
+    {
+        for (var i = args.Length - 1; i >= 0; i--) Push(args[i]);
+        return Nested(() => CallValue(f, args.Length, -1));
+    }
+
+    /// <summary>Static methods, called on the IntrinsicClass object (e.g. List.generate).</summary>
+    Val? StaticMethod(string meta, int ix, int argc) => (meta, ix) switch
+    {
+        ("list", 25) or ("vector", 30) => Generate(meta, argc),
+        ("tads-object", 3) => CreateInstanceOf(argc),
+        ("tads-object", 4) => Transient(CreateInstanceOf(argc)),   // createTransientInstanceOf
+        ("file", _) => FileStatic(ix),
+        _ => null,
+    };
+
+    /// <summary>generate(func, n): elements func(1) .. func(n).</summary>
+    Val Generate(string meta, int argc)
+    {
+        var f = NArg(0); var n = IntOf(NArg(1));
+        var l = new List<Val>(n);
+        for (var i = 1; i <= n; i++) l.Add(CallFn(f, Val.Int(i)));
+        return meta == "list" ? NewList(l) : NewObj(new T3VecObj(l));
+    }
+
+    Val? Method(string meta, int ix, Val self, int argc) => meta switch
+    {
+        "root-object" => ObjectMethod(ix, self, argc),
+        "tads-object" => ix switch
+        {
+            0 => CreateInstance(self, argc),
+            2 => Transient(CreateInstance(self, argc)),   // createTransientInstance
+            1 when Get(self) is T3TadsObj src => NewObj(new T3TadsObj { Supers = src.Supers, Props = new(src.Props) }),   // createClone: no constructor
+            5 when Get(self) is T3TadsObj o => SetSupers(o, NArg(0)),   // setSuperclassList
+            6 => GetMethod(self),
+            7 when Get(self) is T3TadsObj o => SetMethod(o),
+            _ => null,
+        },
+        "collection" when Seq(self) is { } l => ix <= 1 ? NewObj(new T3IterObj([.. l])) : null,
+        "collection" when Get(self) is T3TableObj t => ix <= 1 ? NewObj(new T3IterObj([.. t.Map.Values.Select(e => e.Val)], [.. t.Map.Values.Select(e => e.Key)])) : null,
+        "iterator" when Get(self) is T3IterObj it => ix switch
+        {
+            0 => it.Pos < it.Items.Count ? it.Items[it.Pos++] : throw Fatal("iterator past end"),
+            1 => Val.Bool(it.Pos < it.Items.Count),
+            2 => Reset(it),
+            3 => it.Pos > 0 ? (it.Keys?[it.Pos - 1] ?? Val.Int(it.Pos)) : Val.Nil,
+            4 => it.Pos > 0 ? it.Items[it.Pos - 1] : Val.Nil,
+            _ => null,
+        },
+        "string" when Str(self) is { } s => StringMethod(ix, s, argc),
+        "list" when Lst(self) is { } l => ListMethod(ix, l, argc),
+        "vector" when Get(self) is T3VecObj v => VectorMethod(ix, self, v.Items, argc),
+        "lookuptable" when Get(self) is T3TableObj t => TableMethod(ix, self, t, argc),
+        "dictionary2" when Get(self) is T3DictObj dict => DictMethod(ix, dict, argc),
+        "string-comparator" when Get(self) is T3StrCompObj sc => StrCompMethod(ix, sc),
+        "grammar-production" when ix == 0 && Get(self) is T3GramObj => ParseTokens(self.N),
+        "regex-pattern" when ix == 0 && Get(self) is T3RexObj rx => NewStr(rx.Source),   // getPatternString
+        "file" when Get(self) is T3FileObj f => FileMethod(ix, f, argc),
+        "stringbuffer" when Get(self) is T3StrBufObj sb => BufferMethod(ix, self, sb.B, argc),
+        _ => null,
+    };
+
+    static Val Reset(T3IterObj it) { it.Pos = 0; return Val.Nil; }
+
+    Val? ObjectMethod(int ix, Val self, int argc)
+    {
+        var t = Get(self) as T3TadsObj;
+        switch (ix)
+        {
+            case 0:   // ofKind: TADS class, or an IntrinsicClass such as Vector
+                return Val.Bool(Get(NArg(0)) is T3ClassObj ic ? OfIntrinsic(self, ic)
+                    : NArg(0).T == T3Type.Obj && (self == NArg(0) || IsInstance(self, NArg(0).N)));
+            case 1: return NewList(t is null ? [] : t.Supers.Select(Val.Obj).ToList());   // getSuperclassList
+            case 2:   // propDefined(prop, flags = PropDefAny 1, Directly 2, Inherits 3, GetClass 4)
+            {
+                var prop = PropOf(NArg(0)); var flags = ArgInt(1, argc, 1);
+                if (self.T != T3Type.Obj || !Lookup(self.N, prop, out _, out var def)) return Val.Nil;
+                return flags switch { 2 => Val.Bool(def == self.N), 3 => Val.Bool(def != self.N), 4 => Val.Obj(def), _ => Val.True };
+            }
+            case 3:   // propType
+                return self.T == T3Type.Obj && Lookup(self.N, PropOf(NArg(0)), out var v, out _) ? Val.Int((int)DataType(v)) : Val.Nil;
+            case 4: return NewList(t is null ? [] : t.Props.Keys.Select(p => new Val(T3Type.Prop, p)).ToList());   // getPropList
+            case 6: return Val.Bool(t?.IsClass == true);   // isClass
+            case 8: return Val.Nil;   // isTransient
+            default: return null;
+        }
+    }
+
+    Val Transient(Val v) { _transient.Add(v.N); return v; }
+
+    Val SetSupers(T3TadsObj o, Val list) { o.Supers = (Seq(list) ?? []).Select(v => v.N).ToArray(); o.Linear = null; return Val.Nil; }
+
+    Val CreateInstance(Val self, int argc)
+    {
+        var args = Enumerable.Range(0, argc).Select(NArg).ToList();
+        for (var i = args.Count - 1; i >= 0; i--) Push(args[i]);   // copies for the constructor; the caller discards the originals
+        Push(self);
+        New(_metaObject, argc + 1);
+        return _r0;
+    }
+
+    /// <summary>createInstanceOf(sc | [sc, ctorArgs...], ...): one object with all given superclasses (first = dominant);
+    /// only list arguments run that superclass's constructor, with self = the new object.</summary>
+    Val CreateInstanceOf(int argc)
+    {
+        var args = Enumerable.Range(0, argc).Select(NArg).ToList();
+        var sups = args.Select(a => Lst(a) is { Count: > 0 } l ? l[0] : a).ToList();
+        if (sups.Any(s => Get(s) is not T3TadsObj)) throw Fatal("createInstanceOf: superclass must be a TadsObject");
+        var o = new T3TadsObj { Supers = sups.Select(s => s.N).ToArray() };
+        var v = NewObj(o); o.Meta = _metaObject;
+        foreach (var a in args)
+        {
+            if (Lst(a) is not { Count: > 0 } l || _constructor == 0 || !Lookup(l[0].N, _constructor, out _, out _)) continue;
+            for (var i = l.Count - 1; i >= 1; i--) Push(l[i]);
+            Nested(() => CallProp(l[0], _constructor, l.Count - 1, self: v, targetObj: l[0], ret: -1));
+        }
+        return v;
+    }
+
+    /// <summary>getMethod(prop): the method as a function pointer (a self-printing string as a string), without calling it; nil otherwise.</summary>
+    Val GetMethod(Val self)
+    {
+        if (!Lookup(self.N, PropOf(NArg(0)), out var v, out _)) return Val.Nil;
+        return v.T switch
+        {
+            T3Type.CodeOfs => new Val(T3Type.FuncPtr, v.N),
+            T3Type.DString => new Val(T3Type.SString, v.N),
+            _ => Val.Nil,   // shortcut: invokable objects and built-in function pointers as methods are not supported (setMethod rejects them too)
+        };
+    }
+
+    /// <summary>setMethod(prop, func): a function pointer becomes a method, a constant string a self-printing string.</summary>
+    Val SetMethod(T3TadsObj o)
+    {
+        var prop = PropOf(NArg(0)); var m = NArg(1);
+        o.Props[prop] = m.T switch
+        {
+            T3Type.FuncPtr => new Val(T3Type.CodeOfs, m.N),
+            T3Type.SString => new Val(T3Type.DString, m.N),
+            _ => throw Fatal($"setMethod: {m.T} not supported yet"),   // shortcut: string objects, invokable objects, built-in function pointers; add when a game needs them
+        };
+        return Val.Nil;
+    }
+
+    // ── String ────────────────────────────────────────────────────────────
+    Val? StringMethod(int ix, string s, int argc)
+    {
+        switch (ix)
+        {
+            case 0: return Val.Int(s.Length);
+            case 1:   // substr(start, len?): 1-based, negative start counts from the end, negative len omits from the end
+            {
+                var st = IntOf(NArg(0)); st = Math.Min(s.Length, st < 0 ? Math.Max(0, s.Length + st) : Math.Max(0, st - 1));
+                var len = ArgInt(1, argc, s.Length - st);
+                if (len < 0) len = Math.Max(0, s.Length - st + len);
+                return NewStr(s.Substring(st, Math.Min(len, s.Length - st)));
+            }
+            case 2: return NewStr(s.ToUpperInvariant());
+            case 3: return NewStr(s.ToLowerInvariant());
+            case 4:   // find(str, index = 1)
+            {
+                var from = ArgInt(1, argc, 1) - 1;
+                if (Str(NArg(0)) is not { } f)   // RexPattern: like rexSearch, returns the index only
+                {
+                    var m = Rex(NArg(0)).Match(s, Math.Clamp(from, 0, s.Length));
+                    _rexLast = m.Success ? m : null;
+                    return m.Success ? Val.Int(m.Index + 1) : Val.Nil;
+                }
+                var i = from <= s.Length ? s.IndexOf(f, from, StringComparison.Ordinal) : -1;
+                return i < 0 ? Val.Nil : Val.Int(i + 1);
+            }
+            case 5:   // toUnicode(index?)
+                return argc > 0 ? (IntOf(NArg(0)) is var n && n >= 1 && n <= s.Length ? Val.Int(s[n - 1]) : Val.Nil)
+                                : NewList(s.Select(c => Val.Int(c)).ToList());
+            case 7: return Val.Bool(s.StartsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
+            case 8: return Val.Bool(s.EndsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
+            case 10:   // findReplace(pattern(s), replacement(s), flags = ReplaceAll, index = 1, limit); string patterns are literal
+                return RexReplace(NArg(0), s, NArg(1), ArgInt(2, argc, 1), ArgInt(3, argc, 1), argc > 4 ? NArg(4) : null, literal: true);
+            case 12:   // split(delim = 1, limit?)
+            {
+                var d = argc > 0 && NArg(0).T != T3Type.Nil ? NArg(0) : Val.Int(1);
+                var limit = ArgInt(1, argc, int.MaxValue);
+                if (d.T == T3Type.Int) return NewList(s.Chunk(Math.Max(1, d.N)).Select(c => NewStr(new string(c))).ToList());
+                if (Get(d) is T3RexObj) return NewList(Rex(d).Split(s, limit).Select(NewStr).ToList());
+                if (Str(d) is not { } ds) return null;
+                return NewList(s.Split(ds, limit).Select(NewStr).ToList());
+            }
+            case 21: return NewStr(s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..]);
+            case 22: return NewStr(s.ToLowerInvariant());
+            case 23: return Val.Int(Math.Sign(string.CompareOrdinal(s, Str(NArg(0)))));
+            case 24: return Val.Int(Math.Sign(string.Compare(s, Str(NArg(0)), StringComparison.OrdinalIgnoreCase)));
+            case 27:   // match(pattern, index = 1): length of the match at index, or nil
+            {
+                var m = Anchored(Str(NArg(0)) is { } lit ? new Regex(Regex.Escape(lit)) : Rex(NArg(0))).Match(s, StartPos(ArgInt(1, argc, 1), s.Length));
+                _rexLast = m.Success ? m : null;
+                return m.Success ? Val.Int(m.Length) : Val.Nil;
+            }
+            case 25:   // findLast(str)
+            {
+                if (Str(NArg(0)) is not { } f) return null;
+                var i = s.LastIndexOf(f, StringComparison.Ordinal);
+                return i < 0 ? Val.Nil : Val.Int(i + 1);
+            }
+            default: return null;
+        }
+    }
+
+    // ── List / Vector (shared read-only operations) ──────────────────────
+    Val? SeqQuery(string op, List<Val> l, int argc, Func<List<Val>, Val> make)
+    {
+        switch (op)
+        {
+            case "subset": { var f = NArg(0); return make(l.ToList().Where(x => CallFn(f, x).IsTrue).ToList()); }
+            case "mapAll": { var f = NArg(0); return make(l.ToList().Select(x => CallFn(f, x)).ToList()); }
+            case "indexOf": { var x0 = NArg(0); var i = l.FindIndex(x => Eq(x, x0)); return i < 0 ? Val.Nil : Val.Int(i + 1); }
+            case "lastIndexOf": { var x0 = NArg(0); var i = l.FindLastIndex(x => Eq(x, x0)); return i < 0 ? Val.Nil : Val.Int(i + 1); }
+            case "indexWhich": { var f = NArg(0); var i = l.ToList().FindIndex(x => CallFn(f, x).IsTrue); return i < 0 ? Val.Nil : Val.Int(i + 1); }
+            case "lastIndexWhich": { var f = NArg(0); var i = l.ToList().FindLastIndex(x => CallFn(f, x).IsTrue); return i < 0 ? Val.Nil : Val.Int(i + 1); }
+            case "valWhich": { var f = NArg(0); var c = l.ToList(); var i = c.FindIndex(x => CallFn(f, x).IsTrue); return i < 0 ? Val.Nil : c[i]; }
+            case "lastValWhich": { var f = NArg(0); var c = l.ToList(); var i = c.FindLastIndex(x => CallFn(f, x).IsTrue); return i < 0 ? Val.Nil : c[i]; }
+            case "forEach": { var f = NArg(0); foreach (var x in l.ToList()) CallFn(f, x); return Val.Nil; }
+            case "forEachAssoc": { var f = NArg(0); var c = l.ToList(); for (var i = 0; i < c.Count; i++) CallFn(f, Val.Int(i + 1), c[i]); return Val.Nil; }
+            case "countOf": { var x0 = NArg(0); return Val.Int(l.Count(x => Eq(x, x0))); }
+            case "countWhich": { var f = NArg(0); return Val.Int(l.ToList().Count(x => CallFn(f, x).IsTrue)); }
+            case "getUnique": return make(Unique(l));
+            case "join": return NewStr(string.Join(argc > 0 ? Str(NArg(0)) ?? "" : "", l.Select(ToText)));
+            case "sort": return make(Sorted(l, argc));
+            case "length": return Val.Int(l.Count);
+            case "indexOfMin" or "minVal" or "indexOfMax" or "maxVal":
+            {
+                if (l.Count == 0) return Val.Nil;
+                var f = argc > 0 ? NArg(0) : Val.Nil;
+                var c = l.ToList();
+                var keys = c.Select(x => f.T == T3Type.Nil ? x : CallFn(f, x)).ToList();
+                var best = 0; var max = op.Contains("Max", StringComparison.Ordinal);
+                for (var i = 1; i < keys.Count; i++) if (max ? Cmp(keys[i], keys[best]) > 0 : Cmp(keys[i], keys[best]) < 0) best = i;
+                return op.StartsWith("index", StringComparison.Ordinal) ? Val.Int(best + 1) : c[best];
+            }
+            default: return null;
+        }
+    }
+
+    List<Val> Unique(List<Val> l)
+    {
+        var r = new List<Val>();
+        foreach (var x in l) if (!r.Any(y => Eq(x, y))) r.Add(x);
+        return r;
+    }
+
+    /// <summary>sort(descending = nil, comparator?), stable.</summary>
+    List<Val> Sorted(List<Val> l, int argc)
+    {
+        var desc = argc > 0 && NArg(0).IsTrue;
+        var cmp = argc > 1 ? NArg(1) : Val.Nil;
+        Comparison<Val> c = cmp.T == T3Type.Nil ? Cmp : (x, y) => IntOf(CallFn(cmp, x, y));
+        var keyed = l.Select((v, i) => (v, i)).ToList();
+        keyed.Sort((a, b) => { var r = desc ? c(b.v, a.v) : c(a.v, b.v); return r != 0 ? r : a.i.CompareTo(b.i); });
+        return keyed.Select(k => k.v).ToList();
+    }
+
+    static readonly string[] ListNames =
+    [
+        "subset", "mapAll", "length", "sublist", "intersect", "indexOf", "car", "cdr", "indexWhich", "forEach", "valWhich",
+        "lastIndexOf", "lastIndexWhich", "lastValWhich", "countOf", "countWhich", "getUnique", "appendUnique", "append", "sort",
+        "prepend", "insertAt", "removeElementAt", "removeRange", "forEachAssoc", "generate", "splice", "join", "indexOfMin",
+        "minVal", "indexOfMax", "maxVal",
+    ];
+
+    Val? ListMethod(int ix, List<Val> l, int argc)
+    {
+        var op = ix < ListNames.Length ? ListNames[ix] : "";
+        switch (op)
+        {
+            case "sublist":
+            {
+                var st = IntOf(NArg(0)); st = Math.Min(l.Count, st < 0 ? Math.Max(0, l.Count + st) : Math.Max(0, st - 1));
+                var len = ArgInt(1, argc, l.Count - st);
+                if (len < 0) len = Math.Max(0, l.Count - st + len);
+                return NewList(l.Skip(st).Take(len).ToList());
+            }
+            case "intersect": { var o = Seq(NArg(0)) ?? []; return NewList(l.Where(x => o.Any(y => Eq(x, y))).ToList()); }
+            case "car": return l.Count > 0 ? l[0] : Val.Nil;
+            case "cdr": return l.Count > 0 ? NewList(l.Skip(1).ToList()) : Val.Nil;
+            case "appendUnique": return NewList(Unique([.. l, .. Seq(NArg(0)) ?? [NArg(0)]]));
+            case "append": return NewList([.. l, NArg(0)]);
+            case "prepend": return NewList([NArg(0), .. l]);
+            case "insertAt":
+            {
+                var c = new List<Val>(l);
+                c.InsertRange(Math.Clamp(IntOf(NArg(0)) - 1, 0, l.Count), Enumerable.Range(1, argc - 1).Select(NArg).ToList());
+                return NewList(c);
+            }
+            case "removeElementAt": { var c = new List<Val>(l); c.RemoveAt(IntOf(NArg(0)) - 1); return NewList(c); }
+            case "removeRange":
+            {
+                int a = IntOf(NArg(0)) - 1, b = IntOf(NArg(1)) - 1;
+                var c = new List<Val>(l); c.RemoveRange(a, b - a + 1); return NewList(c);
+            }
+            default: return SeqQuery(op, l, argc, NewList);
+        }
+    }
+
+    static readonly string[] VectorNames =
+    [
+        "toList", "length", "copyFrom", "fillValue", "subset", "applyAll", "indexWhich", "forEach", "forEachAssoc", "mapAll",
+        "indexOf", "valWhich", "lastIndexOf", "lastIndexWhich", "lastValWhich", "countOf", "countWhich", "getUnique",
+        "appendUnique", "sort", "setLength", "insertAt", "removeElementAt", "removeRange", "append", "prepend", "appendAll",
+        "removeElement", "splice", "join", "generate", "indexOfMin", "minVal", "indexOfMax", "maxVal",
+    ];
+
+    Val? VectorMethod(int ix, Val self, List<Val> v, int argc)
+    {
+        var op = ix < VectorNames.Length ? VectorNames[ix] : "";
+        switch (op)
+        {
+            case "toList":
+            {
+                var st = ArgInt(0, argc, 1) - 1;
+                return NewList(v.Skip(st).Take(ArgInt(1, argc, v.Count - st)).ToList());
+            }
+            case "applyAll": { var f = NArg(0); for (var i = 0; i < v.Count; i++) v[i] = CallFn(f, v[i]); return self; }
+            case "fillValue":
+            {
+                var st = ArgInt(1, argc, 1) - 1; var n = ArgInt(2, argc, v.Count - st);
+                while (v.Count < st + n) v.Add(Val.Nil);
+                for (var i = st; i < st + n; i++) v[i] = NArg(0);
+                return self;
+            }
+            case "setLength": { var n = IntOf(NArg(0)); if (n < v.Count) v.RemoveRange(n, v.Count - n); else while (v.Count < n) v.Add(Val.Nil); return self; }
+            case "append": v.Add(NArg(0)); return self;
+            case "appendAll": v.AddRange(Seq(NArg(0)) ?? [NArg(0)]); return self;
+            case "prepend": v.Insert(0, NArg(0)); return self;
+            case "appendUnique": { var u = Unique([.. v, .. Seq(NArg(0)) ?? [NArg(0)]]); v.Clear(); v.AddRange(u); return self; }
+            case "insertAt": v.InsertRange(Math.Clamp(IntOf(NArg(0)) - 1, 0, v.Count), Enumerable.Range(1, argc - 1).Select(NArg).ToList()); return self;
+            case "removeElementAt": v.RemoveAt(IntOf(NArg(0)) - 1); return self;
+            case "removeRange": { int a = IntOf(NArg(0)) - 1, b = IntOf(NArg(1)) - 1; v.RemoveRange(a, b - a + 1); return self; }
+            case "removeElement": { var x = NArg(0); v.RemoveAll(y => Eq(x, y)); return self; }
+            case "sort": { var s = Sorted(v, argc); v.Clear(); v.AddRange(s); return self; }
+            case "copyFrom":
+            {
+                var src = Seq(NArg(0)) ?? []; int sst = IntOf(NArg(1)) - 1, dst = IntOf(NArg(2)) - 1, n = IntOf(NArg(3));
+                for (var i = 0; i < n; i++) { while (v.Count <= dst + i) v.Add(Val.Nil); v[dst + i] = src[sst + i]; }
+                return self;
+            }
+            default: return SeqQuery(op, v, argc, l => NewObj(new T3VecObj(l)));
+        }
+    }
+
+    /// <summary>StringBuffer: length, charAt, append, insert, copyChars, deleteChars, splice, substr (1-based, negative = from end).</summary>
+    Val? BufferMethod(int ix, Val self, System.Text.StringBuilder b, int argc)
+    {
+        int Pos(int i) { var n = IntOf(NArg(i)); return Math.Clamp(n < 0 ? b.Length + n : n - 1, 0, b.Length); }
+        switch (ix)
+        {
+            case 0: return Val.Int(b.Length);
+            case 1: { var n = IntOf(NArg(0)); n = n < 0 ? b.Length + n : n - 1; return n >= 0 && n < b.Length ? Val.Int(b[n]) : Val.Nil; }
+            case 2: b.Append(ToText(NArg(0))); return self;
+            case 3: b.Insert(Pos(0), ToText(NArg(1))); return self;
+            case 4: { var p = Pos(0); var s = ToText(NArg(1)); b.Remove(p, Math.Min(s.Length, b.Length - p)).Insert(p, s); return self; }
+            case 5: { var p = Pos(0); b.Remove(p, Math.Min(ArgInt(1, argc, b.Length - p), b.Length - p)); return self; }
+            case 6: { var p = Pos(0); b.Remove(p, Math.Min(IntOf(NArg(1)), b.Length - p)).Insert(p, ToText(NArg(2))); return self; }
+            case 7: { var p = Pos(0); return NewStr(b.ToString(p, Math.Min(ArgInt(1, argc, b.Length - p), b.Length - p))); }
+            default: return null;
+        }
+    }
+
+    Val? TableMethod(int ix, Val self, T3TableObj t, int argc)
+    {
+        switch (ix)
+        {
+            case 0: return Val.Bool(t.Map.ContainsKey(Key(NArg(0))));
+            case 1: return t.Map.Remove(Key(NArg(0)), out var removed) ? removed.Val : Val.Nil;
+            case 2: { var f = NArg(0); foreach (var (k, e) in t.Map.ToList()) t.Map[k] = (e.Key, CallFn(f, e.Key, e.Val)); return Val.Nil; }
+            case 3: { var f = NArg(0); foreach (var e in t.Map.Values.ToList()) CallFn(f, e.Val); return Val.Nil; }
+            case 4: return Val.Int(Math.Max(1, t.Map.Count));
+            case 5: return Val.Int(t.Map.Count);
+            case 6: { var f = NArg(0); foreach (var e in t.Map.Values.ToList()) CallFn(f, e.Key, e.Val); return Val.Nil; }
+            case 7: return NewList(t.Map.Values.Select(e => e.Key).ToList());
+            case 8: return NewList(t.Map.Values.Select(e => e.Val).ToList());
+            case 9: return t.Default;
+            case 10: t.Default = NArg(0); return self;
+            case 11: { var n = IntOf(NArg(0)); return n >= 1 && n <= t.Map.Count ? t.Map.Values.ElementAt(n - 1).Key : Val.Nil; }
+            case 12: { var n = IntOf(NArg(0)); return n >= 1 && n <= t.Map.Count ? t.Map.Values.ElementAt(n - 1).Val : Val.Nil; }
+            default: return null;
+        }
+    }
+}

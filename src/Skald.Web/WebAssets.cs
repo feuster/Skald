@@ -4,6 +4,7 @@ namespace Skald.Web;
 public static class WebAssets
 {
     public static byte[] Banner  { get; } = Load("Skald.banner.png");
+    public static byte[] BannerAnimated { get; } = Load("Skald.banner_animated.png");   // APNG above the carousel
     public static byte[] Favicon { get; } = Load("Skald.favicon.png");
     public static byte[] Icon    { get; } = Load("Skald.icon.png");   // carousel card without a title picture
 

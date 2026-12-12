@@ -1,0 +1,375 @@
+using System.Text;
+using Skald.Tads;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Skald.Tests;
+
+public class T3ImageTests
+{
+    readonly ITestOutputHelper _out;
+    public T3ImageTests(ITestOutputHelper output) => _out = output;
+
+    static byte[] U2(int v) => [(byte)v, (byte)(v >> 8)];
+    static byte[] U4(uint v) => [(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)];
+
+    static byte[] Block(string type, byte[] data, bool mandatory = true) =>
+        [.. Encoding.ASCII.GetBytes(type), .. U4((uint)data.Length), .. U2(mandatory ? 1 : 0), .. data];
+
+    static byte[] Header()
+    {
+        var h = new byte[T3Image.SignatureSize];
+        "T3-image\r\n\x1a"u8.CopyTo(h);
+        h[11] = 2;
+        Encoding.ASCII.GetBytes("Sun Aug 01 17:05:20 1999").CopyTo(h, 45);
+        return h;
+    }
+
+    static byte[] Image(params byte[][] blocks) => [.. Header(), .. blocks.SelectMany(b => b), .. Block("EOF ", [])];
+
+    static byte[] Entp(uint code) => Block("ENTP", [.. U4(code), .. U2(10), .. U2(10), .. U2(6), .. U2(0), .. U2(0), .. U2(0), .. U2(4)]);
+    static byte[] Mcld() => Block("MCLD", [.. U2(1), .. U2(2 + 1 + 11 + 4 + 4), 11, .. "tads-object"u8, .. U2(2), .. U2(2), .. U2(7), .. U2(9)]);
+    static byte[] Fnsd() => Block("FNSD", [.. U2(2), 4, .. "t3vm"u8, 7, .. "tads-io"u8]);
+    static byte[] Pool(int id, int pages, int size) => Block("CPDF", [.. U2(id), .. U4((uint)pages), .. U4((uint)size)]);
+    static byte[] Page(int id, int index, byte mask, byte[] plain) =>
+        Block("CPPG", [.. U2(id), .. U4((uint)index), mask, .. plain.Select(b => (byte)(b ^ mask))]);
+
+    static T3Image LoadOk(byte[] data)
+    {
+        var r = T3Image.Load(data);
+        Assert.True(r.IsOk, r.Error);
+        return r.Value!;
+    }
+
+    [Fact]
+    public void Load_MinimalImage_ParsesAllExecutionBlocks()
+    {
+        var img = LoadOk(Image(
+            Entp(3), Mcld(), Fnsd(),
+            Pool(1, 2, 4), Page(1, 1, 0x5A, [9, 8]), Page(1, 0, 0, [1, 2, 3, 4]),
+            Pool(2, 1, 8), Page(2, 0, 0xFF, "Hi"u8.ToArray()),
+            Block("OBJS", [.. U2(1), .. U2(0), .. U2(2), .. U4(42), .. U2(3), 7, 7, 7]),
+            Block("SYMD", [.. U2(1), 5, .. U4(42), 7, .. "mainObj"u8]),
+            Block("SINI", [.. U4(12), .. U4(100), .. U4(1), .. U4(42), .. U2(9)]),
+            Block("SRCF", [1, 2, 3], mandatory: false)));
+
+        Assert.Equal(2, img.FormatVersion);
+        Assert.Equal("Sun Aug 01 17:05:20 1999", img.Timestamp);
+        Assert.Equal(3u, img.Entry.CodeOffset);
+        Assert.Equal(10, img.Entry.MethodHeaderSize);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 9, 8, 0, 0 }, img.CodePool);
+        Assert.Equal((byte)'H', img.ConstPool[0]);
+        Assert.Equal((byte)'i', img.ConstPool[1]);
+        Assert.Equal("tads-object", Assert.Single(img.Metaclasses).Name);
+        Assert.Equal(new ushort[] { 7, 9 }, img.Metaclasses[0].PropertyIds);
+        Assert.Equal(new[] { "t3vm", "tads-io" }, img.FunctionSets);
+        var obj = Assert.Single(img.Objects);
+        Assert.Equal(42u, obj.Id);
+        Assert.True(obj.Transient);
+        Assert.Equal(new byte[] { 7, 7, 7 }, obj.Data);
+        Assert.Equal(new T3Value(5, 42), img.Symbols["mainObj"]);
+        Assert.Equal(100u, img.StaticCodeOffset);
+        Assert.Equal((42u, (ushort)9), Assert.Single(img.StaticInitializers));
+    }
+
+    [Fact]
+    public void Load_Resources_NamesAreUnmasked()
+    {
+        byte[] name = "pic.png"u8.ToArray().Select(b => (byte)(b ^ 0xFF)).ToArray();
+        int toc = 2 + 9 + name.Length;
+        var img = LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]),
+            Block("MRES", [.. U2(1), .. U4((uint)toc), .. U4(3), (byte)name.Length, .. name, 0xAA, 0xBB, 0xCC])));
+        var (ofs, len) = img.Resources["PIC.PNG"];
+        Assert.Equal(new byte[] { 0xAA, 0xBB, 0xCC }, img.File.AsSpan(ofs, len).ToArray());
+    }
+
+    [Theory]
+    [InlineData("signature")]
+    [InlineData("version")]
+    [InlineData("truncated")]
+    [InlineData("unknownMandatory")]
+    [InlineData("noEntp")]
+    [InlineData("pageBeforeDef")]
+    [InlineData("entryOutsideCode")]
+    [InlineData("objectOverrun")]
+    public void Load_MalformedImage_FailsWithoutThrowing(string kind)
+    {
+        byte[] good = Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 4), Page(1, 0, 0, [1]));
+        byte[] bad = kind switch
+        {
+            "signature" => [.. good.Select((b, i) => i == 0 ? (byte)'X' : b)],
+            "version" => [.. good.Select((b, i) => i == 11 ? (byte)3 : b)],
+            "truncated" => good[..^5],
+            "unknownMandatory" => Image(Block("XXXX", [1]), Entp(0), Mcld(), Fnsd()),
+            "noEntp" => Image(Mcld(), Fnsd()),
+            "pageBeforeDef" => Image(Entp(0), Mcld(), Fnsd(), Page(1, 0, 0, [1])),
+            "entryOutsideCode" => Image(Entp(4), Mcld(), Fnsd(), Pool(1, 1, 4), Page(1, 0, 0, [1])),
+            "objectOverrun" => Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 4), Page(1, 0, 0, [1]),
+                Block("OBJS", [.. U2(1), .. U2(0), .. U2(0), .. U4(1), .. U2(50), 1])),
+            _ => throw new ArgumentException(kind),
+        };
+        var r = T3Image.Load(bad);
+        Assert.False(r.IsOk);
+        _out.WriteLine($"{kind}: {r.Error}");
+    }
+
+    [Fact]
+    public void Load_UnknownOptionalBlock_IsIgnored() =>
+        LoadOk(Image(Block("XXXX", [1, 2], mandatory: false), Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0])));
+
+    internal static string? GameFile(string name)
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            var p = Path.Combine(d.FullName, "GAME", "TADS", name);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    [Theory]
+    [InlineData("space.t3")]
+    [InlineData("Get-Corn.t3")]
+    public void Load_RealGame_ParsesAndHasCoreDependencies(string game)
+    {
+        if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
+        var r = T3Image.Load(path);
+        Assert.True(r.IsOk, r.Error);
+        var img = r.Value!;
+        _out.WriteLine($"v{img.FormatVersion} {img.Timestamp} entry={img.Entry.CodeOffset} code={img.CodePool.Length} const={img.ConstPool.Length}");
+        _out.WriteLine("metaclasses: " + string.Join(", ", img.Metaclasses.Select(m => m.Name)));
+        _out.WriteLine("function sets: " + string.Join(", ", img.FunctionSets));
+        _out.WriteLine($"objects={img.Objects.Count} symbols={img.Symbols.Count} sini={img.StaticInitializers.Count} resources={img.Resources.Count}");
+        Assert.Contains(img.Metaclasses, m => m.Name.StartsWith("tads-object", StringComparison.Ordinal));
+        Assert.Contains(img.FunctionSets, f => f.StartsWith("t3vm", StringComparison.Ordinal));
+        Assert.NotEmpty(img.Objects);
+        Assert.All(img.Objects, o => Assert.InRange(o.MetaclassIndex, 0, img.Metaclasses.Count - 1));
+    }
+
+    [Fact]
+    public void Vm_RunsEntryPoint_AddsAndPrintsThroughIntrinsic()
+    {
+        // _main(args): PUSHINT8 2, PUSHINT8 3, ADD, BUILTIN_B argc=1 tadsSay (set 1 = tads-io), RETNIL
+        byte[] code = [1, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0), 0x03, 2, 0x03, 3, 0x22, 0xB2, 1, 0, 0x51];
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code))));
+        var text = new StringBuilder();
+        vm.Output = s => text.Append(s);
+        vm.Run(["test.t3"]);
+        Assert.Equal("5", text.ToString());
+    }
+
+    [Fact]
+    public void Vm_NamedArguments_AreFoundByCalleeAndDroppedAfterCall()
+    {
+        // _main(args): f(7, x: 42) -> NamedArgTab [x], print result; then print the stack top left over (must be the 9 pushed before)
+        const int F = 40;
+        byte[] main = [1, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0),
+            0x03, 9,                                  // marker below the call
+            0x03, 42, 0x03, 7,                        // named x = 42, then positional 7
+            0x58, 1, .. U4(F),                        // CALL f, argc 1
+            0x57, .. U2(7), .. U2(1), .. U2(4), .. U2(5), (byte)'x',   // NamedArgTab: 1 name, offsets 4..5
+            0x8B, 0xB2, 1, 0,                         // GETR0, tadsSay
+            0xB2, 1, 0,                               // tadsSay(marker): the named value must be gone
+            0x51];
+        // f(a): t3GetNamedArg('x') + t3GetNamedArg('y', 1)
+        byte[] f = [1, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0),
+            0x0C, .. U2(1), (byte)'x', 0xB1, 1, 10, 0x8B,
+            0x03, 1, 0x0C, .. U2(1), (byte)'y', 0xB1, 2, 10, 0x8B,
+            0x22, 0x50];
+        Assert.Equal(F, main.Length);
+        byte[] code = [.. main, .. f];
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code))));
+        var text = new StringBuilder();
+        vm.Output = s => text.Append(s + "|");
+        vm.Run(["test.t3"]);
+        Assert.Equal("43|9|", text.ToString());
+    }
+
+    [Fact]
+    public void Vm_StackTrace_BuildsT3StackInfoForActiveFunction()
+    {
+        // _main: f(7, 8); obj2.result = R0.  f(a, b): return t3GetStackTrace(1).  T3StackInfo.construct(6 args): self.p100.. = args
+        byte[] hdr(int p) => [(byte)p, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0)];
+        const int F = 29, Ctor = F + 16;
+        byte[] main = [.. hdr(1), 0x03, 8, 0x03, 7, 0x58, 2, .. U4(F), 0x8B, 0xE8, .. U4(2), .. U2(60), 0x51];
+        byte[] f = [.. hdr(2), 0x02, 0xB1, 1, 9, 0x8B, 0x50];
+        byte[] ctor = [.. hdr(6), .. Enumerable.Range(0, 6).SelectMany(i => new byte[] { 0x82, (byte)i, 0xE7, (byte)(100 + i), 0 }), 0x51];
+        Assert.Equal(F, main.Length);
+        Assert.Equal(Ctor, F + f.Length);
+        byte[] code = [.. main, .. f, .. ctor];
+        byte[] cls = [.. U2(0), .. U2(1), .. U2(1), .. U2(50), 11, .. U4(Ctor)];   // class with Constructor (prop 50) = code
+        byte[] holder = [.. U2(0), .. U2(0), .. U2(0)];
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code),
+            Block("OBJS", [.. U2(2), .. U2(0), .. U2(0), .. U4(1), .. U2(cls.Length), .. cls, .. U4(2), .. U2(holder.Length), .. holder]),
+            Block("SYMD", [.. U2(2), 5, .. U4(1), 11, .. "T3StackInfo"u8, 6, .. U4(50), 11, .. "Constructor"u8]))));
+        vm.Run(["test.t3"]);
+        var result = ((T3TadsObj)vm.Get(Val.Obj(2))!).Props[60];
+        var info = Assert.IsType<T3TadsObj>(vm.Get(result));
+        Assert.Equal(new Val(T3Type.FuncPtr, F), info.Props[100]);   // function, no object/property/self
+        Assert.Equal(Val.Nil, info.Props[101]);
+        Assert.Equal(Val.Nil, info.Props[103]);
+        Assert.Equal([Val.Int(7), Val.Int(8)], vm.Lst(info.Props[104]));
+    }
+
+    [Fact]
+    public void Vm_OperatorOverloading_CallsObjectOperatorMethods()
+    {
+        byte[] hdr(int p) => [(byte)p, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0)];
+        byte[] say = [0xB2, 1, 0];
+        byte[] obj = [0x07, .. U4(1)];
+        byte[] main = [.. hdr(1),
+            .. obj, 0x03, 3, 0x24, .. say,                    // obj * 3
+            .. obj, 0x20, .. say,                             // -obj
+            .. obj, 0x03, 5, 0xBA, .. say,                    // obj[5]
+            0x03, 7, .. obj, 0x03, 2, 0xE4, .. say,           // obj[2] = 7 (result: new container value)
+            0x51];
+        byte[] mul = [.. hdr(1), 0x82, 0, 0x03, 10, 0x24, 0x50];   // operator *(x): x * 10
+        byte[] neg = [.. hdr(0), 0x03, 99, 0x50];                  // operator negate: 99
+        byte[] idx = [.. hdr(1), 0x82, 0, 0x02, 0x22, 0x50];       // operator [](i): i + 1
+        byte[] set = [.. hdr(2), 0x82, 1, 0x50];                   // operator []=(i, v): v
+        int m = main.Length, n = m + mul.Length, x = n + neg.Length, s = x + idx.Length;
+        byte[] code = [.. main, .. mul, .. neg, .. idx, .. set];
+        byte[] o = [.. U2(0), .. U2(4), .. U2(0), .. U2(70), 11, .. U4((uint)m), .. U2(71), 11, .. U4((uint)n),
+                    .. U2(72), 11, .. U4((uint)x), .. U2(73), 11, .. U4((uint)s)];
+        byte[] Sym(string name, int prop) => [6, .. U4((uint)prop), (byte)name.Length, .. Encoding.ASCII.GetBytes(name)];
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code),
+            Block("OBJS", [.. U2(1), .. U2(0), .. U2(0), .. U4(1), .. U2(o.Length), .. o]),
+            Block("SYMD", [.. U2(4), .. Sym("operator *", 70), .. Sym("operator negate", 71), .. Sym("operator []", 72), .. Sym("operator []=", 73)]))));
+        var text = new StringBuilder();
+        vm.Output = t => text.Append(t + "|");
+        vm.Run(["test.t3"]);
+        Assert.Equal("30|99|6|7|", text.ToString());
+    }
+
+    [Fact]
+    public void Vm_TadsObject_CreateInstanceOf_GetMethod_SetMethod()
+    {
+        // Objects: 1 = class A (Constructor 50 stores its argument in p80; method p60 returns 11), 2 = class B, 3 = result holder,
+        // 4 = IntrinsicClass TadsObject (props 200..207 = method index 0..7).
+        byte[] hdr(int p) => [(byte)p, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0)];
+        byte[] main(int mA) => [.. hdr(1),
+            0x07, .. U4(2), 0x06, .. U4(0), 0x67, 2, .. U4(4), .. U2(203), 0x8B, 0xE8, .. U4(3), .. U2(70),   // createInstanceOf([A, 5], B)
+            0x0A, .. U2(60), 0x67, 1, .. U4(1), .. U2(206), 0x8B, 0xE8, .. U4(3), .. U2(71),                     // A.getMethod(&p60)
+            0x0B, .. U4((uint)mA), 0x0A, .. U2(62), 0x67, 2, .. U4(2), .. U2(207),                               // B.setMethod(&p62, mA)
+            0x66, .. U4(2), .. U2(62), 0x8B, 0xE8, .. U4(3), .. U2(72),                                           // B.p62()
+            0x51];
+        byte[] ctor = [.. hdr(1), 0x82, 0, 0xE7, .. U2(80), 0x51];
+        byte[] mAcode = [.. hdr(0), 0x03, 11, 0x50];
+        int m = main(0).Length, c = m, a = c + ctor.Length;
+        byte[] code = [.. main(a), .. ctor, .. mAcode];
+        byte[] cnst = [.. U2(2), 5, .. U4(1), 7, .. U4(5)];   // list [A, 5]
+        byte[] clsA = [.. U2(0), .. U2(2), .. U2(1), .. U2(50), 11, .. U4((uint)c), .. U2(60), 11, .. U4((uint)a)];
+        byte[] clsB = [.. U2(0), .. U2(0), .. U2(1)];
+        byte[] holder = [.. U2(0), .. U2(0), .. U2(0)];
+        byte[] Obj(int id, byte[] d) => [.. U4((uint)id), .. U2(d.Length), .. d];
+        byte[] Meta(string n, int[] props) => [.. U2(2 + 1 + n.Length + 4 + 2 * props.Length), (byte)n.Length, .. Encoding.ASCII.GetBytes(n),
+            .. U2(props.Length), .. U2(2), .. props.SelectMany(p => U2(p))];
+        var vm = new T3Vm(LoadOk(Image(Entp(0),
+            Block("MCLD", [.. U2(2), .. Meta("tads-object", [.. Enumerable.Range(200, 8)]), .. Meta("intrinsic-class", [])]), Fnsd(),
+            Pool(1, 1, code.Length), Page(1, 0, 0, code), Pool(2, 1, cnst.Length), Page(2, 0, 0, cnst),
+            Block("OBJS", [.. U2(3), .. U2(0), .. U2(0), .. Obj(1, clsA), .. Obj(2, clsB), .. Obj(3, holder)]),
+            Block("OBJS", [.. U2(1), .. U2(1), .. U2(0), .. Obj(4, [.. U2(8), .. U2(0), .. U4(0)])]),
+            Block("SYMD", [.. U2(1), 6, .. U4(50), 11, .. "Constructor"u8]))));
+        vm.Run(["test.t3"]);
+        var res = ((T3TadsObj)vm.Get(Val.Obj(3))!).Props;
+        var made = Assert.IsType<T3TadsObj>(vm.Get(res[70]));
+        Assert.Equal(new[] { 1, 2 }, made.Supers);                                 // both superclasses, A dominant
+        Assert.Equal(Val.Int(5), made.Props[80]);                           // only A's constructor ran (list argument)
+        Assert.Equal(new Val(T3Type.FuncPtr, a), res[71]);                  // getMethod: function pointer, not called
+        Assert.Equal(Val.Int(11), res[72]);                                 // setMethod: B.p62 now runs mA
+    }
+
+    /// <summary>Diagnostic: runs a real game until the first feature the VM does not support yet (shows the next work item).</summary>
+    [Theory]
+    [InlineData("space.t3")]
+    [InlineData("Get-Corn.t3")]
+    [InlineData("According to Cain/cain.t3")]
+    public void Vm_RealGame_RunsUntilUnsupported(string game)
+    {
+        if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
+        var vm = new T3Vm(T3Image.Load(path).Value!);
+        vm.FileDir = Directory.CreateTempSubdirectory("skald-t3").FullName;   // never write into GAME
+        var text = new StringBuilder();
+        vm.Output = s => text.Append(s);
+        var inputs = 0;
+        vm.Input = () => { text.Append("[input]"); return inputs++ < 1 ? "look" : null; };
+        try { vm.Run([path]); _out.WriteLine("program ended"); }
+        catch (T3FatalException ex) { _out.WriteLine("stopped: " + ex.Message); }
+        _out.WriteLine($"steps={vm.Steps} output={text.Length} chars: {text.ToString()[^Math.Min(1500, text.Length)..]}");
+        Assert.True(vm.Steps > 0);
+    }
+
+    [Theory]
+    [InlineData("<alpha>+%>", "hello world", "hello")]
+    [InlineData("<^digit|space>+", "12ab cd", "ab")]
+    [InlineData("%(x%)", "a(x)b", "(x)")]
+    [InlineData("[]-^]+", "a]^-b", "]^-")]
+    [InlineData("<langle>b<rangle>", "a<b>c", "<b>")]
+    [InlineData("<nocase>ABC", "xabcx", "abc")]
+    public void Rex_TranslatesTadsSyntax(string tads, string subject, string expected)
+    {
+        var ic = false;
+        var net = T3Vm.TranslateRex(tads, ref ic);
+        var m = System.Text.RegularExpressions.Regex.Match(subject, net,
+            ic ? System.Text.RegularExpressions.RegexOptions.IgnoreCase : 0);
+        Assert.Equal(expected, m.Value);
+    }
+
+    [Theory]
+    [InlineData("Get-Corn.t3", "screen reader")]
+    [InlineData("According to Cain/cain.t3", "THE PROVOST")]
+    public void TadsMachine_PlaysThroughIzMachineIO_AsPlainText(string game, string expected)
+    {
+        if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO();
+        foreach (var l in new[] { "n", "y", "look", "inventory", "x me", "quit", "y", "q" }) io.EnqueueLine(l);
+        for (var i = 0; i < 5; i++) io.EnqueueChar(' ');
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);   // MockIO answers "" forever once the lines run out: fail instead of hanging
+        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "TADS game did not end after quit:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        var step = run.Result;
+        var text = io.Output;
+        _out.WriteLine(step.IsOk ? "ended" : step.Error);
+        _out.WriteLine("status: " + string.Join(" / ", io.StatusHistory.TakeLast(3)));
+        _out.WriteLine(text[^Math.Min(2500, text.Length)..]);
+        Assert.Contains(expected, text);
+        Assert.DoesNotContain("&ldquo;", text);
+        Assert.DoesNotContain("<b>", text);
+    }
+
+    [Theory]
+    [InlineData("north", "north", 1)]
+    [InlineData("NORTH", "north", 3)]        // case folded
+    [InlineData("nort", "northern", 5)]      // truncated (>= 4 chars)
+    [InlineData("nor", "northern", 0)]       // too short for truncation
+    [InlineData("northx", "north", 0)]
+    [InlineData("strasse", "stra\u00DFe", 0x101)]   // mapping \u00DF -> "ss" adds its flags
+    public void StringComparator_MatchesLikeTads(string input, string dict, int expected)
+    {
+        var sc = new T3StrCompObj(4, false, new() { ['\u00DF'] = ("ss", 0x200, 0x100) });
+        Assert.Equal(expected, sc.Match(input, dict));
+    }
+
+    [Fact]
+    public void TadsMachine_UndoSaveRestoreRestart()
+    {
+        if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO();
+        foreach (var l in new[] { "e", "undo", "look", "save", "e", "restore", "look", "restart", "y", "look", "quit", "y" }) io.EnqueueLine(l);
+        for (var i = 0; i < 10; i++) io.EnqueueChar(' ');
+        var dir = Directory.CreateTempSubdirectory("skald-t3").FullName;
+        var m = new TadsMachine(io, path, dir) { OnSavePrompt = _ => "slot 1", OnRestorePrompt = slots => slots[0] };
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);
+        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        _out.WriteLine(run.Result.IsOk ? "ended" : run.Result.Error);
+        _out.WriteLine(string.Join(" / ", io.StatusHistory));
+        _out.WriteLine(io.Output[^Math.Min(4000, io.Output.Length)..]);
+        Assert.True(run.Result.IsOk);
+        Assert.Equal(["slot_1"], m.ListSlots());
+        Assert.Contains("One turn undone", io.Output);
+        Assert.Contains("Restored.", io.Output);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(io.Output, "THE PROVOST"));   // intro again after restart
+    }
+}

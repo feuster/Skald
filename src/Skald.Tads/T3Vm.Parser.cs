@@ -1,0 +1,373 @@
+using System.Text;
+
+namespace Skald.Tads;
+
+/// <summary>Dictionary: word -> (object, vocabulary property) entries, matched through the comparator.</summary>
+public sealed class T3DictObj : T3Obj
+{
+    public Val Comparator = Val.Nil;
+    public readonly Dictionary<string, List<(int Obj, ushort Prop)>> Words = new(StringComparer.Ordinal);
+}
+
+/// <summary>StringComparator: truncation length, case sensitivity, equivalence mappings (dictionary char -> input text).</summary>
+public sealed class T3StrCompObj(int trunc, bool caseSensitive, Dictionary<char, (string Value, int Uc, int Lc)> map) : T3Obj
+{
+    public readonly int Trunc = trunc;
+    public readonly bool CaseSensitive = caseSensitive;
+    public readonly Dictionary<char, (string Value, int Uc, int Lc)> Map = map;
+
+    /// <summary>matchValues(input, dict): 0 = no match, else StrCompMatch 1 | CaseFold 2 | Trunc 4 | mapping flags.</summary>
+    public int Match(string s, string d)
+    {
+        int i = 0, flags = 1;
+        foreach (var dc in d)
+        {
+            if (i >= s.Length) return Trunc > 0 && s.Length >= Trunc ? flags | 4 : 0;
+            var ic = s[i];
+            if (ic == dc) { i++; continue; }
+            if (!CaseSensitive && char.ToLowerInvariant(ic) == char.ToLowerInvariant(dc)) { flags |= 2; i++; continue; }
+            if (Map.TryGetValue(dc, out var m) && i + m.Value.Length <= s.Length && string.Compare(s, i, m.Value, 0, m.Value.Length,
+                    CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                flags |= char.IsUpper(ic) ? m.Uc : m.Lc;
+                i += m.Value.Length;
+                continue;
+            }
+            return 0;
+        }
+        return i == s.Length ? flags : 0;
+    }
+}
+
+/// <summary>GrammarProd: alternatives of token slots; parseTokens builds match trees.</summary>
+public sealed class T3GramObj : T3Obj { public readonly List<T3GramAlt> Alts = []; }
+
+/// <summary>Token slot: type 1 production, 2 part of speech, 3 literal, 4 token type enum, 5 star, 6 several parts of speech.</summary>
+public sealed record T3GramTok(ushort Prop, int Type, int Prod = 0, ushort[]? Speech = null, string Lit = "", int Enum = 0);
+public sealed record T3GramAlt(int Score, int Badness, int Proc, T3GramTok[] Toks);
+
+public sealed partial class T3Vm
+{
+    // ── image formats ─────────────────────────────────────────────────────
+    /// <summary>Dictionary: UINT4 comparator, UINT2 entries; entry = UBYTE len, key XOR 0xBD, UINT2 n, n x (UINT4 obj, UINT2 prop).</summary>
+    static T3DictObj LoadDict(byte[] d)
+    {
+        var o = new T3DictObj();
+        var cmp = I4(d, 0);
+        if (cmp != 0) o.Comparator = Val.Obj(cmp);
+        int n = U2(d, 4), p = 6;
+        for (var e = 0; e < n; e++)
+        {
+            int len = d[p++];
+            var key = new byte[len];
+            for (var k = 0; k < len; k++) key[k] = (byte)(d[p + k] ^ 0xBD);
+            p += len;
+            var word = Encoding.UTF8.GetString(key);
+            int subs = U2(d, p); p += 2;
+            var list = o.Words.TryGetValue(word, out var l) ? l : o.Words[word] = [];
+            for (var s = 0; s < subs; s++, p += 6) list.Add((I4(d, p), (ushort)U2(d, p + 4)));
+        }
+        return o;
+    }
+
+    /// <summary>StringComparator: UINT2 trunc, UINT2 flags (1 = case sensitive), UINT2 count, UINT2 total chars, then mappings
+    /// (UINT2 dictionary char, UBYTE n, UINT4 upper-case flags, UINT4 lower-case flags, n x UINT2 input chars).</summary>
+    static T3StrCompObj LoadStrComp(byte[] d)
+    {
+        int n = U2(d, 4), p = 8;
+        var map = new Dictionary<char, (string, int, int)>();
+        for (var i = 0; i < n; i++)
+        {
+            var refc = (char)U2(d, p); int cnt = d[p + 2]; int uc = I4(d, p + 3), lc = I4(d, p + 7);
+            p += 11;
+            var v = new StringBuilder();
+            for (var k = 0; k < cnt; k++, p += 2) v.Append((char)U2(d, p));
+            map[refc] = (v.ToString(), uc, lc);
+        }
+        return new T3StrCompObj(U2(d, 0), (U2(d, 2) & 1) != 0, map);
+    }
+
+    /// <summary>GrammarProd: UINT2 alts; alt = INT2 score, INT2 badness, UINT4 processor, UINT2 tokens; token = UINT2 prop, BYTE type, data.</summary>
+    static T3GramObj LoadGram(byte[] d)
+    {
+        var g = new T3GramObj();
+        int n = U2(d, 0), p = 2;
+        for (var a = 0; a < n; a++)
+        {
+            int score = (short)U2(d, p), bad = (short)U2(d, p + 2), proc = I4(d, p + 4), nt = U2(d, p + 8);
+            p += 10;
+            var toks = new T3GramTok[nt];
+            for (var t = 0; t < nt; t++)
+            {
+                var prop = (ushort)U2(d, p); int type = d[p + 2]; p += 3;
+                switch (type)
+                {
+                    case 1: toks[t] = new(prop, 1, Prod: I4(d, p)); p += 4; break;
+                    case 2: toks[t] = new(prop, 2, Speech: [(ushort)U2(d, p)]); p += 2; break;
+                    case 3: { int len = U2(d, p); toks[t] = new(prop, 3, Lit: Encoding.UTF8.GetString(d, p + 2, len)); p += 2 + len; break; }
+                    case 4: toks[t] = new(prop, 4, Enum: I4(d, p)); p += 4; break;
+                    case 5: toks[t] = new(prop, 5); break;
+                    case 6:
+                    {
+                        int c = U2(d, p); p += 2;
+                        var sp = new ushort[c];
+                        for (var k = 0; k < c; k++, p += 2) sp[k] = (ushort)U2(d, p);
+                        toks[t] = new(prop, 6, Speech: sp);
+                        break;
+                    }
+                    default: throw new FormatException($"grammar token type {type}");
+                }
+            }
+            g.Alts.Add(new T3GramAlt(score, bad, proc, toks));
+        }
+        return g;
+    }
+
+    // ── comparator and lookup ─────────────────────────────────────────────
+    static bool IsMatch(Val r) => r.IsTrue && r is not { T: T3Type.Int, N: 0 };
+
+    /// <summary>Comparator result for input word vs dictionary word: nil/0 = no match.</summary>
+    Val MatchWord(T3DictObj dict, string input, string word)
+    {
+        if (dict.Comparator.T == T3Type.Nil) return Val.Int(input == word ? 1 : 0);
+        if (Get(dict.Comparator) is T3StrCompObj sc) return Val.Int(sc.Match(input, word));
+        Push(NewStr(word)); Push(NewStr(input));
+        return Nested(() => CallProp(dict.Comparator, SymProp("IfcComparator.matchValues"), 2, ret: -1));
+    }
+
+    /// <summary>All dictionary entries matching the input word, with the comparator result.</summary>
+    List<(int Obj, ushort Prop, Val Result, string Word)> DictLookup(T3DictObj dict, string input)
+    {
+        var res = new List<(int, ushort, Val, string)>();
+        if (dict.Comparator.T == T3Type.Nil)
+        {
+            if (dict.Words.TryGetValue(input, out var exact)) foreach (var e in exact) res.Add((e.Obj, e.Prop, Val.Int(1), input));
+            return res;
+        }
+        // shortcut: linear scan of the dictionary per lookup; add hash buckets if parsing gets slow
+        var sc = Get(dict.Comparator) as T3StrCompObj;
+        var first = input.Length > 0 ? char.ToLowerInvariant(input[0]) : '\0';
+        foreach (var (word, list) in dict.Words)
+        {
+            if (sc is { Map.Count: 0 } && word.Length > 0 && char.ToLowerInvariant(word[0]) != first) continue;   // cheap prefilter
+            var r = MatchWord(dict, input, word);
+            if (IsMatch(r)) foreach (var e in list) res.Add((e.Obj, e.Prop, r, word));
+        }
+        return res;
+    }
+
+    Val? StrCompMethod(int ix, T3StrCompObj sc) => ix switch
+    {
+        0 => Val.Int(StableHash(sc.CaseSensitive ? ToText(NArg(0)) : ToText(NArg(0)).ToLowerInvariant(), sc.Trunc)),   // calcHash
+        1 => Val.Int(sc.Match(ToText(NArg(0)), ToText(NArg(1)))),   // matchValues(input, dict)
+        _ => null,
+    };
+
+    static int StableHash(string s, int trunc)
+    {
+        var h = 0;
+        foreach (var c in trunc > 0 && s.Length > trunc ? s[..trunc] : s) h = h * 31 + c;
+        return h & 0x7FFFFFFF;
+    }
+
+    Val? DictMethod(int ix, T3DictObj dict, int argc)
+    {
+        switch (ix)
+        {
+            case 0: dict.Comparator = NArg(0); return Val.Nil;   // setComparator
+            case 1:   // findWord(str, prop?) -> [obj, result, obj, result, ...]
+            {
+                var prop = argc > 1 && NArg(1).T == T3Type.Prop ? (ushort)NArg(1).N : (ushort)0;
+                var l = new List<Val>();
+                foreach (var e in DictLookup(dict, ToText(NArg(0))))
+                    if (prop == 0 || e.Prop == prop) { l.Add(Val.Obj(e.Obj)); l.Add(e.Result); }
+                return NewList(l);
+            }
+            case 2:   // addWord(obj, str, prop); str may be a list of words
+                foreach (var w in Seq(NArg(1)) ?? [NArg(1)])
+                {
+                    var word = ToText(w);
+                    var list = dict.Words.TryGetValue(word, out var l) ? l : dict.Words[word] = [];
+                    var entry = (NArg(0).N, (ushort)NArg(2).N);
+                    if (!list.Contains(entry)) list.Add(entry);
+                }
+                return Val.Nil;
+            case 3:   // removeWord(obj, str, prop)
+                foreach (var w in Seq(NArg(1)) ?? [NArg(1)])
+                    if (dict.Words.TryGetValue(ToText(w), out var l)) l.Remove((NArg(0).N, (ushort)NArg(2).N));
+                return Val.Nil;
+            case 4:   // isWordDefined(str, filter?)
+            {
+                var f = argc > 1 ? NArg(1) : Val.Nil;
+                foreach (var e in DictLookup(dict, ToText(NArg(0))))
+                    if (f.T == T3Type.Nil || CallFn(f, e.Result).IsTrue) return Val.True;
+                return Val.Nil;
+            }
+            case 5:   // forEachWord(func(obj, str, prop))
+            {
+                var f = NArg(0);
+                foreach (var (word, list) in dict.Words.ToList())
+                    foreach (var e in list.ToList()) CallFn(f, Val.Obj(e.Obj), NewStr(word), new Val(T3Type.Prop, e.Prop));
+                return Val.Nil;
+            }
+            case 6:   // correctSpelling(str, maxDist) -> [[word, dist, repl], ...]
+            {
+                var s = ToText(NArg(0)).ToLowerInvariant(); var max = IntOf(NArg(1));
+                var l = new List<Val>();
+                foreach (var (word, list) in dict.Words)
+                    if (list.Count > 0 && Math.Abs(word.Length - s.Length) <= max && EditDistance(s, word.ToLowerInvariant()) is var (dist, repl) && dist <= max)
+                        l.Add(NewList([NewStr(word), Val.Int(dist), Val.Int(repl)]));
+                return NewList(l);
+            }
+            default: return null;
+        }
+    }
+
+    /// <summary>Damerau-Levenshtein distance (insert, delete, replace, transpose) and the replacements on that path.</summary>
+    static (int Dist, int Repl) EditDistance(string a, string b)
+    {
+        var d = new (int D, int R)[a.Length + 1, b.Length + 1];
+        for (var i = 0; i <= a.Length; i++) d[i, 0] = (i, 0);
+        for (var j = 0; j <= b.Length; j++) d[0, j] = (j, 0);
+        for (var i = 1; i <= a.Length; i++)
+            for (var j = 1; j <= b.Length; j++)
+            {
+                (int D, int R) best = a[i - 1] == b[j - 1] ? d[i - 1, j - 1] : (d[i - 1, j - 1].D + 1, d[i - 1, j - 1].R + 1);
+                if (d[i - 1, j].D + 1 < best.D) best = (d[i - 1, j].D + 1, d[i - 1, j].R);
+                if (d[i, j - 1].D + 1 < best.D) best = (d[i, j - 1].D + 1, d[i, j - 1].R);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2, j - 2].D + 1 < best.D)
+                    best = (d[i - 2, j - 2].D + 1, d[i - 2, j - 2].R);
+                d[i, j] = best;
+            }
+        return d[a.Length, b.Length];
+    }
+
+    // ── parseTokens ───────────────────────────────────────────────────────
+    /// <summary>Match tree node: a production (processor object + children with their slot property) or one token.</summary>
+    sealed record PNode(int Proc, List<(ushort Prop, PNode Node)>? Kids, int Pos, Val Result, bool Star);
+
+    sealed class ParseCtx
+    {
+        public required List<Val> TokVals;              // token value (element 1 of each token)
+        public required List<int> TokTypes;             // token type enum (element 2) or 0
+        public required List<HashSet<ushort>> Speech;   // parts of speech of each token
+        public required T3DictObj? Dict;
+        public int MaxBad;
+        public readonly Dictionary<(int, int), List<(PNode Node, int End, bool Star)>?> Memo = [];
+    }
+
+    /// <summary>parseTokens(tokenList, dict): all ways the whole token list (or up to a '*') matches this production.
+    /// Alternatives with badness are tried only when nothing matched without them, lowest badness first.</summary>
+    Val ParseTokens(int self)
+    {
+        var tokList = NArg(0);
+        var dict = Get(NArg(1)) as T3DictObj;
+        var toks = Seq(tokList) ?? throw Fatal("parseTokens: token list required");
+        var ctx = new ParseCtx { TokVals = [], TokTypes = [], Speech = [], Dict = dict };
+        foreach (var t in toks)
+        {
+            var parts = Seq(t) ?? [];
+            var v = parts.Count > 0 ? parts[0] : Val.Nil;
+            ctx.TokVals.Add(v);
+            ctx.TokTypes.Add(parts.Count > 1 && parts[1].T == T3Type.Enum ? parts[1].N : 0);
+            var sp = new HashSet<ushort>();
+            if (dict is not null && Str(v) is { } w) foreach (var e in DictLookup(dict, w)) sp.Add(e.Prop);
+            ctx.Speech.Add(sp);
+        }
+        var n = toks.Count;
+        var levels = _objs.Values.OfType<T3GramObj>().SelectMany(g => g.Alts).Select(a => a.Badness).Where(b => b > 0).Distinct().Order().Prepend(0);
+        List<(PNode Node, int End, bool Star)> hits = [];
+        foreach (var level in levels)
+        {
+            ctx.MaxBad = level;
+            ctx.Memo.Clear();
+            hits = ParseProd(self, 0, ctx).Where(r => r.End == n || r.Star).ToList();
+            if (hits.Count > 0) break;
+        }
+        var result = new List<Val>();
+        foreach (var h in hits)
+        {
+            var matchList = Enumerable.Repeat(Val.Nil, h.End).ToList();   // filled while building: comparator result per literal token
+            result.Add(BuildTree(h.Node, tokList, NewList(matchList), matchList, ctx, out _, out _));
+        }
+        return NewList(result);
+    }
+
+    List<(PNode Node, int End, bool Star)> ParseProd(int prod, int start, ParseCtx ctx)
+    {
+        if (ctx.Memo.TryGetValue((prod, start), out var memo)) return memo ?? [];   // null = in progress (indirect recursion)
+        ctx.Memo[(prod, start)] = null;
+        var g = Get(Val.Obj(prod)) as T3GramObj ?? throw Fatal($"grammar production required, got {Describe(Val.Obj(prod))}");
+        var res = new List<(PNode, int, bool)>();
+        bool Circular(T3GramAlt a) => a.Toks.Length > 0 && a.Toks[0].Type == 1 && a.Toks[0].Prod == prod;
+        foreach (var a in g.Alts)
+            if (a.Badness <= ctx.MaxBad && !Circular(a)) MatchSeq(a, 0, start, false, [], ctx, res);
+        // left recursion: each match of this production may start a circular alternative (A := A x)
+        for (var i = 0; i < res.Count; i++)
+            foreach (var a in g.Alts)
+                if (a.Badness <= ctx.MaxBad && Circular(a))
+                    MatchSeq(a, 1, res[i].Item2, res[i].Item3, [(a.Toks[0].Prop, res[i].Item1)], ctx, res);
+        ctx.Memo[(prod, start)] = res;
+        return res;
+    }
+
+    void MatchSeq(T3GramAlt a, int k, int pos, bool star, List<(ushort, PNode)> kids, ParseCtx ctx, List<(PNode, int, bool)> res)
+    {
+        if (k == a.Toks.Length) { res.Add((new PNode(a.Proc, kids, pos, Val.Nil, false), pos, star)); return; }
+        var t = a.Toks[k];
+        var n = ctx.TokVals.Count;
+        // after a '*' nothing more is consumed
+        void Tok(Val result, bool isStar) =>
+            MatchSeq(a, k + 1, star || isStar ? pos : pos + 1, star || isStar, [.. kids, (t.Prop, new PNode(0, null, pos, result, isStar))], ctx, res);
+        switch (t.Type)
+        {
+            case 1:
+                foreach (var (node, end, s) in ParseProd(t.Prod, pos, ctx).ToList())
+                    MatchSeq(a, k + 1, end, s, [.. kids, (t.Prop, node)], ctx, res);
+                break;
+            case 2 or 6:
+                if (pos < n && t.Speech!.Any(ctx.Speech[pos].Contains)) Tok(Val.Nil, false);
+                break;
+            case 3:
+                if (pos < n && Str(ctx.TokVals[pos]) is { } w)
+                {
+                    var r = ctx.Dict is { } dict ? MatchWord(dict, w, t.Lit) : Val.Int(w == t.Lit ? 1 : 0);
+                    if (IsMatch(r)) Tok(r, false);
+                }
+                break;
+            case 4:
+                if (pos < n && ctx.TokTypes[pos] == t.Enum) Tok(Val.Nil, false);
+                break;
+            case 5: Tok(Val.Nil, true); break;
+        }
+    }
+
+    /// <summary>Creates the match objects (instances of the processor objects) with slot properties and token indices.</summary>
+    Val BuildTree(PNode node, Val tokList, Val matchListVal, List<Val> matchList, ParseCtx ctx, out int first, out int last)
+    {
+        if (node.Kids is null)
+        {
+            first = last = node.Pos;
+            if (node.Star) { first = node.Pos + 1; last = node.Pos; }
+            else if (node.Pos < matchList.Count) matchList[node.Pos] = node.Result;
+            return node.Pos < ctx.TokVals.Count ? ctx.TokVals[node.Pos] : Val.Nil;
+        }
+        var o = new T3TadsObj { Supers = [node.Proc] };
+        var v = NewObj(o);
+        first = node.Pos + 1; last = node.Pos;
+        for (var i = 0; i < node.Kids.Count; i++)
+        {
+            var (prop, kid) = node.Kids[i];
+            var kv = BuildTree(kid, tokList, matchListVal, matchList, ctx, out var f, out var l);
+            if (i == 0) { first = f; last = l; }
+            else if (f <= l) { first = Math.Min(first, f); last = Math.Max(last, l); }
+            if (prop != 0) o.Props[prop] = kv;
+        }
+        void Set(string sym, Val val) { if (SymProp(sym) is var p and not 0) o.Props[p] = val; }
+        Set("GrammarProd.firstTokenIndex", Val.Int(first + 1));
+        Set("GrammarProd.lastTokenIndex", Val.Int(last + 1));
+        Set("GrammarProd.tokenList", tokList);
+        Set("GrammarProd.tokenMatchList", matchListVal);
+        return v;
+    }
+}

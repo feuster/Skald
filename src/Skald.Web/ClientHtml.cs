@@ -174,6 +174,9 @@ public static class ClientHtml
     justify-content: center; gap: 14px; z-index: 20;
   }
   .banner { display: block; width: min(600px, 90vw); height: auto; }
+  #ov-tools { position: absolute; top: 10px; right: 12px; display: flex; gap: 6px; }
+  #ov-tools .hbtn { border-color: transparent; color: var(--dim); font-size: 16px; }
+  #ov-tools .hbtn:hover { color: var(--fg); }
   #overlay p  { color: var(--dim); font-size: 13px; }
   #ov-sel { display: none !important; }   /* state holder for the carousel */
   .car { display: flex; align-items: center; gap: 8px; width: min(1100px, 96vw); }
@@ -250,7 +253,12 @@ public static class ClientHtml
 
 <!-- ── Game-select overlay ── -->
 <div id="overlay">
-  <img class="banner" src="/banner.png" alt="Skald">
+  <div id="ov-tools">
+    <button class="hbtn" id="ov-settings-btn" title="Settings" onclick="$('settings-btn').click()">&#9881;</button>
+    <button class="hbtn" id="ov-about-btn"    title="About Skald" onclick="$('about-btn').click()">&#9432;</button>
+  </div>
+  <img class="banner" src="/banner_animated.png" alt="Skald">
+  <small id="ov-ver" style="color:var(--dim)"></small>
   <p id="ov-msg">Select a game to play</p>
   <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
   <div class="car" id="ov-car"><button class="car-nav" id="car-prev" aria-label="Previous">&#x2039;</button>
@@ -358,7 +366,7 @@ public static class ClientHtml
       <h3 id="modal-h-about">&#9432; About Skald</h3>
       <button class="mclose" data-close="about-modal">&#x2715;</button>
     </div>
-    <img class="banner" src="/banner.png" alt="Skald" style="width:100%;margin-top:10px">
+    <img class="banner" src="/banner_animated.png" alt="Skald" style="width:100%;margin-top:10px">
     <div class="mbody" id="about-body" style="line-height:1.6;font-size:13px">
       <div class="spinner" style="margin:18px auto"></div>
     </div>
@@ -880,7 +888,8 @@ $('about-btn').addEventListener('click', async () => {
 ovSel.addEventListener('keydown',e=>{if(e.key==='Enter')startGame(ovSel.value);});
 playBtn.addEventListener('click',()=>{ if(ws){ws.close();ws=null;} startGame(gameSel.value); });
 document.addEventListener('keydown',e=>{
-  if (overlay.style.display!=='none' && $('ov-car').style.display!=='none') {   // carousel keys
+  const modalOpen = [...document.querySelectorAll('.backdrop')].some(b => b.style.display!=='none');
+  if (!modalOpen && overlay.style.display!=='none' && $('ov-car').style.display!=='none') {   // carousel keys (not while settings/about are open over it)
     if (e.key==='ArrowLeft')  { stepCard(-1); e.preventDefault(); return; }
     if (e.key==='ArrowRight') { stepCard(1);  e.preventDefault(); return; }
     if (e.key==='Enter' && ovSel.value) { startGame(ovSel.value); e.preventDefault(); return; }
@@ -911,8 +920,8 @@ function applyStrings(s) {
   if (!ovSel.value && ovSel.options.length === 1) loadGames();   // list may have loaded before the translations
   // Header
   if (s.play)     $('play-btn').textContent      = '\u25B6 ' + s.play;
-  if (s.settings) $('settings-btn').title         = s.settings;
-  if (s.about)    $('about-btn').title             = s.about;
+  if (s.settings) $('settings-btn').title = $('ov-settings-btn').title = s.settings;
+  if (s.about)    $('about-btn').title    = $('ov-about-btn').title    = s.about;
   if (s.save)     { $('save-btn').title = s.save;     $('save-btn').innerHTML = '&#128190; ' + s.save; }
   if (s.load)     { $('restore-btn').title = s.load;  $('restore-btn').innerHTML = '&#128194; ' + s.load; }
   if (s.restart)  $('restart-btn').title           = s.restart;
@@ -950,6 +959,7 @@ function applyStrings(s) {
 }
 loadSettings();
 loadGames().then(()=>{ if(ovSel.options.length===1&&ovSel.value) startGame(ovSel.value); });
+fetch('/about').then(r=>r.json()).then(a=>{ $('ov-ver').textContent=a.version; }).catch(()=>{});   // Skald version under the carousel banner
 const storedLang = localStorage.getItem('sk_lang') || '';
 // ── V6 canvas renderer (gfx-init / gfx ops) ───────────────────────────────
 const gfxWrap = $('gfxwrap'), gfxBox = $('gfxbox'), gfx = $('gfx'), gfxLive = $('gfx-live');

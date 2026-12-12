@@ -96,6 +96,7 @@ public sealed class WebEndpointTests
             await Get("/gameinfo?game=..%2F..%2FSkald", HttpStatusCode.NotFound);   // outside GAME
             await Get("/cover?game=no-such-game-xyz", HttpStatusCode.NotFound);
             await Get("/banner.png", HttpStatusCode.OK, "image/png");
+            await Get("/banner_animated.png", HttpStatusCode.OK, "image/png");
             await Get("/favicon.png", HttpStatusCode.OK, "image/png");
             await Get("/icon.png", HttpStatusCode.OK, "image/png");
             await Get("/ws", HttpStatusCode.BadRequest);                               // only WebSocket upgrades

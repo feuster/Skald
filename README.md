@@ -1,4 +1,4 @@
-![Skald - Interactive Fiction Interpreter](assets/banner.png)
+![Skald - Interactive Fiction Interpreter](assets/banner_animated.png)
 
 # Skald
 

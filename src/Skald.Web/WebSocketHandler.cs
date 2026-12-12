@@ -148,6 +148,12 @@ public sealed class WebSocketHandler
     /// </summary>
     private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io, string storyPath)
     {
+        if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
+            return new Skald.Tads.TadsMachine(io, storyPath, _opts.SaveDirectory)
+            {
+                OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
+                OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+            };
         MachinePluginBase? machine = storyData[0] switch
         {
             // v1 and v2 use a different z-char encoding scheme (z-chars 1-2 are

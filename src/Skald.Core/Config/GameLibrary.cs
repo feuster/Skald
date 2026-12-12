@@ -8,7 +8,7 @@ namespace Skald.Config;
 public static class GameLibrary
 {
     /// <summary>Story extensions, preferred first when several files share a base name (zork1.z1 + zork1.z3 -> z3).</summary>
-    public static readonly string[] StoryExtensions = [".mag", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1"];
+    public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1"];
 
     public static bool IsStoryFile(string path) =>
         StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());

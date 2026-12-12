@@ -24,6 +24,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skald.Magnetic", "src\Skald.Magnetic\Skald.Magnetic.csproj", "{EE3B59E7-F54F-4B6F-A68B-0B0D7F2D51DD}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skald.Tads", "src\Skald.Tads\Skald.Tads.csproj", "{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -154,11 +156,24 @@ Global
 		{EE3B59E7-F54F-4B6F-A68B-0B0D7F2D51DD}.Release|x64.Build.0 = Release|Any CPU
 		{EE3B59E7-F54F-4B6F-A68B-0B0D7F2D51DD}.Release|x86.ActiveCfg = Release|Any CPU
 		{EE3B59E7-F54F-4B6F-A68B-0B0D7F2D51DD}.Release|x86.Build.0 = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|x64.Build.0 = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Debug|x86.Build.0 = Debug|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|x64.ActiveCfg = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|x64.Build.0 = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|x86.ActiveCfg = Release|Any CPU
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{EE3B59E7-F54F-4B6F-A68B-0B0D7F2D51DD} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{C8D0A0BB-75E7-4122-AC41-1CE7B7F1CCBD} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Independent T3 VM implementation written from the published T3 specification
+       (tads.org/t3doc/doc/techman/t3spec, which explicitly permits own implementations).
+       Contains no TADS reference source code. MIT like the rest of Skald. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Skald.Tads</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Skald.Core\Skald.Core.csproj" />
+  </ItemGroup>
+</Project>

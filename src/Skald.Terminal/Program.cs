@@ -87,6 +87,10 @@ TerminalApp.WriteLogo(config);
 // ── Web mode ──────────────────────────────────────────────────────────────────
 if (webMode)
 {
+    AnsiConsole.MarkupLine($"[grey]  {localizer.T("App.Version", TerminalApp.Version)}[/]");
+    AnsiConsole.MarkupLine($"[grey]  {Markup.Escape(localizer.T("App.Standard"))}[/]");   // same lines as the terminal menu
+    AnsiConsole.WriteLine();
+
     // SKALD_WEB_BIND=127.0.0.1: listen on loopback only (tests; no Windows firewall prompt). Default: all interfaces (LAN).
     var bind = IPAddress.TryParse(Environment.GetEnvironmentVariable("SKALD_WEB_BIND"), out var b) ? b : IPAddress.Any;
     port = FindFreePort(bind, port);
@@ -203,12 +207,7 @@ if (webMode)
 
     webApp.MapGet("/about", () =>
     {
-        var asm = typeof(TerminalApp).Assembly;   // entry assembly carries <Version> (Skald.Web has none -> 1.0.0)
-        var ver = asm.GetCustomAttributes(
-                      typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-                  is System.Reflection.AssemblyInformationalVersionAttribute[] { Length: > 0 } attrs
-                      ? attrs[0].InformationalVersion.Split('+')[0]
-                      : "1.0.0";
+        var ver = TerminalApp.Version;   // entry assembly carries <Version> (Skald.Web has none -> 1.0.0)
         // Use the same localizer as the terminal UI so all About texts are
         // identical and maintained in a single place (Strings.resx / Strings.de.resx).
         var about = new AboutResponse(
@@ -221,7 +220,8 @@ if (webMode)
 
     webApp.MapGet("/play", () => Results.Content(ClientHtml.Page, "text/html; charset=utf-8"));
     webApp.MapGet("/banner.png",  () => Results.Bytes(WebAssets.Banner,  "image/png"));
-    webApp.MapGet("/favicon.png", () => Results.Bytes(WebAssets.Favicon, "image/png"));
+    webApp.MapGet("/banner_animated.png", () => Results.Bytes(WebAssets.BannerAnimated, "image/png"));
+    webApp.MapGet("/favicon.png",() => Results.Bytes(WebAssets.Favicon, "image/png"));
     webApp.MapGet("/icon.png",    () => Results.Bytes(WebAssets.Icon,    "image/png"));
 // Debug helpers for canvas (V6) comparisons — only active when SKALD_WEBGFX_DEBUG=<output dir> is set.
 if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } gfxDbgDir)
@@ -262,10 +262,10 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 
-    // All saved games (Quetzal .qzl and Magnetic Scrolls .msav): [{game, slot, file, saved}], newest first
+    // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav): [{game, slot, file, saved}], newest first
     webApp.MapGet("/saves", () => Results.Ok(
         (Directory.Exists(dirs.SavePath) ? new DirectoryInfo(dirs.SavePath).GetFiles() : [])
-            .Where(f => f.Extension is ".qzl" or ".msav" && f.Name.Contains('_'))
+            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" && f.Name.Contains('_'))
             .OrderByDescending(f => f.LastWriteTimeUtc)
             .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name); var i = stem.IndexOf('_');
                            return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; })));
@@ -280,7 +280,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         var prefix = $"{gameId}_";
         var slots  = Directory
             .GetFiles(dirs.SavePath, $"{gameId}_*.*")
-            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav")
+            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav")
             .Select(f =>
             {
                 var stem = Path.GetFileNameWithoutExtension(f);
