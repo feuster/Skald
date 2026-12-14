@@ -372,4 +372,89 @@ public class T3ImageTests
         Assert.Contains("Restored.", io.Output);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(io.Output, "THE PROVOST"));   // intro again after restart
     }
+
+    static T3Vm EmptyVm() => new(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]))));
+
+    [Fact]
+    public void TadsGen_Sprintf_FormatsLikeC()
+    {
+        var vm = EmptyVm();
+        Val Big(decimal d) => vm.NewObj(new T3BigObj(d));
+        string Sprintf(string fmt, params Val[] a) => vm.Str(vm.CallBuiltin("tads-gen", 23, [vm.NewStr(fmt), .. a]))!;
+        Assert.Equal("   42|ab |003.1|ff|010|1,234,567|XIV|%",
+            Sprintf("%5d|%-3s|%05.1f|%x|%#o|%,d|%R|%%", Val.Int(42), vm.NewStr("ab"), Big(3.14m), Val.Int(255), Val.Int(8), Val.Int(1234567), Val.Int(14)));
+        Assert.Equal("0.0001234 1.23457e+06 100000 1.235e+04",
+            Sprintf("%g %g %g %.3e", Big(0.0001234m), Val.Int(1234567), Val.Int(100000), Big(12345.678m)));
+        Assert.Equal("b a", Sprintf("%2$s %1$s", vm.NewStr("a"), vm.NewStr("b")));
+    }
+
+    [Theory]
+    [InlineData("12abc", 10, "int 12")]
+    [InlineData("-ff", 16, "int -255")]
+    [InlineData("1.5e2x", 10, "dec 150")]
+    [InlineData("3000000000", 10, "dec 3000000000")]
+    [InlineData("zz", 10, "int 0")]
+    public void TadsGen_ParseNumber(string s, int radix, string expected)
+    {
+        var r = T3Vm.ParseNumber(s, radix);
+        Assert.Equal(expected, (r is int ? "int " : "dec ") + Convert.ToString(r, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void TadsGen_ToIntegerAndMakeString()
+    {
+        var vm = EmptyVm();
+        Assert.Equal(Val.Int(3), vm.CallBuiltin("tads-gen", 7, vm.NewStr("2.5")));           // BigNumber rounded half away from zero
+        Assert.Equal(Val.Int(-10), vm.CallBuiltin("tads-gen", 7, vm.NewStr("-a"), Val.Int(16)));
+        Assert.Equal("AAA", vm.Str(vm.CallBuiltin("tads-gen", 20, Val.Int(65), Val.Int(3))));
+        Assert.Equal("abab", vm.Str(vm.CallBuiltin("tads-gen", 20, vm.NewStr("ab"), Val.Int(2))));
+    }
+
+    [Fact]
+    public void BigNumber_Methods()
+    {
+        var vm = EmptyVm();
+        Val Big(decimal d) => vm.NewObj(new T3BigObj(d));
+        decimal Dec(Val? v) => Assert.IsType<T3BigObj>(vm.Get(v!.Value)).V;
+        var x = Big(123.456m);
+        Assert.Equal(Val.Int(6), vm.CallIntrinsic("bignumber", 2, x));                       // getPrecision
+        Assert.Equal(123.5m, Dec(vm.CallIntrinsic("bignumber", 3, x, Val.Int(4))));          // setPrecision
+        Assert.Equal(Val.Int(3), vm.CallIntrinsic("bignumber", 10, x));                      // getScale
+        Assert.Equal(123.46m, Dec(vm.CallIntrinsic("bignumber", 6, x, Val.Int(2))));         // roundToDecimal
+        var qr = vm.Lst(vm.CallIntrinsic("bignumber", 15, Big(7), Big(2))!.Value)!;          // divideBy
+        Assert.Equal([3m, 1m], qr.Select(v => Dec(v)));
+        Assert.Equal(1024m, Dec(vm.CallIntrinsic("bignumber", 28, Big(2), Val.Int(10))));    // raiseToPower
+        Assert.Equal(3.142m, Dec(vm.CallIntrinsic("bignumber", 32, Val.Nil, Val.Int(4))));   // BigNumber.getPi(4)
+        Assert.Equal("1,234.50", T3Vm.FormatBig(1234.5m, -1, 0x20, -1, 2, -1, " "));
+        Assert.Equal("1.23e3", T3Vm.FormatBig(1234.5m, 3, 2, -1, -1, -1, " "));
+        Assert.Equal("  -0.5", T3Vm.FormatBig(-0.5m, -1, 8, 3, -1, -1, " "));
+    }
+
+    [Fact]
+    public void GrammarProd_AddDeleteClearAlts()
+    {
+        var vm = EmptyVm();
+        var gram = vm.NewObj(new T3GramObj());
+        var sub = vm.NewObj(new T3GramObj());
+        var match = vm.NewObj(new T3TadsObj { Supers = [] });
+        var tab = new T3TableObj();
+        foreach (var (name, v) in new[] { ("singleDobj", sub), ("dobjMatch", new Val(T3Type.Prop, 300)), ("noun", new Val(T3Type.Prop, 301)) })
+            tab.Map[name] = (vm.NewStr(name), v);
+        var symtab = vm.NewObj(tab);
+        var g = (T3GramObj)vm.Get(gram)!;
+
+        vm.CallIntrinsic("grammar-production", 2, gram,
+            vm.NewStr("('take' | 'get') singleDobj->dobjMatch | 'pick' 'up' <noun noun> [badness 50]"), match, Val.Nil, symtab);
+        Assert.Equal(3, g.Alts.Count);
+        Assert.Equal(["take", "get", "pick"], g.Alts.Select(a => a.Toks[0].Lit));
+        var take = g.Alts[0].Toks[1];
+        Assert.Equal((1, sub.N, (ushort)300), (take.Type, take.Prod, take.Prop));
+        Assert.Equal(new ushort[] { 301, 301 }, g.Alts[2].Toks[2].Speech);
+        Assert.Equal([0, 0, 50], g.Alts.Select(a => a.Badness));
+
+        vm.CallIntrinsic("grammar-production", 3, gram, Val.Int(2));   // deleteAlt(2): 'get'
+        Assert.Equal(["take", "pick"], g.Alts.Select(a => a.Toks[0].Lit));
+        vm.CallIntrinsic("grammar-production", 4, gram);                // clearAlts
+        Assert.Empty(g.Alts);
+    }
 }

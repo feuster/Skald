@@ -845,9 +845,10 @@ public sealed partial class T3Vm
             }
             case "bignumber":   // new BigNumber(value, precision?): value is an integer, string or BigNumber
             {
-                var v = Pop(); _sp -= argc - 1;
-                _r0 = NewBig(Get(v) is T3BigObj bo ? bo.V : v.T == T3Type.Int ? v.N
-                    : decimal.Parse(ToText(v), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture));
+                var v = Pop(); var prec = argc > 1 ? Pop() : Val.Nil; _sp -= Math.Max(0, argc - 2);
+                var d = Get(v) is T3BigObj bo ? bo.V : v.T == T3Type.Int ? v.N
+                    : decimal.Parse(ToText(v), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
+                _r0 = NewBig(prec.T == T3Type.Int ? WithPrecision(d, prec.N) : d);
                 break;
             }
             case "dictionary2": { var cmp = argc > 0 ? Pop() : Val.Nil; _sp -= Math.Max(0, argc - 1); var o = new T3DictObj { Comparator = cmp }; _r0 = NewObj(o); o.Meta = meta; break; }

@@ -11,5 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skald.Core\Skald.Core.csproj" />
+    <InternalsVisibleTo Include="Skald.Tests" />
   </ItemGroup>
 </Project>

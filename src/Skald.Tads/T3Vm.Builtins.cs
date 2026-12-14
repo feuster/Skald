@@ -32,7 +32,7 @@ public sealed partial class T3Vm
             (_, _) => { Random = new Random(); return Val.Nil; },   // randomize
             (_, n) => Rand(n),                                   // rand
             (_, _) => NewStr(ToText(NArg(0))),                   // toString
-            (_, _) => NArg(0).T == T3Type.Int ? NArg(0) : Val.Int(int.Parse(Str(NArg(0)) ?? throw Fatal("toInteger"))),
+            (_, n) => ToInteger(NArg(0), ArgInt(1, n, 10)),     // toInteger
             (_, n) => GetTime(n > 0 ? IntOf(NArg(0)) : 1),       // getTime
             (_, n) => RexMatch(n),                               // rexMatch
             (_, n) => RexSearch(n),                              // rexSearch
@@ -45,9 +45,10 @@ public sealed partial class T3Vm
             (_, _) => RestartGame(),                             // restartGame
             (_, n) => Enumerable.Range(0, n).Select(NArg).Aggregate((x, y) => Cmp(x, y) >= 0 ? x : y),   // max
             (_, n) => Enumerable.Range(0, n).Select(NArg).Aggregate((x, y) => Cmp(x, y) <= 0 ? x : y),   // min
-            null,                                                // makeString
+            (_, n) => MakeString(NArg(0), ArgInt(1, n, 1)),     // makeString
             (_, _) => FuncParams(NArg(0)),                       // getFuncParams
-            null, null,                                          // toNumber, sprintf
+            (_, n) => ToNumber(NArg(0), ArgInt(1, n, 10)),      // toNumber
+            (_, n) => Sprintf(n),                                // sprintf
             (_, n) => NewList(Enumerable.Repeat(NArg(0), n > 1 ? IntOf(NArg(1)) : 1).ToList()),   // makeList
             (_, _) => Val.Int(Math.Abs(IntOf(NArg(0)))),         // abs
             (_, _) => Val.Int(Math.Sign(IntOf(NArg(0)))),        // sgn

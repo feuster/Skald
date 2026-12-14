@@ -26,6 +26,22 @@ public sealed partial class T3Vm
         return Nested(() => CallValue(f, args.Length, -1));
     }
 
+    /// <summary>Tests: intrinsic method <paramref name="ix"/> of <paramref name="meta"/> on self (nil = class method), arguments as the interpreter passes them.</summary>
+    internal Val? CallIntrinsic(string meta, int ix, Val self, params Val[] args)
+    {
+        for (var i = args.Length - 1; i >= 0; i--) Push(args[i]);
+        try { return self.T == T3Type.Nil ? StaticMethod(meta, ix, args.Length) : Method(meta, ix, self, args.Length); }
+        finally { _sp -= args.Length; }
+    }
+
+    /// <summary>Tests: built-in function <paramref name="ix"/> of a function set (e.g. "tads-gen").</summary>
+    internal Val CallBuiltin(string set, int ix, params Val[] args)
+    {
+        for (var i = args.Length - 1; i >= 0; i--) Push(args[i]);
+        try { return BuiltinSet(set)[ix]!(Val.Nil, args.Length); }
+        finally { _sp -= args.Length; }
+    }
+
     /// <summary>Static methods, called on the IntrinsicClass object (e.g. List.generate).</summary>
     Val? StaticMethod(string meta, int ix, int argc) => (meta, ix) switch
     {
@@ -33,6 +49,8 @@ public sealed partial class T3Vm
         ("tads-object", 3) => CreateInstanceOf(argc),
         ("tads-object", 4) => Transient(CreateInstanceOf(argc)),   // createTransientInstanceOf
         ("file", _) => FileStatic(ix),
+        ("bignumber", 32) => BigConst(BigPi, argc),   // getPi
+        ("bignumber", 33) => BigConst(BigE, argc),    // getE
         _ => null,
     };
 
@@ -75,7 +93,8 @@ public sealed partial class T3Vm
         "lookuptable" when Get(self) is T3TableObj t => TableMethod(ix, self, t, argc),
         "dictionary2" when Get(self) is T3DictObj dict => DictMethod(ix, dict, argc),
         "string-comparator" when Get(self) is T3StrCompObj sc => StrCompMethod(ix, sc),
-        "grammar-production" when ix == 0 && Get(self) is T3GramObj => ParseTokens(self.N),
+        "grammar-production" when Get(self) is T3GramObj g => GramMethod(ix, self, g, argc),
+        "bignumber" when Get(self) is T3BigObj b => BigMethod(ix, b.V, argc),
         "regex-pattern" when ix == 0 && Get(self) is T3RexObj rx => NewStr(rx.Source),   // getPatternString
         "file" when Get(self) is T3FileObj f => FileMethod(ix, f, argc),
         "stringbuffer" when Get(self) is T3StrBufObj sb => BufferMethod(ix, self, sb.B, argc),

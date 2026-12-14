@@ -28,6 +28,7 @@ public sealed partial class T3Vm
             case T3StrBufObj b: { var n = new T3StrBufObj(); n.B.Append(b.B); c = n; break; }
             case T3DictObj d: { var n = new T3DictObj { Comparator = d.Comparator }; foreach (var e in d.Words) n.Words[e.Key] = [.. e.Value]; c = n; break; }
             case T3IterObj i: c = new T3IterObj(i.Items, i.Keys) { Pos = i.Pos }; break;
+            case T3GramObj g: { var n = new T3GramObj(); n.Alts.AddRange(g.Alts); c = n; break; }   // addAlt/deleteAlt change the rules
             default: return o;
         }
         c.Meta = o.Meta;
@@ -113,7 +114,7 @@ public sealed partial class T3Vm
     static int Kind(T3Obj o) => o switch
     {
         T3TadsObj => 1, T3StrObj => 2, T3ListObj => 3, T3VecObj => 4, T3TableObj => 5, T3BigObj => 6, T3StrBufObj => 7,
-        T3DictObj => 8, T3IterObj => 9, T3CtxObj => 10, T3RexObj => 11, T3ClassObj => 12, T3StrCompObj => 13, _ => 0,
+        T3DictObj => 8, T3IterObj => 9, T3CtxObj => 10, T3RexObj => 11, T3ClassObj => 12, T3StrCompObj => 13, T3GramObj => 14, _ => 0,
     };
 
     static void WriteVal(BinaryWriter w, Val v) { w.Write((byte)v.T); w.Write(v.N); }
@@ -147,6 +148,18 @@ public sealed partial class T3Vm
             case T3StrCompObj sc:
                 w.Write(sc.Trunc); w.Write(sc.CaseSensitive); w.Write(sc.Map.Count);
                 foreach (var (ch, (val, uc, lc)) in sc.Map) { w.Write(ch); w.Write(val); w.Write(uc); w.Write(lc); }
+                break;
+            case T3GramObj g:
+                w.Write(g.Alts.Count);
+                foreach (var a in g.Alts)
+                {
+                    w.Write(a.Score); w.Write(a.Badness); w.Write(a.Proc); w.Write(a.Toks.Length);
+                    foreach (var t in a.Toks)
+                    {
+                        w.Write(t.Prop); w.Write(t.Type); w.Write(t.Prod); w.Write(t.Lit); w.Write(t.Enum);
+                        w.Write(t.Speech?.Length ?? -1); foreach (var sp in t.Speech ?? []) w.Write(sp);
+                    }
+                }
                 break;
         }
     }
@@ -194,6 +207,25 @@ public sealed partial class T3Vm
                 var map = new Dictionary<char, (string, int, int)>();
                 for (var n = r.ReadInt32(); n > 0; n--) map[r.ReadChar()] = (r.ReadString(), r.ReadInt32(), r.ReadInt32());
                 return new T3StrCompObj(trunc, cs, map);
+            }
+            case 14:
+            {
+                var g = new T3GramObj();
+                for (var n = r.ReadInt32(); n > 0; n--)
+                {
+                    int score = r.ReadInt32(), bad = r.ReadInt32(), proc = r.ReadInt32();
+                    var toks = new T3GramTok[r.ReadInt32()];
+                    for (var k = 0; k < toks.Length; k++)
+                    {
+                        ushort prop = r.ReadUInt16(); int type = r.ReadInt32(), prod = r.ReadInt32(); var lit = r.ReadString(); var en = r.ReadInt32();
+                        var sc = r.ReadInt32();
+                        ushort[]? sp = sc < 0 ? null : new ushort[sc];
+                        for (var i = 0; i < sc; i++) sp![i] = r.ReadUInt16();
+                        toks[k] = new T3GramTok(prop, type, prod, sp, lit, en);
+                    }
+                    g.Alts.Add(new T3GramAlt(score, bad, proc, toks));
+                }
+                return g;
             }
             default: throw Fatal("damaged saved game");
         }

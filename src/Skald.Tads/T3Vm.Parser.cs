@@ -242,6 +242,205 @@ public sealed partial class T3Vm
         return d[a.Length, b.Length];
     }
 
+    // ── GrammarProd methods ───────────────────────────────────────────────
+    Val? GramMethod(int ix, Val self, T3GramObj g, int argc) => ix switch
+    {
+        0 => ParseTokens(self.N),
+        1 => GrammarInfo(g),
+        2 => AddAlt(self, g, argc),
+        3 => DeleteAlts(self, g, AltsMatching(g, NArg(0)), argc > 1 ? NArg(1) : Val.Nil),   // deleteAlt(id, dict?)
+        4 => DeleteAlts(self, g, [.. Enumerable.Range(0, g.Alts.Count)], argc > 0 ? NArg(0) : Val.Nil),   // clearAlts(dict?)
+        _ => null,
+    };
+
+    /// <summary>New instance of an exported class (constructor runs with the arguments); nil when the program does not export it.</summary>
+    Val Construct(string sym, params Val[] args)
+    {
+        if (!_img.Symbols.TryGetValue(sym, out var s) || s.Type != (byte)T3Type.Obj) return Val.Nil;
+        for (var i = args.Length - 1; i >= 0; i--) Push(args[i]);
+        Push(Val.Obj((int)s.Raw));
+        New(_metaObject, args.Length + 1);
+        return _r0;
+    }
+
+    /// <summary>getGrammarInfo: GrammarAltInfo(score, badness, matchObj, [GrammarAltTokInfo(prop, type, extra), ...]) per alternative.</summary>
+    Val GrammarInfo(T3GramObj g) => NewList(g.Alts.Select(a => Construct("GrammarProd.GrammarAltInfo",
+        Val.Int(a.Score), Val.Int(a.Badness), a.Proc != 0 ? Val.Obj(a.Proc) : Val.Nil,
+        NewList(a.Toks.Select(t => Construct("GrammarProd.GrammarAltTokInfo",
+            t.Prop != 0 ? new Val(T3Type.Prop, t.Prop) : Val.Nil, Val.Int(t.Type), t.Type switch
+            {
+                1 => Val.Obj(t.Prod),
+                2 => new Val(T3Type.Prop, t.Speech![0]),
+                3 => NewStr(t.Lit),
+                4 => new Val(T3Type.Enum, t.Enum),
+                6 => NewList(t.Speech!.Select(p => new Val(T3Type.Prop, p)).ToList()),
+                _ => Val.Nil,
+            })).ToList()))).ToList());
+
+    /// <summary>deleteAlt id: index (1-based), grammarTag string of the match object, or match object class.</summary>
+    List<int> AltsMatching(T3GramObj g, Val id)
+    {
+        if (id.T == T3Type.Int)
+            return id.N >= 1 && id.N <= g.Alts.Count ? [id.N - 1] : throw Fatal("deleteAlt: index out of range");
+        var tag = Str(id);
+        var tagProp = SymProp("GrammarProd.grammarTag");
+        if (tag is null && id.T != T3Type.Obj) throw Fatal($"deleteAlt: {Describe(id)}");
+        bool Hit(int proc) => proc != 0 && (tag is not null
+            ? tagProp != 0 && Str(Nested(() => CallProp(Val.Obj(proc), tagProp, 0, ret: -1))) == tag
+            : proc == id.N || IsInstance(Val.Obj(proc), id.N));
+        return [.. Enumerable.Range(0, g.Alts.Count).Where(i => Hit(g.Alts[i].Proc))];
+    }
+
+    /// <summary>Removes the alternatives at the given indices; with a dictionary also the literals no other alternative uses.</summary>
+    Val DeleteAlts(Val self, T3GramObj g, List<int> idx, Val dict)
+    {
+        var dead = idx.Select(i => g.Alts[i]).ToList();
+        for (var k = idx.Count - 1; k >= 0; k--) g.Alts.RemoveAt(idx[k]);
+        if (Get(dict) is T3DictObj d && SymProp("GrammarProd.miscVocab") is var vocab and not 0)
+            foreach (var lit in dead.SelectMany(a => a.Toks).Where(t => t.Type == 3).Select(t => t.Lit).Distinct())
+                if (!g.Alts.Any(a => a.Toks.Any(t => t.Type == 3 && t.Lit == lit)) && d.Words.TryGetValue(lit, out var l))
+                    l.Remove((self.N, vocab));
+        foreach (var proc in dead.Select(a => a.Proc).Distinct()) SetAltProps(g, proc);
+        return self;
+    }
+
+    /// <summary>matchObj.grammarAltProps = the "->" properties of this production's alternatives with that match object.</summary>
+    void SetAltProps(T3GramObj g, int proc)
+    {
+        if (SymProp("GrammarProd.altProps") is var p and not 0 && Get(Val.Obj(proc)) is T3TadsObj o)
+            o.Props[p] = NewList(g.Alts.Where(a => a.Proc == proc).SelectMany(a => a.Toks).Where(t => t.Prop != 0)
+                .Select(t => t.Prop).Distinct().Select(x => new Val(T3Type.Prop, x)).ToList());
+    }
+
+    /// <summary>addAlt(rules, matchObj, dict?, symtab?): rules in 'grammar' statement syntax ('lit', production, part of speech,
+    /// token type, &lt;pos pos&gt;, *, -&gt;prop, ( | ) groups, [badness n]); names resolve through symtab, else the image's exports.
+    /// shortcut: score = number of tokens (the compiler's own scoring is not documented); change it if a game reads scores.</summary>
+    Val AddAlt(Val self, T3GramObj g, int argc)
+    {
+        var src = Str(NArg(0)) ?? throw Fatal("addAlt: rule string required");
+        var match = NArg(1);
+        if (Get(match) is not T3TadsObj) throw Fatal("addAlt: match object required");
+        var dict = argc > 2 ? Get(NArg(2)) as T3DictObj : null;
+        var symtab = argc > 3 ? Get(NArg(3)) as T3TableObj : null;
+        Val Resolve(string name) =>
+            symtab is not null && symtab.Map.TryGetValue(name, out var e) ? e.Val
+            : _img.Symbols.TryGetValue(name, out var s) ? new Val((T3Type)s.Type, (int)s.Raw)
+            : throw Fatal($"addAlt: undefined symbol {name}");
+        var vocab = SymProp("GrammarProd.miscVocab");
+        foreach (var (toks, bad) in new GramRuleParser(src, Resolve, this).Parse())
+        {
+            g.Alts.Add(new T3GramAlt(toks.Count, bad, match.N, [.. toks]));
+            if (dict is null || vocab == 0) continue;
+            foreach (var t in toks.Where(t => t.Type == 3))
+            {
+                var list = dict.Words.TryGetValue(t.Lit, out var l) ? l : dict.Words[t.Lit] = [];
+                if (!list.Contains((self.N, vocab))) list.Add((self.N, vocab));
+            }
+        }
+        SetAltProps(g, match.N);
+        return self;
+    }
+
+    /// <summary>Recursive-descent parser for addAlt rule strings; groups expand into all combinations.</summary>
+    sealed class GramRuleParser(string src, Func<string, Val> resolve, T3Vm vm)
+    {
+        int _p;
+
+        public List<(List<T3GramTok> Toks, int Bad)> Parse()
+        {
+            var r = Alts();
+            if (Peek() is { } extra) throw vm.Fatal($"addAlt: unexpected '{extra}'");
+            return r;
+        }
+
+        List<(List<T3GramTok> Toks, int Bad)> Alts()
+        {
+            var res = new List<(List<T3GramTok>, int)>();
+            do res.AddRange(Seq()); while (Accept("|"));
+            return res;
+        }
+
+        List<(List<T3GramTok> Toks, int Bad)> Seq()
+        {
+            List<(List<T3GramTok> Toks, int Bad)> cur = [([], 0)];
+            while (Peek() is { } t && t != "|" && t != ")")
+            {
+                if (Accept("["))
+                {
+                    if (Next() != "badness") throw vm.Fatal("addAlt: [badness n] expected");
+                    var n = int.Parse(Next() ?? "0", Inv);
+                    Expect("]");
+                    cur = [.. cur.Select(c => (c.Toks, Math.Max(c.Bad, n)))];
+                }
+                else if (Accept("("))
+                {
+                    var inner = Alts();
+                    Expect(")");
+                    cur = [.. cur.SelectMany(c => inner.Select(i => (new List<T3GramTok>([.. c.Toks, .. i.Toks]), Math.Max(c.Bad, i.Bad))))];
+                }
+                else
+                {
+                    var tok = Item();
+                    if (Accept("->")) tok = tok with { Prop = PropOf(Next()) };
+                    cur = [.. cur.Select(c => (new List<T3GramTok>([.. c.Toks, tok]), c.Bad))];
+                }
+            }
+            return cur;
+        }
+
+        T3GramTok Item()
+        {
+            var t = Next() ?? throw vm.Fatal("addAlt: token expected");
+            if (t == "*") return new(0, 5);
+            if (t[0] is '\'' or '"') return new(0, 3, Lit: t[1..]);
+            if (t == "<")
+            {
+                var props = new List<ushort>();
+                while (!Accept(">")) props.Add(PropOf(Next()));
+                return new(0, 6, Speech: [.. props]);
+            }
+            var v = resolve(t);
+            return v.T switch
+            {
+                T3Type.Prop => new(0, 2, Speech: [(ushort)v.N]),
+                T3Type.Enum => new(0, 4, Enum: v.N),
+                T3Type.Obj when vm.Get(v) is T3GramObj => new(0, 1, Prod: v.N),
+                _ => throw vm.Fatal($"addAlt: {t} is not a production, part of speech or token type"),
+            };
+        }
+
+        ushort PropOf(string? name) => name is not null && resolve(name) is { T: T3Type.Prop } v ? (ushort)v.N
+            : throw vm.Fatal($"addAlt: property expected, got {name}");
+
+        void Expect(string s) { if (!Accept(s)) throw vm.Fatal($"addAlt: '{s}' expected"); }
+        bool Accept(string s) { var save = _p; if (Next() == s) return true; _p = save; return false; }
+        string? Peek() { var save = _p; var t = Next(); _p = save; return t; }
+
+        /// <summary>Next token: quoted literal (returned with its opening quote, unescaped), name or number, "->", or one symbol.</summary>
+        string? Next()
+        {
+            while (_p < src.Length && char.IsWhiteSpace(src[_p])) _p++;
+            if (_p >= src.Length) return null;
+            var c = src[_p];
+            if (c is '\'' or '"')
+            {
+                var sb = new StringBuilder().Append(c);
+                for (_p++; _p < src.Length && src[_p] != c; _p++) sb.Append(src[_p] == '\\' && _p + 1 < src.Length ? src[++_p] : src[_p]);
+                _p++;
+                return sb.ToString();
+            }
+            if (c == '-' && _p + 1 < src.Length && src[_p + 1] == '>') { _p += 2; return "->"; }
+            if (char.IsLetterOrDigit(c) || c is '_' or '-')
+            {
+                var st = _p++;
+                while (_p < src.Length && (char.IsLetterOrDigit(src[_p]) || src[_p] == '_')) _p++;
+                return src[st.._p];
+            }
+            _p++;
+            return c.ToString();
+        }
+    }
+
     // ── parseTokens ───────────────────────────────────────────────────────
     /// <summary>Match tree node: a production (processor object + children with their slot property) or one token.</summary>
     sealed record PNode(int Proc, List<(ushort Prop, PNode Node)>? Kids, int Pos, Val Result, bool Star);
