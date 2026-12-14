@@ -3,7 +3,7 @@ using System.Text;
 namespace Skald.Tads;
 
 /// <summary>Open File object: mode 1 text, 2 data, 3 raw; stream is null once closed.</summary>
-public sealed class T3FileObj(FileStream s, int mode) : T3Obj { public FileStream? S = s; public int Mode = mode; }
+public sealed class T3FileObj(Stream s, int mode) : T3Obj { public Stream? S = s; public int Mode = mode; }
 
 /// <summary>File intrinsic class (static open methods, read/write); files live in <see cref="FileDir"/>.</summary>
 public sealed partial class T3Vm
@@ -57,9 +57,33 @@ public sealed partial class T3Vm
     {
         0 => OpenFile(1), 1 => OpenFile(2), 2 => OpenFile(3),
         17 => NewStr(Path.GetFileName(Str(NArg(0)) ?? "")),   // getRootName
+        13 => OpenResource(1), 14 => OpenResource(3),   // openTextResource(name, charset?) / openRawResource(name): read-only
         18 => DeleteFile(),
-        _ => null,   // shortcut: resource files (13/14) not supported yet, add when a game opens one
+        _ => null,
     };
+
+    /// <summary>Folder for resources missing from the image and its bundles (the game's folder); null = image only.</summary>
+    public string? ResourceDir { get; set; }
+
+    /// <summary>Resource by URL-style name: image/bundle first, then a file below <see cref="ResourceDir"/>; null if absent.</summary>
+    ReadOnlyMemory<byte>? FindResource(string name)
+    {
+        if (_img.Resources.TryGetValue(name, out var r)) return r;
+        if (ResourceDir is null || name.Length == 0) return null;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ResourceDir));
+        var full = Path.GetFullPath(Path.Combine(root, name));
+        return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full)
+            ? (ReadOnlyMemory<byte>?)File.ReadAllBytes(full) : null;   // typed: a null byte[] would become an empty, non-null memory
+    }
+
+    Val OpenResource(int mode)
+    {
+        var data = FindResource(Str(NArg(0)) ?? throw Fatal($"resource name {Describe(NArg(0))}"))
+            ?? throw NewException("File.FileNotFoundException");
+        var o = new T3FileObj(new MemoryStream(data.ToArray(), writable: false), mode);
+        var v = NewObj(o); o.Meta = MetaIndex("file");
+        return v;
+    }
 
     Val DeleteFile()
     {
@@ -71,7 +95,7 @@ public sealed partial class T3Vm
 
     Val? FileMethod(int ix, T3FileObj f, int argc)
     {
-        if (ix is >= 5 and <= 19 && f.S is null) throw NewException("File.FileClosedException");
+        if (ix is >= 5 and <= 21 && f.S is null) throw NewException("File.FileClosedException");
         var s = f.S!;
         try
         {
@@ -81,6 +105,9 @@ public sealed partial class T3Vm
                 case 4: return Val.Nil;           // setCharacterSet: shortcut, files are always UTF-8
                 case 5: s.Dispose(); f.S = null; return Val.Nil;
                 case 6: return f.Mode == 1 ? ReadLine(s) : ReadData(s);
+                case 8: return ReadBytes(f, s, argc);
+                case 9: return WriteBytes(f, s, argc);
+                case 20 or 21: return FilePack(f, s, ix, argc);
                 case 7: if (f.Mode == 1) WriteText(s, ToText(NArg(0))); else WriteData(s, NArg(0)); return Val.Nil;
                 case 10: return Val.Int((int)s.Position);
                 case 11: s.Position = IntOf(NArg(0)); return Val.Nil;
@@ -92,10 +119,11 @@ public sealed partial class T3Vm
             }
         }
         catch (IOException) { throw NewException("File.FileIOException"); }
+        catch (NotSupportedException) { throw NewException("File.FileModeException"); }   // writing a resource or a file opened for reading
     }
 
     /// <summary>Text mode: next line with "\n" (CR/LF folded), nil at end of file.</summary>
-    Val ReadLine(FileStream s)
+    Val ReadLine(Stream s)
     {
         var bytes = new List<byte>();
         int b;
@@ -108,10 +136,10 @@ public sealed partial class T3Vm
         return bytes.Count == 0 ? Val.Nil : NewStr(Encoding.UTF8.GetString(bytes.ToArray()));
     }
 
-    static void WriteText(FileStream s, string t) => s.Write(Encoding.UTF8.GetBytes(t));
+    static void WriteText(Stream s, string t) => s.Write(Encoding.UTF8.GetBytes(t));
 
     /// <summary>Data mode, one tagged value: 1 int (4 bytes), 3 string (length+2, UTF-8), 8 true, 0x20 enum.</summary>
-    Val ReadData(FileStream s)
+    Val ReadData(Stream s)
     {
         var tag = s.ReadByte();
         if (tag < 0) return Val.Nil;
@@ -132,7 +160,7 @@ public sealed partial class T3Vm
         }
     }
 
-    void WriteData(FileStream s, Val v)
+    void WriteData(Stream s, Val v)
     {
         if (v.T == T3Type.True) { s.WriteByte(8); return; }
         if (v.T is T3Type.Int or T3Type.Enum) { s.WriteByte(v.T == T3Type.Int ? (byte)1 : (byte)0x20); s.Write(BitConverter.GetBytes(v.N)); return; }

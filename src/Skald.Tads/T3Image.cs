@@ -35,8 +35,12 @@ public sealed class T3Image
     public Dictionary<string, T3Value> Symbols { get; } = new(StringComparer.Ordinal);
     public uint StaticCodeOffset { get; private set; } = uint.MaxValue;
     public List<(uint ObjectId, ushort PropertyId)> StaticInitializers { get; } = [];
-    /// <summary>Embedded resources (MRES): name -> (offset in file, length).</summary>
-    public Dictionary<string, (int Offset, int Length)> Resources { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Resources (MRES) of the image and of external bundles (.3r0-.3r9): name -> bytes.</summary>
+    public Dictionary<string, ReadOnlyMemory<byte>> Resources { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Global symbols (GSYM, debug builds only); null when the image has none.</summary>
+    public List<(string Name, T3Value Value)>? GlobalSymbols { get; private set; }
+    /// <summary>Preprocessor macros (MACR, debug builds only); null when the image has none.</summary>
+    public List<(string Name, string Expansion, string[] Args, int Flags)>? Macros { get; private set; }
     public byte[] File { get; private set; } = [];
 
     public static Result<T3Image> Load(string path)
@@ -207,28 +211,119 @@ public sealed class T3Image
                     break;
                 }
                 case "MRES":
+                    ParseMres(d, b, end);
+                    break;
+                case "GSYM":
                 {
-                    int n = U2(d, Need(d, b, 2, end)), p = b + 2;
-                    for (int i = 0; i < n; i++)
+                    uint n = U4(d, Need(d, b, 4, end));
+                    int p = b + 4;
+                    GlobalSymbols ??= [];
+                    for (uint i = 0; i < n; i++)
                     {
-                        Need(d, p, 9, end);
-                        uint ofs = U4(d, p), len = U4(d, p + 4);
-                        int nameLen = d[p + 8];
-                        Need(d, p + 9, nameLen, end);
-                        var name = new char[nameLen];
-                        for (int k = 0; k < nameLen; k++) name[k] = (char)(d[p + 9 + k] ^ 0xFF);
-                        if (ofs > size || len > size - ofs) throw new FormatException("MRES entry out of range");
-                        Resources[new string(name)] = (b + (int)ofs, (int)len);
-                        p += 9 + nameLen;
+                        Need(d, p, 6, end);
+                        int symLen = U2(d, p), datLen = U2(d, p + 2), symType = U2(d, p + 4), dat = p + 6 + symLen;
+                        Need(d, p + 6, symLen + datLen, end);
+                        // tc_symtype_t: 1 function, 2 object, 3 property, 6 built-in function, 9 metaclass, 10 enum; others are skipped
+                        T3Value? v = (symType, datLen) switch
+                        {
+                            (1, >= 4) => new T3Value(12, U4(d, dat)),
+                            (2, >= 4) => new T3Value(5, U4(d, dat)),
+                            (3, >= 2) => new T3Value(6, U2(d, dat)),
+                            (6, >= 4) => new T3Value(16, (uint)U2(d, dat + 2) << 16 | U2(d, dat)),   // set << 16 | function, like PUSHBIFPTR
+                            (9, >= 6) => new T3Value(5, U4(d, dat + 2)),
+                            (10, >= 4) => new T3Value(15, U4(d, dat)),
+                            _ => null,
+                        };
+                        if (v is { } val && symLen <= 80) GlobalSymbols.Add((Encoding.UTF8.GetString(d, p + 6, symLen), val));
+                        p = dat + datLen;
                     }
                     break;
                 }
-                case "SRCF": case "GSYM": case "MHLS": case "MACR": case "MREL":
+                case "MACR":
+                {
+                    uint n = U4(d, Need(d, b, 4, end));
+                    int p = b + 4;
+                    Macros ??= [];
+                    for (uint i = 0; i < n; i++)
+                    {
+                        int symLen = U2(d, Need(d, p, 2, end));
+                        Need(d, p + 2, symLen + 4, end);
+                        string name = Encoding.UTF8.GetString(d, p + 2, symLen);
+                        int flags = U2(d, p + 2 + symLen), argc = U2(d, p + 4 + symLen);
+                        p += 6 + symLen;
+                        var args = new string[argc];
+                        for (int k = 0; k < argc; k++)
+                        {
+                            int len = U2(d, Need(d, p, 2, end));
+                            args[k] = Encoding.UTF8.GetString(d, Need(d, p + 2, len, end), len);
+                            p += 2 + len;
+                        }
+                        uint exp = U4(d, Need(d, p, 4, end));
+                        if (exp > end - p - 4) throw new FormatException("MACR entry exceeds block");
+                        Macros.Add((name, Encoding.UTF8.GetString(d, p + 4, (int)exp), args, flags));
+                        p += 4 + (int)exp;
+                    }
+                    break;
+                }
+                case "SRCF": case "MHLS": case "MREL":
                     break; // debug information, not needed to run a game
                 default:
                     if (mandatory) throw new FormatException($"unknown mandatory block {type}");
                     break;
             }
+            pos = end;
+        }
+    }
+
+    /// <summary>MRES block: entry count, then (offset from block start, length, masked name) per resource. Image entries win.</summary>
+    void ParseMres(byte[] d, int b, int end)
+    {
+        int n = U2(d, Need(d, b, 2, end)), p = b + 2;
+        for (int i = 0; i < n; i++)
+        {
+            Need(d, p, 9, end);
+            uint ofs = U4(d, p), len = U4(d, p + 4);
+            int nameLen = d[p + 8];
+            Need(d, p + 9, nameLen, end);
+            var name = new char[nameLen];
+            for (int k = 0; k < nameLen; k++) name[k] = (char)(d[p + 9 + k] ^ 0xFF);
+            if (ofs > end - b || len > end - b - ofs) throw new FormatException("MRES entry out of range");
+            Resources.TryAdd(new string(name), d.AsMemory(b + (int)ofs, (int)len));
+            p += 9 + nameLen;
+        }
+    }
+
+    /// <summary>Loads the external resource bundles next to the image (name.3r0 ... name.3r9, also upper case), like the reference VM.</summary>
+    public Result LoadExternalResources(string imagePath)
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var lc = Path.ChangeExtension(imagePath, "3r" + i);
+            var path = System.IO.File.Exists(lc) ? lc : Path.ChangeExtension(imagePath, "3R" + i);
+            if (!System.IO.File.Exists(path)) continue;
+            try { LoadResourceFile(System.IO.File.ReadAllBytes(path)); }
+            catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+            { return Result.Fail($"{Path.GetFileName(path)}: {e.Message}"); }
+        }
+        return Result.Ok();
+    }
+
+    /// <summary>Resource bundle (.3rN): image header, then MRES blocks up to EOF.</summary>
+    internal void LoadResourceFile(byte[] d)
+    {
+        Need(d, 0, SignatureSize);
+        if (!d.AsSpan(0, Magic.Length).SequenceEqual(Magic)) throw new FormatException("not a T3 resource file");
+        for (int pos = SignatureSize; ;)
+        {
+            Need(d, pos, 10);
+            string type = Encoding.ASCII.GetString(d, pos, 4);
+            uint size = U4(d, pos + 4);
+            int b = pos + 10;
+            if (size > d.Length - b) throw new FormatException($"block {type} exceeds file");
+            int end = b + (int)size;
+            if (type == "EOF ") return;
+            if (type == "MRES") ParseMres(d, b, end);
+            else if ((U2(d, pos + 8) & 1) != 0) throw new FormatException($"unknown mandatory block {type}");
             pos = end;
         }
     }

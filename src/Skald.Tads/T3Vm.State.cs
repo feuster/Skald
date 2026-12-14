@@ -28,6 +28,7 @@ public sealed partial class T3Vm
             case T3StrBufObj b: { var n = new T3StrBufObj(); n.B.Append(b.B); c = n; break; }
             case T3DictObj d: { var n = new T3DictObj { Comparator = d.Comparator }; foreach (var e in d.Words) n.Words[e.Key] = [.. e.Value]; c = n; break; }
             case T3IterObj i: c = new T3IterObj(i.Items, i.Keys) { Pos = i.Pos }; break;
+            case T3ByteObj ba: c = new T3ByteObj([.. ba.B]); break;
             case T3GramObj g: { var n = new T3GramObj(); n.Alts.AddRange(g.Alts); c = n; break; }   // addAlt/deleteAlt change the rules
             default: return o;
         }
@@ -114,7 +115,7 @@ public sealed partial class T3Vm
     static int Kind(T3Obj o) => o switch
     {
         T3TadsObj => 1, T3StrObj => 2, T3ListObj => 3, T3VecObj => 4, T3TableObj => 5, T3BigObj => 6, T3StrBufObj => 7,
-        T3DictObj => 8, T3IterObj => 9, T3CtxObj => 10, T3RexObj => 11, T3ClassObj => 12, T3StrCompObj => 13, T3GramObj => 14, _ => 0,
+        T3DictObj => 8, T3IterObj => 9, T3CtxObj => 10, T3RexObj => 11, T3ClassObj => 12, T3StrCompObj => 13, T3GramObj => 14, T3ByteObj => 15, _ => 0,
     };
 
     static void WriteVal(BinaryWriter w, Val v) { w.Write((byte)v.T); w.Write(v.N); }
@@ -136,6 +137,7 @@ public sealed partial class T3Vm
             case T3VecObj v: WriteVals(w, v.Items); break;
             case T3TableObj t: WriteVal(w, t.Default); w.Write(t.Map.Count); foreach (var (k, v) in t.Map.Values) { WriteVal(w, k); WriteVal(w, v); } break;
             case T3BigObj b: w.Write(b.V); break;
+            case T3ByteObj ba: w.Write(ba.B.Length); w.Write(ba.B); break;
             case T3StrBufObj b: w.Write(b.B.ToString()); break;
             case T3DictObj d:
                 WriteVal(w, d.Comparator); w.Write(d.Words.Count);
@@ -208,6 +210,7 @@ public sealed partial class T3Vm
                 for (var n = r.ReadInt32(); n > 0; n--) map[r.ReadChar()] = (r.ReadString(), r.ReadInt32(), r.ReadInt32());
                 return new T3StrCompObj(trunc, cs, map);
             }
+            case 15: return new T3ByteObj(r.ReadBytes(r.ReadInt32()));
             case 14:
             {
                 var g = new T3GramObj();

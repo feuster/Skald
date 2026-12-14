@@ -56,10 +56,13 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     {
         var img = T3Image.Load(storyData);
         if (!img.IsOk) return Result.Fail(img.Error);
+        var res = img.Value!.LoadExternalResources(storyPath);
+        if (!res.IsOk) return res;
         Directory.CreateDirectory(fileDir);
         _vm = new T3Vm(img.Value!)
         {
             FileDir = fileDir,
+            ResourceDir = Path.GetDirectoryName(Path.GetFullPath(storyPath)),
             Output = _html.Write,
             Input = () => { _html.Flush(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); return r.IsOk ? r.Value : null; },
             InputKey = () => { _html.Flush(); var r = io.ReadCharAsync().GetAwaiter().GetResult(); return r.IsOk ? (r.Value == '\r' ? "\n" : r.Value.ToString()) : null; },

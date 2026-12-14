@@ -49,6 +49,7 @@ public sealed partial class T3Vm
         ("tads-object", 3) => CreateInstanceOf(argc),
         ("tads-object", 4) => Transient(CreateInstanceOf(argc)),   // createTransientInstanceOf
         ("file", _) => FileStatic(ix),
+        ("bytearray", 7) => PackNewByteArray(argc),
         ("bignumber", 32) => BigConst(BigPi, argc),   // getPi
         ("bignumber", 33) => BigConst(BigE, argc),    // getE
         _ => null,
@@ -95,6 +96,7 @@ public sealed partial class T3Vm
         "string-comparator" when Get(self) is T3StrCompObj sc => StrCompMethod(ix, sc),
         "grammar-production" when Get(self) is T3GramObj g => GramMethod(ix, self, g, argc),
         "bignumber" when Get(self) is T3BigObj b => BigMethod(ix, b.V, argc),
+        "bytearray" when Get(self) is T3ByteObj ba => ByteMethod(ix, self, ba, argc),
         "regex-pattern" when ix == 0 && Get(self) is T3RexObj rx => NewStr(rx.Source),   // getPatternString
         "file" when Get(self) is T3FileObj f => FileMethod(ix, f, argc),
         "stringbuffer" when Get(self) is T3StrBufObj sb => BufferMethod(ix, self, sb.B, argc),

@@ -79,8 +79,7 @@ public class T3ImageTests
         int toc = 2 + 9 + name.Length;
         var img = LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]),
             Block("MRES", [.. U2(1), .. U4((uint)toc), .. U4(3), (byte)name.Length, .. name, 0xAA, 0xBB, 0xCC])));
-        var (ofs, len) = img.Resources["PIC.PNG"];
-        Assert.Equal(new byte[] { 0xAA, 0xBB, 0xCC }, img.File.AsSpan(ofs, len).ToArray());
+        Assert.Equal(new byte[] { 0xAA, 0xBB, 0xCC }, img.Resources["PIC.PNG"].ToArray());
     }
 
     [Theory]
@@ -374,6 +373,173 @@ public class T3ImageTests
     }
 
     static T3Vm EmptyVm() => new(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]))));
+
+    [Fact]
+    public void T3GetGlobalSymbols_TablesFromGsymAndMacr_NilWithout()
+    {
+        byte[] Sym(string n, int type, byte[] dat) => [.. U2(n.Length), .. U2(dat.Length), .. U2(type), .. Encoding.ASCII.GetBytes(n), .. dat];
+        var gsym = Block("GSYM", [.. U4(4), .. Sym("main", 1, [.. U4(40)]), .. Sym("me", 2, [.. U4(7)]),
+            .. Sym("desc", 3, [.. U2(12), 0]), .. Sym("lst", 4, [])], mandatory: false);   // type 4 (local) is skipped
+        var macr = Block("MACR", [.. U4(1), .. U2(3), .. "SQR"u8, .. U2(0), .. U2(1), .. U2(1), (byte)'x', .. U4(5), .. "x * x"u8], mandatory: false);
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]), gsym, macr)));
+        var syms = Assert.IsType<T3TableObj>(vm.Get(vm.CallBuiltin("t3vm", 7)));
+        Assert.Equal(3, syms.Map.Count);
+        Assert.Equal(new Val(T3Type.FuncPtr, 40), syms.Map["main"].Val);
+        Assert.Equal(Val.Obj(7), syms.Map["me"].Val);
+        Assert.Equal(new Val(T3Type.Prop, 12), syms.Map["desc"].Val);
+        var macros = Assert.IsType<T3TableObj>(vm.Get(vm.CallBuiltin("t3vm", 7, Val.Int(2))));
+        var def = vm.Lst(macros.Map["SQR"].Val)!;
+        Assert.Equal("x * x", vm.Str(def[0]));
+        Assert.Equal(["x"], vm.Lst(def[1])!.Select(a => vm.Str(a)));
+        Assert.Equal(Val.Nil, vm.CallBuiltin("t3vm", 7, Val.Int(3)));
+        Assert.Equal(Val.Nil, EmptyVm().CallBuiltin("t3vm", 7));   // release build: no GSYM
+    }
+
+    [Fact]
+    public void ByteArray_MethodsAndRawFileReadWriteBytes()
+    {
+        var vm = EmptyVm();
+        vm.FileDir = Directory.CreateTempSubdirectory("skald-t3bytes").FullName;
+        try
+        {
+            byte[] B(Val v) => Assert.IsType<T3ByteObj>(vm.Get(v)).B;
+            Val? M(int ix, Val self, params Val[] a) => vm.CallIntrinsic("bytearray", ix, self, a);
+            var arr = vm.NewObj(vm.NewByteArray([vm.NewStr("ABCDEF")]));
+            Assert.Equal(Val.Int(6), M(0, arr));                                              // length
+            Assert.Equal("CDE"u8.ToArray(), B(M(1, arr, Val.Int(3), Val.Int(3))!.Value));      // subarray
+            M(3, arr, Val.Int(0x7A), Val.Int(5));                                              // fillValue from 5 to the end
+            Assert.Equal("ABCDzz", vm.Str(M(4, arr, Val.Nil)!.Value));                         // mapToString (nil = codes 0-255)
+            M(6, arr, Val.Int(1), Val.Int(0x111), Val.Int(0xBEEF));                            // writeInt UInt16BE
+            Assert.Equal(new byte[] { 0xBE, 0xEF }, B(arr)[..2]);
+            Assert.Equal(Val.Int(0xEFBE), M(5, arr, Val.Int(1), Val.Int(0x101)));               // readInt UInt16LE
+            Assert.Equal(Val.Int(-16657), M(5, arr, Val.Int(1), Val.Int(0x011)));               // readInt Int16BE
+            var copy = vm.NewObj(vm.NewByteArray([Val.Int(3)]));
+            M(2, copy, arr, Val.Int(3), Val.Int(2), Val.Int(2));                               // copyFrom
+            Assert.Equal(new byte[] { 0, (byte)'C', (byte)'D' }, B(copy));
+            Assert.Equal("é"u8.ToArray(), vm.NewByteArray([vm.NewStr("é"), vm.NewStr("utf-8")]).B);
+            Assert.Throws<T3FatalException>(() => M(1, arr, Val.Int(5), Val.Int(3)));          // range past the end
+
+            Val? F(int ix, Val self, params Val[] a) => vm.CallIntrinsic("file", ix, self, a);
+            var f = F(2, Val.Nil, vm.NewStr("data.bin"), Val.Int(4))!.Value;                  // openRawFile, read/write truncate
+            F(9, f, arr);                                                                      // writeBytes: whole array
+            F(9, f, copy, Val.Int(2), Val.Int(2));                                             // writeBytes: "CD"
+            F(11, f, Val.Int(0));                                                              // setPos(0)
+            var buf = vm.NewObj(vm.NewByteArray([Val.Int(10)]));
+            Assert.Equal(Val.Int(8), F(8, f, buf));                                            // readBytes: only 8 bytes left
+            Assert.Equal(new byte[] { 0xBE, 0xEF, (byte)'C', (byte)'D', (byte)'z', (byte)'z', (byte)'C', (byte)'D', 0, 0 }, B(buf));
+            F(11, f, Val.Int(6));
+            var tail = vm.NewObj(vm.NewByteArray([Val.Int(4)]));
+            Assert.Equal(Val.Int(2), F(8, f, tail, Val.Int(3), Val.Int(2)));                   // readBytes into index 3..4
+            Assert.Equal(new byte[] { 0, 0, (byte)'C', (byte)'D' }, B(tail));
+            F(5, f);                                                                           // closeFile
+        }
+        finally { Directory.Delete(vm.FileDir, true); }
+    }
+
+    [Fact]
+    public void PackBytes_UnpackBytes_ByteArrayAndFile()
+    {
+        var vm = EmptyVm();
+        byte[] Pack(string fmt, params Val[] a) => Assert.IsType<T3ByteObj>(vm.Get(vm.CallIntrinsic("bytearray", 7, Val.Nil, [vm.NewStr(fmt), .. a])!.Value)).B;
+        Val Unpack(byte[] b, string fmt) => vm.CallIntrinsic("bytearray", 8, vm.NewObj(new T3ByteObj(b)), [Val.Int(1), vm.NewStr(fmt)])!.Value;
+        string Show(Val v) => vm.Seq(v) is { } l ? "[" + string.Join(",", l.Select(Show)) + "]"
+            : vm.Str(v) is { } s ? "'" + s + "'" : vm.Get(v) is T3BigObj big ? big.V.ToString(System.Globalization.CultureInfo.InvariantCulture) + "b" : v.T == T3Type.Int ? v.N.ToString() : v.T.ToString();
+        void RoundTrip(string fmt, byte[] expect, string values, params Val[] a)
+        {
+            Assert.Equal(expect, Pack(fmt, a));
+            Assert.Equal(values, Show(Unpack(expect, fmt)));
+        }
+
+        RoundTrip("s> l< C", [0x12, 0x34, 0xFE, 0xFF, 0xFF, 0xFF, 0xFF], "[4660,-2,255]", Val.Int(0x1234), Val.Int(-2), Val.Int(255));
+        RoundTrip("a5 A5", "ab\0\0\0cd   "u8.ToArray(), "['ab','cd']", vm.NewStr("ab"), vm.NewStr("cd"));   // NUL / space padding
+        RoundTrip("H4 h4", [0x1A, 0x2B, 0xA1, 0xB2], "['1A2B','1A2B']", vm.NewStr("1a2b"), vm.NewStr("1A2B"));
+        RoundTrip("C/a", "\u0005hello"u8.ToArray(), "['hello']", vm.NewStr("hello"));                    // prefix count
+        RoundTrip("s*", [1, 0, 2, 0, 3, 0], "[1,2,3]", vm.NewList([Val.Int(1), Val.Int(2), Val.Int(3)]));
+        RoundTrip("C/s", [2, 7, 0, 8, 0], "[7,8]", vm.NewList([Val.Int(7), Val.Int(8)]));
+        RoundTrip("(C a3)2", "\u0001x\0\0\u0002y\0\0"u8.ToArray(), "[1,'x',2,'y']", Val.Int(1), vm.NewStr("x"), Val.Int(2), vm.NewStr("y"));
+        RoundTrip("[C a1]", "\u0005z"u8.ToArray(), "[[5,'z']]", vm.NewList([Val.Int(5), vm.NewStr("z")]));
+        RoundTrip("C/(C C)", [2, 1, 2, 3, 4], "[1,2,3,4]", Val.Int(1), Val.Int(2), Val.Int(3), Val.Int(4));   // group count patched in
+        RoundTrip("k", [0x82, 0x2C], "[300]", Val.Int(300));                                                  // BER
+        RoundTrip("a0", "hi\0"u8.ToArray(), "['hi']", vm.NewStr("hi"));
+        RoundTrip("w>3", [0, 0x61, 0, 0x62, 0, 0], "['ab']", vm.NewStr("ab"));
+        RoundTrip("L", [0x00, 0x28, 0x6B, 0xEE], "[4000000000b]", vm.NewStr("4000000000"));
+        RoundTrip("L~ d", [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF8, 0x3F], "[5,1.5b]", Val.Int(5), vm.NewStr("1.5"));
+        RoundTrip("\"AB\" {0d0a} C", "AB\r\n\u0007"u8.ToArray(), "[7]", Val.Int(7));
+        Assert.Equal([1, 0, 0, 2], Pack("C x2 C", Val.Int(1), Val.Int(2)));
+        Assert.Equal("[1,2,4]", Show(Unpack([1, 0, 0, 2], "C x2 C @?")));
+        Assert.Equal([0x2C], Pack("C%", Val.Int(300)));                                                     // % masks
+        Assert.Throws<T3FatalException>(() => Pack("C", Val.Int(300)));                                      // range error
+        Assert.Throws<T3FatalException>(() => Pack("C", Val.Int(1), Val.Int(2)));                            // argument left over
+        Assert.Equal(new byte[9] { 1, 0, 0, 0, 0, 0, 0, 0, 0 }, Pack("C q", Val.Int(1)));                   // missing argument = nil = 0
+        Assert.Throws<T3FatalException>(() => Unpack([1], "C C"));                                           // reading past the end
+
+        var arr = vm.NewObj(new T3ByteObj(new byte[4]));
+        Assert.Equal(Val.Int(2), vm.CallIntrinsic("bytearray", 7, arr, [Val.Int(2), vm.NewStr("C C"), Val.Int(9), Val.Int(8)]));
+        Assert.Equal(new byte[] { 0, 9, 8, 0 }, ((T3ByteObj)vm.Get(arr)!).B);
+        Assert.Throws<T3FatalException>(() => vm.CallIntrinsic("bytearray", 7, arr, [Val.Int(4), vm.NewStr("s"), Val.Int(1)]));   // past the end
+
+        vm.FileDir = Directory.CreateTempSubdirectory("skald-t3pack").FullName;
+        try
+        {
+            Val? F(int ix, Val self, params Val[] a) => vm.CallIntrinsic("file", ix, self, a);
+            var f = F(2, Val.Nil, vm.NewStr("pack.bin"), Val.Int(4))!.Value;                  // openRawFile, read/write truncate
+            Assert.Equal(Val.Int(6), F(20, f, vm.NewStr("l> C/a"), Val.Int(1), vm.NewStr("x")));
+            F(11, f, Val.Int(0));
+            Assert.Equal("[1,'x']", Show(F(21, f, vm.NewStr("l> C/a"))!.Value));
+            F(5, f);
+        }
+        finally { Directory.Delete(vm.FileDir, true); }
+    }
+
+    [Fact]
+    public void InputDialog_TextMode_AnswersByShortcutLabelNumberOrDefault()
+    {
+        var vm = EmptyVm();
+        var text = new StringBuilder();
+        var lines = new Queue<string>(["maybe", "n", "", "res&tore", "t", "3"]);
+        vm.Output = s => text.Append(s);
+        vm.Input = () => lines.Dequeue();
+        Val Dialog(Val buttons) => vm.CallBuiltin("tads-io", 7, Val.Int(3), vm.NewStr("Really?"), buttons, Val.Int(1), Val.Int(2));
+        Assert.Equal(Val.Int(2), Dialog(Val.Int(3)));                          // "maybe" asks again, "n" = No
+        Assert.Equal("Really? (Yes/No) Really? (Yes/No) ", text.ToString());
+        Assert.Equal(Val.Int(1), Dialog(Val.Int(3)));                          // Enter = default
+        var custom = vm.NewList([vm.NewStr("&Save"), vm.NewStr("Res&tore"), Val.Int(2)]);
+        Assert.Equal(Val.Int(2), Dialog(custom));                              // "res&tore" is no label: asks again, "t" = Restore
+        Assert.Equal(Val.Int(3), Dialog(custom));                              // number
+    }
+
+    [Fact]
+    public void Resources_FromBundleAndGameFolder_OpenAsReadOnlyFiles()
+    {
+        var dir = Directory.CreateTempSubdirectory("skald-t3res").FullName;
+        try
+        {
+            byte[] name = "intro.txt"u8.ToArray().Select(b => (byte)(b ^ 0xFF)).ToArray();
+            var body = "Hello\r\nWorld\n"u8.ToArray();
+            File.WriteAllBytes(Path.Combine(dir, "game.3r0"), [.. Header(),
+                .. Block("MRES", [.. U2(1), .. U4((uint)(2 + 9 + name.Length)), .. U4((uint)body.Length), (byte)name.Length, .. name, .. body]),
+                .. Block("EOF ", [])]);
+            Directory.CreateDirectory(Path.Combine(dir, "doc"));
+            File.WriteAllText(Path.Combine(dir, "doc", "notes.txt"), "loose file");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(dir)!, "outside.txt"), "x");
+            var img = LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0])));
+            Assert.True(img.LoadExternalResources(Path.Combine(dir, "game.t3")).IsOk);
+            var vm = new T3Vm(img) { ResourceDir = dir };
+            bool Exists(string n) => vm.CallBuiltin("tads-io", 13, vm.NewStr(n)).T == T3Type.True;
+            Assert.True(Exists("INTRO.TXT"));
+            Assert.True(Exists("doc/notes.txt"));
+            Assert.False(Exists("../outside.txt"));   // never outside the game folder
+            Assert.False(Exists("missing.txt"));
+
+            var f = vm.CallIntrinsic("file", 13, Val.Nil, vm.NewStr("intro.txt"))!.Value;   // openTextResource
+            Assert.Equal("Hello\n", vm.Str(vm.CallIntrinsic("file", 6, f)!.Value));
+            Assert.Equal("World\n", vm.Str(vm.CallIntrinsic("file", 6, f)!.Value));
+            Assert.Equal(Val.Nil, vm.CallIntrinsic("file", 6, f));
+            var raw = vm.CallIntrinsic("file", 14, Val.Nil, vm.NewStr("doc/notes.txt"))!.Value;   // openRawResource
+            Assert.Equal(Val.Int(10), vm.CallIntrinsic("file", 15, raw));   // getFileSize
+        }
+        finally { Directory.Delete(dir, true); File.Delete(Path.Combine(Path.GetDirectoryName(dir)!, "outside.txt")); }
+    }
 
     [Fact]
     public void TadsGen_Sprintf_FormatsLikeC()

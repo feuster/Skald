@@ -16,7 +16,7 @@ public sealed partial class T3Vm
             (_, _) => NewStr("Skald T3 VM"),                     // t3GetVMBanner
             (_, _) => Val.Nil,                                   // t3GetVMPreinitMode
             (_, _) => Val.Nil,                                   // t3DebugTrace
-            null,                                                // t3GetGlobalSymbols
+            (_, n) => GlobalSymbolTable(n > 0 ? IntOf(NArg(0)) : 1),   // t3GetGlobalSymbols
             (_, _) => new Val(T3Type.Prop, ++_lastProp),         // t3AllocProp
             (_, n) => StackTrace(n > 0 && NArg(0).T != T3Type.Nil ? IntOf(NArg(0)) : 0, n > 1 ? IntOf(NArg(1)) : 0),   // t3GetStackTrace
             (_, n) => NamedArgs().FirstOrDefault(a => a.Name == ToText(NArg(0))) is { Name: not null } a ? _stk[a.Slot]
@@ -64,13 +64,13 @@ public sealed partial class T3Vm
             (_, _) => ReadLine() is { } l ? NewStr(l) : Val.Nil, // inputLine
             (_, _) => (InputKey ?? (() => ReadLine() is { } k ? (k.Length > 0 ? k[..1] : "\n") : null))() is { } key ? NewStr(key) : throw new T3EndOfInputException(),   // inputKey
             (_, _) => ReadLine() is { } e ? NewList([Val.Int(6), NewStr(e)]) : NewList([Val.Int(5)]),   // inputEvent: InEvtLine / InEvtEof
-            null,                                                // inputDialog
+            (_, n) => InputDialog(n),                            // inputDialog
             (_, _) => InputFileDialog(),                         // inputFile
             (_, _) => Val.Nil,                                   // timeDelay
             (_, _) => SystemInfo(IntOf(NArg(0))),                // systemInfo
             (_, _) => SetStatusMode(IntOf(NArg(0))),             // statusMode
             (_, _) => { _statusRight = ToText(NArg(0)); OnStatus?.Invoke(_statusLeft, _statusRight); return Val.Nil; },   // statusRight
-            (_, _) => Val.Bool(Str(NArg(0)) is { } r && _img.Resources.ContainsKey(r)),   // resExists
+            (_, _) => Val.Bool(Str(NArg(0)) is { } r && FindResource(r) is not null),   // resExists
             (_, _) => Val.Nil,                                   // setScriptFile
             (_, _) => NewStr("utf-8"),                           // getLocalCharSet
             (_, _) => Val.Nil,                                   // flushOutput
@@ -83,6 +83,51 @@ public sealed partial class T3Vm
     };
 
     int _statusMode;
+    /// <summary>t3GetGlobalSymbols(which): 1 = symbols (name -> value), 2 = macros (name -> [expansion, [args], flags]);
+    /// nil unless the image carries them (debug builds). shortcut: a new LookupTable per call, the reference reuses one.</summary>
+    Val GlobalSymbolTable(int which)
+    {
+        IEnumerable<(string Name, Val Val)>? entries = which switch
+        {
+            1 => _img.GlobalSymbols?.Select(s => (s.Name, new Val((T3Type)s.Value.Type, (int)s.Value.Raw)))
+                .Where(e => !(Get(e.Item2) is { Meta: >= 0 } o && _img.Metaclasses[o.Meta].Name.StartsWith("int-class-mod", StringComparison.Ordinal))),
+            2 => _img.Macros?.Select(m => (m.Name, NewList([NewStr(m.Expansion), NewList([.. m.Args.Select(NewStr)]), Val.Int(m.Flags)]))),
+            _ => null,
+        };
+        if (entries is null) return Val.Nil;
+        var t = new T3TableObj();
+        foreach (var (name, v) in entries) { var k = NewStr(name); t.Map[name] = (k, v); }
+        return NewObj(t);
+    }
+
+    /// <summary>inputDialog(icon, prompt, buttons, default, cancel) in text mode: prompt with the labels, answered by label,
+    /// shortcut letter (after "&amp;") or number; Enter picks the default button. Returns the 1-based button index.</summary>
+    Val InputDialog(int argc)
+    {
+        string Std(int id) => id switch { 1 => "&OK", 2 => "&Cancel", 3 => "&Yes", 4 => "&No", _ => throw Fatal($"inputDialog: label {id}") };
+        var b = NArg(2);
+        List<string> labels = b.T == T3Type.Int
+            ? b.N switch { 1 => ["&OK"], 2 => ["&OK", "&Cancel"], 3 => ["&Yes", "&No"], 4 => ["&Yes", "&No", "&Cancel"], _ => throw Fatal($"inputDialog: buttons {b.N}") }
+            : [.. (Seq(b) ?? throw Fatal($"inputDialog: buttons {Describe(b)}")).Select(x => x.T == T3Type.Int ? Std(x.N) : ToText(x))];
+        var def = argc > 3 && NArg(3).T == T3Type.Int ? NArg(3).N : 0;
+        var prompt = ToText(NArg(1));
+        string Plain(string l) => l.Replace("&", "");
+        while (true)
+        {
+            Say(prompt + " (" + string.Join("/", labels.Select(Plain)) + ") ");
+            var t = ReadLine()!.Trim();
+            if (t.Length == 0 && def >= 1 && def <= labels.Count) return Val.Int(def);
+            for (var i = 0; i < labels.Count; i++)
+            {
+                var amp = labels[i].IndexOf('&');
+                if (Plain(labels[i]).Equals(t, StringComparison.OrdinalIgnoreCase)
+                    || (t.Length == 1 && amp >= 0 && amp + 1 < labels[i].Length && char.ToLowerInvariant(labels[i][amp + 1]) == char.ToLowerInvariant(t[0])))
+                    return Val.Int(i + 1);
+            }
+            if (int.TryParse(t, out var k) && k >= 1 && k <= labels.Count) return Val.Int(k);
+        }
+    }
+
     /// <summary>Reads a command line from the host; null (no host or end of input) ends the program.</summary>
     public Func<string?>? Input;
 

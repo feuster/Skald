@@ -50,6 +50,8 @@ public sealed class T3VecObj(List<Val> items) : T3Obj { public readonly List<Val
 public sealed class T3TableObj : T3Obj { public readonly Dictionary<object, (Val Key, Val Val)> Map = []; public Val Default = Val.Nil; }
 /// <summary>BigNumber as .NET decimal. shortcut: 28 digits, no NaN/infinity; use an own BCD type if a game needs more.</summary>
 public sealed class T3BigObj(decimal v) : T3Obj { public readonly decimal V = v; }
+/// <summary>ByteArray: fixed-size array of bytes, 1-based in the program.</summary>
+public sealed class T3ByteObj(byte[] b) : T3Obj { public readonly byte[] B = b; }
 /// <summary>StringBuffer: mutable text.</summary>
 public sealed class T3StrBufObj : T3Obj { public readonly StringBuilder B = new(); }
 /// <summary>IntrinsicClass object (e.g. List, Vector): its metaclass and the modifier object with byte-code methods added by the program.</summary>
@@ -113,6 +115,7 @@ public sealed partial class T3Vm
             "vector" or "anon-func-ptr" when d.Length >= 4 && d.Length == 4 + 5 * U2(d, 2) => new T3VecObj(ReadList(d, 2)),
             "lookuptable" or "weakreflookuptable" => LoadTable(d),
             "bignumber" when d.Length >= 5 => LoadBig(d),
+            "bytearray" when d.Length >= 4 && d.Length - 4 == I4(d, 0) => new T3ByteObj(d[4..]),   // UINT4 length, then the bytes
             "dictionary2" => LoadDict(d),
             "grammar-production" => LoadGram(d),
             "string-comparator" => LoadStrComp(d),
@@ -197,7 +200,7 @@ public sealed partial class T3Vm
         o.Meta = o switch
         {
             T3StrObj => _metaString, T3ListObj => _metaList, T3TadsObj => _metaObject,
-            T3VecObj => MetaIndex("vector"), T3TableObj => MetaIndex("lookuptable"), T3IterObj => MetaIndex("iterator"),
+            T3VecObj => MetaIndex("vector"), T3TableObj => MetaIndex("lookuptable"), T3IterObj => MetaIndex("iterator"), T3ByteObj => MetaIndex("bytearray"),
             _ => -1,
         };
         _objs[_nextId] = o;
@@ -284,6 +287,7 @@ public sealed partial class T3Vm
     {
         if (((Get(c) as T3VecObj)?.Items ?? Lst(c)) is { } l) { var n = IntOf(i); return n >= 1 && n <= l.Count ? l[n - 1] : throw Fatal("index out of range"); }
         if (Get(c) is T3TableObj t) return t.Map.TryGetValue(Key(i), out var e) ? e.Val : t.Default;
+        if (Get(c) is T3ByteObj ba) return Val.Int(ba.B[ByteIndex(ba, IntOf(i), 1)]);
         return Overload(c, "operator []", i) ?? throw Fatal($"INDEX on {Describe(c)}");
     }
 
@@ -307,6 +311,7 @@ public sealed partial class T3Vm
             return c;
         }
         if (Get(c) is T3TableObj t) { t.Map[Key(i)] = (i, v); return c; }
+        if (Get(c) is T3ByteObj ba) { ba.B[ByteIndex(ba, IntOf(i), 1)] = ByteValue(v); return c; }
         return Overload(c, "operator []=", i, v) ?? throw Fatal($"SETIND on {Describe(c)}");   // returns the new container value
     }
 
@@ -849,6 +854,12 @@ public sealed partial class T3Vm
                 var d = Get(v) is T3BigObj bo ? bo.V : v.T == T3Type.Int ? v.N
                     : decimal.Parse(ToText(v), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
                 _r0 = NewBig(prec.T == T3Type.Int ? WithPrecision(d, prec.N) : d);
+                break;
+            }
+            case "bytearray":
+            {
+                var args = new List<Val>(); for (var i = 0; i < argc; i++) args.Add(Pop());
+                var o = NewByteArray(args); _r0 = NewObj(o); o.Meta = meta;
                 break;
             }
             case "dictionary2": { var cmp = argc > 0 ? Pop() : Val.Nil; _sp -= Math.Max(0, argc - 1); var o = new T3DictObj { Comparator = cmp }; _r0 = NewObj(o); o.Meta = meta; break; }
