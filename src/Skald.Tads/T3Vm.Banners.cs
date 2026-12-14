@@ -56,6 +56,9 @@ public sealed partial class T3Vm
     /// <summary>Banner output should be shown now (bannerFlush, timeDelay).</summary>
     public Action? OnBannerFlush;
 
+    /// <summary>clearScreen from the program: the host clears the main window (banners stay).</summary>
+    public Action? OnClearScreen;
+
     /// <summary>Key input with timeout in ms (0 = wait): key name ("a", "\n", "[up]", ...), "" on timeout, null at end of input.
     /// Unset: inputEvent reads a line (old behaviour for hosts without key input).</summary>
     public Func<int, string?>? ReadKey;

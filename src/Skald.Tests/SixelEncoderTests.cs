@@ -203,6 +203,24 @@ public sealed class SixelEncoderTests
     }
 
     [Fact]
+    public void Encode_Photo_KeepsBrightColoursBesideFrequentDarkOnes()
+    {
+        // 256 dark colours 4 times each + 512 bright colours once: the most frequent 256 alone would all be dark
+        var w = 256 * 4 + 512;
+        var pixels = new byte[w * 4];
+        for (var x = 0; x < w; x++)
+        {
+            var (r, g, b) = x < 1024 ? ((byte)(x / 4 % 64), (byte)(x / 4 / 64 * 10), (byte)5) : ((byte)(200 + (x - 1024) % 56), (byte)((x - 1024) / 56 * 20), (byte)100);
+            pixels[x * 4] = r; pixels[x * 4 + 1] = g; pixels[x * 4 + 2] = b; pixels[x * 4 + 3] = 255;
+        }
+        var sixel = SixelEncoder.Encode(new PngDecoder.PngImage(w, 1, pixels));
+
+        var regs = System.Text.RegularExpressions.Regex.Matches(sixel, @"#\d+;2;(\d+);\d+;\d+");
+        Assert.InRange(regs.Count, 2, SixelEncoder.MaxRegisters);
+        Assert.Contains(regs, m => int.Parse(m.Groups[1].Value) >= 78);   // red >= 200 in percent
+    }
+
+    [Fact]
     public void Encode_FewColours_UsesExactPalette()
     {
         var img = SolidImage(1, 1, 181, 181, 181);

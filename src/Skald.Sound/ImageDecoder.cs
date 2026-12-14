@@ -41,4 +41,14 @@ public static class ImageDecoder
         }
         return new PngDecoder.PngImage(w, h, px);
     }
+
+    /// <summary>The top-left <paramref name="maxW"/> x <paramref name="maxH"/> pixels (no scaling); a picture that fits is returned as it is.</summary>
+    public static PngDecoder.PngImage Crop(PngDecoder.PngImage img, int maxW, int maxH)
+    {
+        int w = Math.Clamp(maxW, 1, img.Width), h = Math.Clamp(maxH, 1, img.Height);
+        if (w == img.Width && h == img.Height) return img;
+        var px = new byte[w * h * 4];
+        for (var y = 0; y < h; y++) Array.Copy(img.Pixels, y * img.Width * 4, px, y * w * 4, w * 4);
+        return new PngDecoder.PngImage(w, h, px);
+    }
 }

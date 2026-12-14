@@ -138,10 +138,13 @@ public static class SixelEncoder
     /// <summary>Maximum number of Sixel colour registers used for a many-colour image (common terminal limit).</summary>
     public const int MaxRegisters = 256;
 
-    /// <summary>Maps every opaque colour of the image to the nearest of its <see cref="MaxRegisters"/> most frequent colours.</summary>
+    /// <summary>Maps every opaque colour of the image to the nearest of at most <see cref="MaxRegisters"/> palette colours:
+    /// colours covering at least 0.5 % of the pixels stay exact (flat areas of art), the other registers come from a median cut
+    /// over the remaining colours (photos: only the most frequent colours made them dark and flat, Cain's chapter pictures).</summary>
     private static Dictionary<int, int> PopularColourMap(PngDecoder.PngImage img)
     {
         var count = new Dictionary<int, int>();
+        long total = 0;
         for (var y = 0; y < img.Height; y++)
             for (var x = 0; x < img.Width; x++)
             {
@@ -149,8 +152,11 @@ public static class SixelEncoder
                 if (a < AlphaThreshold) continue;
                 var rgb = (r << 16) | (g << 8) | b;
                 count[rgb] = count.GetValueOrDefault(rgb) + 1;
+                total++;
             }
-        var palette = count.OrderByDescending(kv => kv.Value).Take(MaxRegisters).Select(kv => kv.Key).ToArray();
+        var dominant = count.Where(kv => kv.Value * 200L >= total).OrderByDescending(kv => kv.Value).Take(MaxRegisters / 2).Select(kv => kv.Key).ToList();
+        var exact = dominant.ToHashSet();
+        var palette = dominant.Concat(MedianCut(count.Where(kv => !exact.Contains(kv.Key)).ToList(), MaxRegisters - dominant.Count)).ToArray();
         var map = new Dictionary<int, int>(count.Count);
         foreach (var rgb in count.Keys)
         {
@@ -164,6 +170,46 @@ public static class SixelEncoder
             map[rgb] = best;
         }
         return map;
+    }
+
+    /// <summary>Median cut: splits the colours (with their pixel counts) into at most <paramref name="boxes"/> boxes, each time the box
+    /// with the widest channel range at the pixel-weighted median of that channel; returns each box's weighted mean colour.</summary>
+    private static IEnumerable<int> MedianCut(List<KeyValuePair<int, int>> colours, int boxes)
+    {
+        static int Ch(int rgb, int c) => (rgb >> (16 - 8 * c)) & 255;
+        static (int Range, int Channel) Widest(List<KeyValuePair<int, int>> box)
+        {
+            var best = (Range: -1, Channel: 0);
+            for (var c = 0; c < 3; c++)
+            {
+                int lo = 255, hi = 0;
+                foreach (var kv in box) { var v = Ch(kv.Key, c); lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
+                if (hi - lo > best.Range) best = (hi - lo, c);
+            }
+            return best;
+        }
+        if (colours.Count == 0 || boxes <= 0) return [];
+        var list = new List<List<KeyValuePair<int, int>>> { colours };
+        while (list.Count < boxes)
+        {
+            var i = -1; var w = (Range: 0, Channel: 0);
+            for (var k = 0; k < list.Count; k++)
+                if (list[k].Count > 1 && Widest(list[k]) is var wk && wk.Range > w.Range) { i = k; w = wk; }
+            if (i < 0) break;   // every box is a single colour
+            var box = list[i].OrderBy(kv => Ch(kv.Key, w.Channel)).ToList();
+            long half = box.Sum(kv => (long)kv.Value) / 2, acc = 0;
+            var cut = 0;
+            while (cut < box.Count - 1 && (acc += box[cut].Value) < half) cut++;
+            cut = Math.Clamp(cut + 1, 1, box.Count - 1);
+            list[i] = box.GetRange(0, cut);
+            list.Add(box.GetRange(cut, box.Count - cut));
+        }
+        return list.Select(box =>
+        {
+            long n = 0, r = 0, g = 0, b = 0;
+            foreach (var kv in box) { n += kv.Value; r += (long)Ch(kv.Key, 0) * kv.Value; g += (long)Ch(kv.Key, 1) * kv.Value; b += (long)Ch(kv.Key, 2) * kv.Value; }
+            return (int)((r / n) << 16 | (g / n) << 8 | (b / n));
+        });
     }
 
     // ── Colour cube quantisation ────────────────────────────────────────────

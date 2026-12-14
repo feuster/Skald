@@ -159,7 +159,7 @@ public sealed class WebSocketHandler
             {
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
-                OnPicture       = (data, name) => io.SendMessage(new PictureMessage(DataUrl(data, name))).GetAwaiter().GetResult(),
+                OnPicture       = (data, name, center) => io.SendMessage(new PictureMessage(DataUrl(data, name), center, Natural: true)).GetAwaiter().GetResult(),
             };
             // the browser plays Ogg/WAV/MP3 itself: each resource goes once as a data URL, a layer stops only its own sound
             // the layer queues decide when: a stop fades over its own FadeOut, a sound replaced by the next one over its own fadeout

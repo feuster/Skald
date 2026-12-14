@@ -37,7 +37,8 @@ public sealed class MockIO : IGraphicIO
     public int  SplitLines { get; private set; }
     public void SplitWindow(int lines)                 => SplitLines = lines;
     public void SetWindow(int window)                  { }
-    public void EraseWindow(int window)                { }
+    public int ErasedMain { get; private set; }   // EraseWindow(0) calls
+    public void EraseWindow(int window)                { if (window == 0) ErasedMain++; }
     public int LastCursorRow { get; private set; }
     public int LastCursorCol { get; private set; }
     public void SetCursor(int r, int c)                { LastCursorRow = r; LastCursorCol = c; }

@@ -56,7 +56,8 @@ public sealed class WebEndpointTests
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
         try
         {
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(15) };
+            // no proxy for loopback: the Windows proxy lookup (WinHttpGetProxyForUrl) crashed the test host with 0xC0000005
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(15) };
             var sw = Stopwatch.StartNew();
             while (true)
             {

@@ -66,8 +66,9 @@ public sealed record GfxInitMessage(
 /// </summary>
 public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
-/// <summary>Inline picture in the text flow (Magnetic Scrolls), Src = data URL.</summary>
-public sealed record PictureMessage(string Src) : ServerMessage;
+/// <summary>Inline picture in the text flow (Magnetic Scrolls, TADS), Src = data URL. <c>Center</c>: centred (TADS &lt;center&gt;);
+/// <c>Natural</c>: natural size (TADS) instead of the fixed width of Magnetic pictures.</summary>
+public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false) : ServerMessage;
 
 /// <summary>Sound effect played in the browser (HTML5 Audio). <c>Src</c> = WAV data URL, sent only the first time a number is
 /// played (the client keeps it); Volume 0..1; Repeats 255 = forever; Stop = stop this number. Numbers 1/2 without Src = beeps.

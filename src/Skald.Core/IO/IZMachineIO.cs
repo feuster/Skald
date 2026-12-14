@@ -53,8 +53,8 @@ public interface IZMachineIO
     /// False = not supported (default); the caller then draws only the rows above the lower window.</summary>
     bool SetTextMargins(int left, int right, int bottom) => false;
 
-    /// <summary>Draws a picture (JPEG/PNG bytes) into the cells kept free by <see cref="SetTextMargins"/>, fitted into
-    /// <paramref name="cols"/> x <paramref name="rows"/> cells at the 1-based position; called before <see cref="DrawScreenRows"/>.</summary>
+    /// <summary>Draws a picture (JPEG/PNG bytes) into the cells kept free by <see cref="SetTextMargins"/>, shrunk to the height of
+    /// <paramref name="rows"/> and cut off at the width of <paramref name="cols"/> cells at the 1-based position; called before <see cref="DrawScreenRows"/>.</summary>
     void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name) { }
 
     /// <summary>Hyperlinked text (TADS &lt;a href&gt;): a host with clickable text sends <paramref name="href"/> as input on a click.</summary>

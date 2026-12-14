@@ -610,6 +610,8 @@ public sealed class TerminalApp
         PngDecoder.PngImage? img;
         try { img = PngDecoder.Decode(File.ReadAllBytes(png)); } catch { return; }
         if (img is null) return;
+        // shortcut: cell size assumed 10x20 px (Windows Terminal); the whole picture fits above the title, details and key prompt
+        img = Skald.Sound.ImageDecoder.Fit(img, Math.Max(10, Console.WindowWidth - 1) * 10, Math.Max(4, Console.WindowHeight - 6) * 20);
         AnsiConsole.Clear();
         Console.Out.Write(SixelEncoder.Encode(img));
         Console.Out.WriteLine();
@@ -732,11 +734,14 @@ public sealed class TerminalApp
         var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
         io.CellPictures = sixel && !Console.IsOutputRedirected;
         if (io.CellPictures)
-            tm.OnPicture = (data, _) =>
+            tm.OnPicture = (data, _, center) =>
             {
                 if (ImageDecoder.Decode(data) is not { } img) return;
-                // shortcut: cell size assumed 10x20 px; at most the text width and half the screen height
-                img = ImageDecoder.Fit(img, Math.Max(10, io.ScreenWidth - 2) * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+                // shortcut: cell size assumed 10x20 px; at most the text width (from the cursor, which sits at the left margin) and half the screen height
+                var cols = Math.Max(10, io.ScreenWidth - Console.CursorLeft - 2);
+                img = ImageDecoder.Fit(img, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+                var indent = center ? (cols * 10 - img.Width) / 20 : 0;
+                if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
                 Console.Out.Write(SixelEncoder.Encode(img));
                 Console.Out.WriteLine();
             };
@@ -1337,7 +1342,7 @@ public class TerminalIO : IZMachineIO
                 {
                     for (var r = LowerTop; r < ScreenHeight; r++)
                     { Console.SetCursorPosition(0, r); Console.Write(new string(' ', ScreenWidth)); }
-                    Console.SetCursorPosition(0, LowerTop);
+                    Console.SetCursorPosition(_marginLeft, LowerTop);
                     _lowerSavedRow = -1;
                 }
                 catch { }
@@ -1615,8 +1620,11 @@ public class TerminalIO : IZMachineIO
         if (!_cellSixels.TryGetValue(key, out var sixel))
         {
             if (Skald.Sound.ImageDecoder.Decode(data) is not { } img) return;
-            // Windows Terminal maps sixel to 10x20 px per cell; one row less, so the cursor after the image never scrolls the region
-            sixel = SixelEncoder.Encode(Skald.Sound.ImageDecoder.Fit(img, cols * 10, (rows - 1) * 20));
+            // Windows Terminal maps sixel to 10x20 px per cell; one row less, so the cursor after the image never scrolls the region.
+            // Shrunk to the banner's height (a terminal is far less tall than QTads' window, Cain's gutter lost its lower half),
+            // then cut off at the banner's width like HTML TADS
+            var h = (rows - 1) * 20;
+            sixel = SixelEncoder.Encode(Skald.Sound.ImageDecoder.Crop(Skald.Sound.ImageDecoder.Fit(img, int.MaxValue, h), cols * 10, h));
             if (_cellSixels.Count > 8) _cellSixels.Clear();
             _cellSixels[key] = sixel;
         }

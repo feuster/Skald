@@ -16,8 +16,9 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     T3Vm? _vm;
     HtmlText _html = null!;   // set in Boot (needs this machine for resources and media callbacks)
 
-    /// <summary>&lt;img src&gt; in the main window: the resource bytes (PNG or JPEG) and its name. Unset: pictures are skipped.</summary>
-    public Action<byte[], string>? OnPicture { get; set; }
+    /// <summary>&lt;img src&gt; in the main window: the resource bytes (PNG or JPEG), its name, and whether it is inside &lt;center&gt;.
+    /// Unset: pictures are skipped.</summary>
+    public Action<byte[], string, bool>? OnPicture { get; set; }
 
     /// <summary>Sounds to play or stop per layer (Data null = stop, fading over FadeOut seconds), timed by the layer queues of
     /// <see cref="TadsSoundQueue"/>. Unset: sounds are skipped.</summary>
@@ -83,6 +84,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             Input = () => { _html.Flush(); RenderBanners(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); return r.IsOk ? r.Value : null; },
             ReadKey = ReadKey,
             OnBannerFlush = () => { _html.Flush(); RenderBanners(); },
+            OnClearScreen = () => { _html.Flush(); io.EraseWindow(0); },
             Delay = ms => Thread.Sleep(Math.Clamp(ms, 0, 5000)),
             OnStatus = (l, r) => io.ShowStatusLine(HtmlText.Plain(l), HtmlText.Plain(r)),
             InputFile = PickFile,
@@ -220,7 +222,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     {
         readonly StringBuilder _line = new(), _tag = new(), _pending = new();
         bool _inTag, _space = true, _atLineStart = true, _caps, _nocaps;
-        int _blank = 1, _skip, _bold, _italic, _fixed;   // _blank: line ends in a row (2 = blank line)
+        int _blank = 1, _skip, _bold, _italic, _fixed, _center;   // _blank: line ends in a row (2 = blank line)
         string? _href;                                     // inside <a href>
         readonly Stack<(ZColor Fg, ZColor Bg)> _fonts = new();
         ZColor _fg = ZColor.Default, _bg = ZColor.Default;
@@ -265,7 +267,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         {
             switch (c)
             {
-                case '\n': NewLine(); return;
+                case '\n': if (!_atLineStart) NewLine(); return;   // like the reference: "\n" adds no space at the start of a line
                 case '\x0B': Paragraph(); return;                    // \b: blank line
                 case '\x0F': _caps = true; _nocaps = false; return;   // \^: capitalize the next letter
                 case '\x0E': _nocaps = true; _caps = false; return;   // \v: lower-case the next letter
@@ -325,7 +327,10 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             {
                 case "title" or "aboutbox" or "banner" or "head" or "script": _skip = Math.Max(0, _skip + d); break;
                 case "br": NewLine(); break;
-                case "p" or "div" or "blockquote" or "center" or "ul" or "ol": if (_skip == 0) Paragraph(); break;
+                case "p" or "div" or "blockquote" or "center" or "ul" or "ol":
+                    if (name == "center") _center = Math.Max(0, _center + d);   // shortcut: only pictures are centred, text stays left
+                    if (_skip == 0) Paragraph();
+                    break;
                 case "li": if (!end && _skip == 0) { if (!_atLineStart) NewLine(); Char('\u2022'); Char(' '); } break;
                 case "table": if (_skip == 0) Table(end); break;
                 case "tr": if (!end && _skip == 0 && !_atLineStart) NewLine(); break;
@@ -361,7 +366,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             if (owner.OnPicture is not { } show || Attr(tag, "src") is not { } src || owner._vm?.FindResource(src) is not { } data) return;
             Flush();
             if (!_atLineStart) NewLine();
-            show(data.ToArray(), src);
+            show(data.ToArray(), src, _center > 0);
             _atLineStart = true; _space = true; _blank = 1;
         }
 

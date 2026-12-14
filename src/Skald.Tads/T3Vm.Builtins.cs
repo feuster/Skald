@@ -59,7 +59,7 @@ public sealed partial class T3Vm
         [
             (_, n) => { for (var i = 0; i < n; i++) Say(ToText(NArg(i))); return Val.Nil; },  // tadsSay
             (_, _) => Val.Nil,                                   // setLogFile
-            (_, _) => Val.Nil,                                   // clearScreen
+            (_, _) => { OnClearScreen?.Invoke(); return Val.Nil; },   // clearScreen
             (_, _) => Val.Nil,                                   // morePrompt
             (_, _) => ReadLine() is { } l ? NewStr(l) : Val.Nil, // inputLine
             (_, _) => InputKeyValue(),                           // inputKey

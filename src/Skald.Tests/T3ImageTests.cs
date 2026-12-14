@@ -551,6 +551,11 @@ public class T3ImageTests
         Assert.Contains("{inherit}plain", text);          // parameterised colours (text, bgcolor, ...) = default
         Assert.Contains("Name       Value\nLong name  1\n", text);   // columns padded to the widest cell
         Assert.EndsWith("after", text);
+
+        sb.Clear();   // "\n" at the start of a line adds nothing (reference: <BR HEIGHT=0>, runs of newlines collapse); \b is a blank line
+        html.Write("\n<b>Room</b><br>\n\nText.\nNext\n\n\x0BPara");
+        html.Flush();
+        Assert.Equal("\nRoom\nText.\nNext\n\nPara", sb.ToString());
     }
 
     [Fact]
@@ -596,6 +601,12 @@ public class T3ImageTests
         Assert.True(pic.Width > 0 && pic.Height > 0 && pic.Pixels.Length == pic.Width * pic.Height * 4);
         var small = Skald.Sound.ImageDecoder.Fit(pic, 50, 50);
         Assert.True(small.Width <= 50 && small.Height <= 50);
+        var tall = Skald.Sound.ImageDecoder.Fit(pic, int.MaxValue, pic.Height / 2);   // banner pictures: shrunk to the height ...
+        Assert.Equal(pic.Height / 2, tall.Height);
+        var cut = Skald.Sound.ImageDecoder.Crop(pic, 30, 20);                         // ... and cut off at the width
+        Assert.Equal((30, 20), (cut.Width, cut.Height));
+        Assert.Equal(pic.Pixels[((19 * pic.Width) + 29) * 4], cut.Pixels[((19 * 30) + 29) * 4]);
+        Assert.Same(pic, Skald.Sound.ImageDecoder.Crop(pic, 100000, 100000));
     }
 
     [Fact]
@@ -609,7 +620,7 @@ public class T3ImageTests
         var sounds = new List<TadsSound>();
         var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName)
         {
-            OnPicture = (_, name) => pictures.Add(name),
+            OnPicture = (_, name, center) => pictures.Add(center ? "centred " + name : name),
             OnSound = sounds.Add,
         };
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
@@ -618,8 +629,10 @@ public class T3ImageTests
         _out.WriteLine(string.Join(", ", pictures));
         _out.WriteLine(string.Join(", ", sounds.Select(s => $"{s.Layer}:{s.Name}:{s.Repeats}")));
         Assert.Contains(pictures, p => p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("centred rc/CoverArt_small.jpg", pictures);   // <center><img ...></center> before the music question
         Assert.Contains(sounds, s => s.Layer == "background" && s.Data is [(byte)'O', (byte)'g', (byte)'g', (byte)'S', ..]);
         Assert.Contains(sounds, s => s.Layer == "background" && s.FadeIn == 0.5 && s.FadeOut == 2.5);   // fadein=crossfade,0.5 fadeout=crossfade,2.50
+        Assert.True(io.ErasedMain > 0);   // clearScreen between the intro pages clears the main window (QTads too)
     }
 
     [Fact]

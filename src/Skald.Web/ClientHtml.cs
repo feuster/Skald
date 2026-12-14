@@ -66,17 +66,19 @@ public static class ClientHtml
 
   /* ── Output — the ONLY visible text area ── */
   #out img.inline-pic { display:block; width:min(100%, 640px); image-rendering:pixelated; margin:.4em 0; }
+  #out img.inline-pic.natural { width:auto; max-width:100%; max-height:50vh; image-rendering:auto; }   /* like the terminal: at most half the page, text still fits below */
+  #out img.inline-pic.center { margin-left:auto; margin-right:auto; }
   #upper { margin: 0; padding: 6px 14px; font-family: monospace; line-height: var(--lh); white-space: pre;
     overflow-x: auto; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
   #upper .rv { background: var(--fg); color: var(--bg); }
   #upper { position: relative; }
-  #upper img.uimg { position: absolute; object-fit: contain; object-position: left top; }
+  #upper img.uimg { position: absolute; object-fit: none; object-position: left top; }
   #upper span[style], .bpanel span[style] { display: inline-block; }   /* cell colours fill the whole line height, no gaps between rows */
   /* TADS banners beside/below the main text */
   #mid { display: contents; }
   #mid.side { display: flex; flex: 1; min-height: 0; }
   .bpanel { display: none; margin: 0; padding: 6px 4px; font-family: monospace; line-height: var(--lh); white-space: pre; overflow: hidden; flex: 0 0 auto; }
-  .bpanel img.bimg { display: block; height: 100%; max-width: 100%; object-fit: contain; object-position: top; }
+  .bpanel img.bimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
   #out a.tlink { color: inherit; text-decoration: underline; cursor: pointer; }
   #upper .ur.menu { cursor: pointer; }
   #out {
@@ -610,7 +612,7 @@ function handleMsg(m) {
     case 'input-request': gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
-    case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'; im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
+    case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
     case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[], m.pictures||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
