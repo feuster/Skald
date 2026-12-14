@@ -15,6 +15,17 @@ terminal's own settings affect how Skald looks:
 - **Window size:** Skald reads it when a game starts. Resize the window before starting a game;
   resizing during play shifts the layout.
 
+## TADS 3 games (experimental)
+
+- **Music and graphics questions:** According to Cain asks at the start whether you want music and graphics
+  (one key each); MUTE/UNMUTE and GRAPHICS ON/OFF change it later.
+- **Starting:** Return to Ditch Day waits at its first prompt for Enter (or ABOUT / RESTORE).
+- **Restart:** the web restart button types the game's RESTART command; the game asks for confirmation.
+- **Music:** fades and crossfades are heard in the browser and in the terminal on Windows; on Linux and macOS
+  the terminal plays sounds without fades. MIDI music is not played.
+- **Saved games** are Skald's own format (`SAVE/<game>_<slot>.t3sav`) and cannot be loaded in other
+  TADS interpreters.
+
 ## Beyond Zork (Infocom, V5)
 
 - **Keys in menus and the character setup:** the game names its keys with arrow symbols

@@ -83,6 +83,7 @@ public sealed class WebSocketHandler
             CurrentIo = io;
             var machine = CreateMachine(storyData, gameId, io, storyPath);
             if (machine is null) { await io.SendError(_opts.Localizer.T("Error.InvalidVersion", storyData[0]), ct); return; }
+            _restartInGame = machine is Skald.Tads.TadsMachine;
 
             var boot = machine.Boot(storyData);
             if (!boot.IsOk) { await io.SendError(_opts.Localizer.T("Error.LoadFailed") + ": " + boot.Error, ct); return; }
@@ -141,6 +142,10 @@ public sealed class WebSocketHandler
     // on the game-loop thread — avoiding the race condition that corrupts PC.
     private volatile bool _restartPending;
 
+    // TADS runs the whole game in one Step (its library restarts itself): the restart button types the game's RESTART command,
+    // like the save/restore buttons type SAVE/RESTORE
+    private bool _restartInGame;
+
     /// <summary>
     /// Creates and pre-boot-configures the machine (IO + sound + ClassicMachine Quetzal).
     /// GraphicMachine Quetzal is wired after Boot() in ConfigurePostBoot().
@@ -149,11 +154,35 @@ public sealed class WebSocketHandler
     private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io, string storyPath)
     {
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
-            return new Skald.Tads.TadsMachine(io, storyPath, _opts.SaveDirectory)
+        {
+            var tm = new Skald.Tads.TadsMachine(io, storyPath, _opts.SaveDirectory)
             {
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+                OnPicture       = (data, name) => io.SendMessage(new PictureMessage(DataUrl(data, name))).GetAwaiter().GetResult(),
             };
+            // the browser plays Ogg/WAV/MP3 itself: each resource goes once as a data URL, a layer stops only its own sound
+            // the layer queues decide when: a stop fades over its own FadeOut, a sound replaced by the next one over its own fadeout
+            tm.SoundLength = LayeredSoundPlayer.Length;
+            Dictionary<string, int> numbers = [];
+            Dictionary<string, (int N, double FadeOut)> playing = [];
+            tm.OnSound = s =>
+            {
+                foreach (var l in playing.Keys.Where(l => s.Layer is null || l == s.Layer).ToList())
+                {
+                    var (pn, pf) = playing[l];
+                    io.SendSound(new SoundMessage(pn, null, 0, 0, true, l, FadeOut: s.Data is null ? s.FadeOut : pf));
+                    playing.Remove(l);
+                }
+                if (s.Data is null || s.Layer is null) return;
+                var first = !numbers.TryGetValue(s.Name, out var n);
+                if (first) numbers[s.Name] = n = 1000 + numbers.Count;
+                playing[s.Layer] = (n, s.FadeOut);
+                io.SendSound(new SoundMessage(n, first ? DataUrl(s.Data, s.Name) : null,
+                    s.Volume / 100.0 * SoundVolume.Of(8, _opts.SoundVolume), s.Repeats == 0 ? 255 : s.Repeats, false, s.Layer, s.FadeIn, s.FadeOut));
+            };
+            return tm;
+        }
         MachinePluginBase? machine = storyData[0] switch
         {
             // v1 and v2 use a different z-char encoding scheme (z-chars 1-2 are
@@ -333,6 +362,10 @@ public sealed class WebSocketHandler
                             io.FeedInput(inp.Value);
                             break;
 
+                        case CommandMessage { Action: "restart" } when _restartInGame:
+                            io.FeedInput("restart");
+                            break;
+
                         case CommandMessage { Action: "restart" }:
                         {
                             // Do NOT call m.Restart() here — that would race with
@@ -398,6 +431,22 @@ public sealed class WebSocketHandler
         catch (WebSocketException) { }
         catch (OperationCanceledException) { }
         return null;
+    }
+
+    /// <summary>Data URL of a TADS resource; the type comes from its first bytes, else from the name's extension.</summary>
+    internal static string DataUrl(byte[] d, string name)
+    {
+        var mime = d switch
+        {
+            [0x89, (byte)'P', (byte)'N', (byte)'G', ..] => "image/png",
+            [0xFF, 0xD8, ..] => "image/jpeg",
+            [(byte)'G', (byte)'I', (byte)'F', ..] => "image/gif",
+            [(byte)'O', (byte)'g', (byte)'g', (byte)'S', ..] => "audio/ogg",
+            [(byte)'R', (byte)'I', (byte)'F', (byte)'F', ..] => "audio/wav",
+            [(byte)'I', (byte)'D', (byte)'3', ..] or [0xFF, >= 0xE0, ..] => "audio/mpeg",
+            _ => Path.GetExtension(name).ToLowerInvariant() switch { ".mp3" => "audio/mpeg", ".ogg" => "audio/ogg", ".wav" => "audio/wav", ".jpg" or ".jpeg" => "image/jpeg", _ => "image/png" },
+        };
+        return $"data:{mime};base64,{Convert.ToBase64String(d)}";
     }
 }
 

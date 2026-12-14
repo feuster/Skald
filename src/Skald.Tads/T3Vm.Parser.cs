@@ -7,6 +7,32 @@ public sealed class T3DictObj : T3Obj
 {
     public Val Comparator = Val.Nil;
     public readonly Dictionary<string, List<(int Obj, ushort Prop)>> Words = new(StringComparer.Ordinal);
+
+    // words by first character as the StringComparator compares it; Mapped = the first character has a mapping (always checked).
+    // Words are only ever added, so the index is rebuilt when the count or the comparator changed.
+    Dictionary<char, List<string>>? _index;
+    int _indexed = -1;
+    T3StrCompObj? _indexCmp;
+    const char Mapped = '￿';
+
+    static char Key(T3StrCompObj sc, char c) => sc.CaseSensitive ? c : char.ToLowerInvariant(c);
+
+    /// <summary>Dictionary words that can match input starting with <paramref name="first"/> under <paramref name="sc"/>.</summary>
+    internal IEnumerable<string> Candidates(T3StrCompObj sc, char first)
+    {
+        if (_index is null || _indexed != Words.Count || !ReferenceEquals(_indexCmp, sc))
+        {
+            _index = [];
+            foreach (var w in Words.Keys)
+            {
+                if (w.Length == 0) continue;   // matches only empty input
+                var k = sc.Map.ContainsKey(w[0]) ? Mapped : Key(sc, w[0]);
+                (_index.TryGetValue(k, out var l) ? l : _index[k] = []).Add(w);
+            }
+            (_indexed, _indexCmp) = (Words.Count, sc);
+        }
+        return (_index.GetValueOrDefault(Key(sc, first)) ?? []).Concat(_index.GetValueOrDefault(Mapped) ?? []);
+    }
 }
 
 /// <summary>StringComparator: truncation length, case sensitivity, equivalence mappings (dictionary char -> input text).</summary>
@@ -144,14 +170,13 @@ public sealed partial class T3Vm
             if (dict.Words.TryGetValue(input, out var exact)) foreach (var e in exact) res.Add((e.Obj, e.Prop, Val.Int(1), input));
             return res;
         }
-        // shortcut: linear scan of the dictionary per lookup; add hash buckets if parsing gets slow
-        var sc = Get(dict.Comparator) as T3StrCompObj;
-        var first = input.Length > 0 ? char.ToLowerInvariant(input[0]) : '\0';
-        foreach (var (word, list) in dict.Words)
+        // a StringComparator: only the words of the input's first character (and those starting with a mapped character);
+        // a comparator object of the game compares in its own way: all words
+        var words = Get(dict.Comparator) is T3StrCompObj sc && input.Length > 0 ? dict.Candidates(sc, input[0]) : dict.Words.Keys;
+        foreach (var word in words)
         {
-            if (sc is { Map.Count: 0 } && word.Length > 0 && char.ToLowerInvariant(word[0]) != first) continue;   // cheap prefilter
             var r = MatchWord(dict, input, word);
-            if (IsMatch(r)) foreach (var e in list) res.Add((e.Obj, e.Prop, r, word));
+            if (IsMatch(r)) foreach (var e in dict.Words[word]) res.Add((e.Obj, e.Prop, r, word));
         }
         return res;
     }

@@ -36,16 +36,29 @@ public interface IZMachineIO
 
     void SetBuffering(bool buffered);
 
-    /// <summary>Draws whole rows of the upper window (window 1, already selected) in one go: 1-based row, then the runs of
-    /// text of one look from column 1. Hosts that can write a frame at once override it (the terminal: one write per frame).</summary>
-    void DrawUpperRows(IReadOnlyList<(int Row, IReadOnlyList<ScreenRun> Runs)> rows)
+    /// <summary>Draws text runs at 1-based screen positions in one go (window 1 is selected): rows of the upper window, and with
+    /// <see cref="SetTextMargins"/> also the cells beside and below the lower window. Hosts that can write a frame at once
+    /// override it (the terminal: one write per frame).</summary>
+    void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
     {
-        foreach (var (row, runs) in rows)
+        foreach (var row in rows)
         {
-            SetCursor(row, 1);
-            foreach (var r in runs) { SetTextStyle(r.Style); SetColor(r.Fg, r.Bg); Print(r.Text); }
+            SetCursor(row.Row, row.Col);
+            foreach (var r in row.Runs) { SetTextStyle(r.Style); SetColor(r.Fg, r.Bg); Print(r.Text); }
         }
     }
+
+    /// <summary>Keeps cells free beside and below the lower window (TADS banners): it wraps in the columns between
+    /// <paramref name="left"/> and <paramref name="right"/> and scrolls above the last <paramref name="bottom"/> rows.
+    /// False = not supported (default); the caller then draws only the rows above the lower window.</summary>
+    bool SetTextMargins(int left, int right, int bottom) => false;
+
+    /// <summary>Draws a picture (JPEG/PNG bytes) into the cells kept free by <see cref="SetTextMargins"/>, fitted into
+    /// <paramref name="cols"/> x <paramref name="rows"/> cells at the 1-based position; called before <see cref="DrawScreenRows"/>.</summary>
+    void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name) { }
+
+    /// <summary>Hyperlinked text (TADS &lt;a href&gt;): a host with clickable text sends <paramref name="href"/> as input on a click.</summary>
+    void PrintLink(string text, string href) => Print(text);
 
     int  ScreenWidth   { get; }
     int  ScreenHeight  { get; }
@@ -53,8 +66,11 @@ public interface IZMachineIO
     bool GameOwnsColors { get; set; }
 }
 
-/// <summary>Text of one look in a row of the upper window (see <see cref="IZMachineIO.DrawUpperRows"/>).</summary>
+/// <summary>Text of one look (see <see cref="IZMachineIO.DrawScreenRows"/>).</summary>
 public readonly record struct ScreenRun(string Text, ZColor Fg, ZColor Bg, TextStyle Style);
+
+/// <summary>Runs of text from a 1-based screen position (see <see cref="IZMachineIO.DrawScreenRows"/>).</summary>
+public sealed record ScreenRow(int Row, int Col, IReadOnlyList<ScreenRun> Runs);
 
 /// <summary>Z-Machine text style flags (§15, combinable).</summary>
 [Flags]

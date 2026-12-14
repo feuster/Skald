@@ -44,6 +44,15 @@ public sealed class MockIO : IGraphicIO
     /// <summary>Character cursor reported to the machine (null = unknown, the default of real IOs outside the upper window).</summary>
     public (int row, int column)? Cursor { get; set; }
     public (int row, int column)? GetCursor()          => Cursor;
+    /// <summary>TADS banners: pictures (row, col, cols, rows, name) and the rows drawn, as the host receives them.</summary>
+    public List<(int Row, int Col, int Cols, int Rows, string Name)> CellPictures { get; } = new();
+    public List<ScreenRow> ScreenRows { get; } = new();
+    public void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name) => CellPictures.Add((row, col, cols, rows, name));
+    public void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
+    {
+        ScreenRows.AddRange(rows);
+        foreach (var row in rows) { SetCursor(row.Row, row.Col); foreach (var r in row.Runs) { SetColor(r.Fg, r.Bg); Print(r.Text); } }   // like the default
+    }
     public void SetBuffering(bool b)                   { }
     public void SetTranscript(TextWriter? w)           { }
     public void SetCommandRecording(TextWriter? w)     { }

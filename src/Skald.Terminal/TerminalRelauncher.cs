@@ -44,12 +44,32 @@ public static class TerminalRelauncher
                 UseShellExecute = true,
                 Arguments = string.Join(' ', parts.Select(Quote)),
             };
+            var started = DateTime.Now;
             using var p = Process.Start(psi);
-            return p is not null;
+            if (p is null) return false;
+            // Exiting at once closes the default-terminal handoff tab; on a cold start that
+            // can end the Windows Terminal process before the new window exists (start lost).
+            WaitForRelaunchedInstance(exe, started, TimeSpan.FromSeconds(10));
+            return true;
         }
         catch
         {
             return false; // never block startup: continue in the current host
+        }
+    }
+
+    /// <summary>Waits until another process of this executable has started after <paramref name="since"/>.</summary>
+    private static void WaitForRelaunchedInstance(string exe, DateTime since, TimeSpan timeout)
+    {
+        var name  = Path.GetFileNameWithoutExtension(exe);
+        var self  = Environment.ProcessId;
+        var until = DateTime.Now + timeout;
+        while (DateTime.Now < until)
+        {
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p)
+                    try { if (p.Id != self && p.StartTime >= since) return; } catch { /* exited or no access */ }
+            Thread.Sleep(100);
         }
     }
 

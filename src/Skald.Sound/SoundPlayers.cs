@@ -35,7 +35,7 @@ public static class SoundVolume
 
 #if WINDOWS
 /// <summary>Plays the source <c>times</c> times in a row (0 = forever, for sound_effect repeats 255).</summary>
-file sealed class LoopStream(NAudio.Wave.WaveStream source, int times) : NAudio.Wave.WaveStream
+internal sealed class LoopStream(NAudio.Wave.WaveStream source, int times) : NAudio.Wave.WaveStream
 {
     private int _left = times;
     public override NAudio.Wave.WaveFormat WaveFormat => source.WaveFormat;

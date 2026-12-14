@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games) and Magnetic Scrolls (including Magnetic Windows).
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows) and TADS 3 (experimental).
 
 ## About
 In the Viking Age, a skald was a court poet and storyteller who kept sagas, heroic deeds, and history alive through oral
@@ -21,6 +21,7 @@ deserve to be heard again.
 - Plays Infocom games and modern Inform games for the Z-Machine
 - Plays the Magnetic Scrolls adventures (The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth,
   Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
+- Plays TADS 3 games (experimental) with status line banners, pictures, links and layered music
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
 - Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
   (or coloured half-blocks on request), in the browser on a canvas
@@ -99,6 +100,26 @@ editions.
   picture.
 - **Not yet:** animations (Magnetic Windows) and music.
 
+### TADS 3 (experimental)
+
+Games written with TADS 3 (`.t3`), played by Skald's own T3 virtual machine (written from the published
+T3 specification, MIT). TADS 2 games (`.gam`) are not supported.
+
+| File | Purpose |
+|---|---|
+| `<name>.t3` | story file with its pictures and sounds (required) |
+| `<name>.3r0` … `.3r9` | external resource bundles (only if the game comes with them) |
+
+Tested: According to Cain, Return to Ditch Day, Get Corn, Space Shooter.
+- **Screen:** banners (status line with room and exits, side pictures, text grids) and the HTML subset of the
+  games: bold/italic, colours, tables, pictures (`<img>`) and links (clickable in the browser).
+- **Sound:** Ogg Vorbis, WAV and MP3 in layers (music, ambience, effects) with the game's queueing, fades
+  and crossfades; fades in the terminal on Windows only.
+- **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.t3sav`
+  (Skald's own format, not compatible with other TADS interpreters). UNDO and RESTART are the game's own;
+  the web restart button types RESTART.
+- **Not yet:** MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
+
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
   shortcuts for Skald and Skald Web; every user may copy games into its `GAME` folder), or the
@@ -120,7 +141,7 @@ games are therefore in the install folder, saved games and settings per user in 
 | Folder | Content |
 |---|---|
 | `GAME` | Your story files with their companion files, also in subfolders. Skald lists every story found here. |
-| `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`) |
+| `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`, TADS 3 `<game>_<slot>.t3sav`) and TADS 3 settings (`tads-settings.txt`) |
 | `DATA` | `config.json` and other settings |
 
 Skald does not ship any games. Copy the story files you own into `GAME`.
@@ -133,9 +154,10 @@ and share its name:
 
 | File | Purpose |
 |---|---|
-| `<name>.z3` … `.z8`, `<name>.mag` | the story file (required) |
+| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3` | the story file (required) |
 | `<name>.blb` | Z-Machine pictures and sounds (V6 games need it for pictures) |
 | `<name>.gfx`, `.hnt`, `.snd` | Magnetic Scrolls pictures, hints, music |
+| `<name>.3r0` … `.3r9` | TADS 3 external resources (only if the game has them) |
 | `<name>.png` | optional title picture (PNG only; other formats such as `.jpg` or `.gif` are ignored): shown before the game starts in the terminal (Sixel) and in the web game selection, together with the game title and release |
 
 Example layout:

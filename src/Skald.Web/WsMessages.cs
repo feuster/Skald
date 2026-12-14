@@ -17,6 +17,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(PictureMessage),       "picture")]
 [JsonDerivedType(typeof(UpperWindowMessage),   "upper-window")]
 [JsonDerivedType(typeof(SoundMessage),         "sound")]
+[JsonDerivedType(typeof(BannerPanelsMessage),  "banner-panels")]
 public abstract record ServerMessage;
 
 public sealed record GameOutputMessage(
@@ -24,7 +25,8 @@ public sealed record GameOutputMessage(
     int    Style   = 0,
     string FgColor = "",
     string BgColor = "",
-    bool   Clear   = false
+    bool   Clear   = false,
+    string Link    = ""    // TADS <a href>: a click sends this as input
 ) : ServerMessage;
 
 public sealed record StatusLineMessage(string Left, string Right) : ServerMessage;
@@ -68,11 +70,26 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 public sealed record PictureMessage(string Src) : ServerMessage;
 
 /// <summary>Sound effect played in the browser (HTML5 Audio). <c>Src</c> = WAV data URL, sent only the first time a number is
-/// played (the client keeps it); Volume 0..1; Repeats 255 = forever; Stop = stop this number. Numbers 1/2 without Src = beeps.</summary>
-public sealed record SoundMessage(int Number, string? Src, double Volume, int Repeats, bool Stop) : ServerMessage;
+/// played (the client keeps it); Volume 0..1; Repeats 255 = forever; Stop = stop this number. Numbers 1/2 without Src = beeps.
+/// <c>Layer</c> (TADS): only sounds of the same layer stop each other; without it one sound plays at a time.
+/// <c>FadeIn</c>/<c>FadeOut</c> (TADS, seconds): fade in at the start, out before the end; with <c>Stop</c> the fade-out time.</summary>
+public sealed record SoundMessage(int Number, string? Src, double Volume, int Repeats, bool Stop, string? Layer = null,
+    double FadeIn = 0, double FadeOut = 0) : ServerMessage;
 
-/// <summary>Upper window (window 1) of a V4+ text game: fixed-pitch rows; <c>Reverse</c> marks reverse-video cells with '1'.</summary>
-public sealed record UpperWindowMessage(string[] Lines, string[] Reverse, string[] Attrs, string[] Palette) : ServerMessage;
+/// <summary>Upper window (window 1) of a V4+ text game: fixed-pitch rows; <c>Reverse</c> marks reverse-video cells with '1';
+/// <c>Pictures</c> (TADS banners above the main text) lie over cells of the grid.</summary>
+public sealed record UpperWindowMessage(string[] Lines, string[] Reverse, string[] Attrs, string[] Palette, UpperPicture[]? Pictures = null) : ServerMessage;
+
+/// <summary>Picture fitted into <see cref="Cols"/> x <see cref="Rows"/> cells at 0-based <see cref="Row"/>/<see cref="Col"/> of the
+/// upper window; <see cref="Image"/> = data URL, sent only the first time (like <see cref="PanelGrid"/>).</summary>
+public sealed record UpperPicture(int Row, int Col, int Cols, int Rows, string Name, string? Image = null);
+
+/// <summary>TADS banners beside and below the main text: cell grids like <see cref="UpperWindowMessage"/> (null = none).</summary>
+public sealed record BannerPanelsMessage(PanelGrid? Left, PanelGrid? Right, PanelGrid? Bottom, string[] Palette) : ServerMessage;
+
+/// <summary>Rows of a banner panel: text, reverse-video flags ('1') and palette indexes per cell; a picture filling the panel
+/// (<see cref="Image"/> = data URL, sent only the first time; later only its <see cref="ImageName"/>).</summary>
+public sealed record PanelGrid(string[] Lines, string[] Reverse, string[] Attrs, string? ImageName = null, string? Image = null);
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
 

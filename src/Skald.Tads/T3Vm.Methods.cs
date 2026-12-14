@@ -125,6 +125,12 @@ public sealed partial class T3Vm
                 return self.T == T3Type.Obj && Lookup(self.N, PropOf(NArg(0)), out var v, out _) ? Val.Int((int)DataType(v)) : Val.Nil;
             case 4: return NewList(t is null ? [] : t.Props.Keys.Select(p => new Val(T3Type.Prop, p)).ToList());   // getPropList
             case 6: return Val.Bool(t?.IsClass == true);   // isClass
+            case 7:   // propInherited(prop, origTargetObj, definingObj, flags): like 'inherited' from definingObj in origTarget's order
+            {
+                var orig = NArg(1); var flags = ArgInt(3, argc, 1);
+                if (orig.T != T3Type.Obj || !Lookup(orig.N, PropOf(NArg(0)), out _, out var def, NArg(2).N)) return Val.Nil;
+                return flags switch { 2 => Val.Bool(def == orig.N), 3 => Val.Bool(def != orig.N), 4 => Val.Obj(def), _ => Val.True };
+            }
             case 8: return Val.Nil;   // isTransient
             default: return null;
         }

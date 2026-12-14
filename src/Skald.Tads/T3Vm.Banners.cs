@@ -6,6 +6,18 @@ namespace Skald.Tads;
 /// <summary>One character cell of a banner: colours are TADS colour values (RGB or the parameterised Color* codes of tadsio.h).</summary>
 public readonly record struct T3Cell(char Ch, int Fg, int Bg, bool Bold = false, bool Italic = false);
 
+/// <summary>Composed banner screen: cells of the whole screen, and the main window's rectangle in it.</summary>
+public sealed record BannerFrame(T3Cell[,] Cells, int X, int Y, int W, int H)
+{
+    /// <summary>Pictures of banners (&lt;img src&gt;, the last one of each banner) with the banner's rectangle in cells.</summary>
+    public IReadOnlyList<BannerPicture> Pictures { get; init; } = [];
+    /// <summary>First row of the main window (rows above it belong to banners).</summary>
+    public int MainTop => Y;
+    public void Deconstruct(out int mainTop, out T3Cell[,] cells) { mainTop = Y; cells = Cells; }
+}
+
+public sealed record BannerPicture(string Src, int X, int Y, int W, int H);
+
 /// <summary>A banner window (tadsio.h banner API) in the character-cell model of a text-only interpreter.</summary>
 public sealed class T3Banner
 {
@@ -21,12 +33,11 @@ public sealed class T3Banner
     internal readonly Stack<(int Fg, int Bg)> Fonts = new();
     internal readonly StringBuilder Pending = new();   // text banners: an unfinished tag or entity
     internal bool Space = true;                         // text banners: the last character was white space
+    internal string? Picture;                           // text banners: src of the last <img>
 }
 
-/// <summary>Banner API (tads-io bannerXxx) and timed key input. The host composes the banners above the main window with
-/// <see cref="ComposeBanners"/>: everything in the rows above the main window is drawn there.
-/// shortcut: banners beside or below the main window (left/right banners next to it, bottom banners) are not shown,
-/// because the host's main window spans the full width at the bottom; borders and scrollbars are not drawn.</summary>
+/// <summary>Banner API (tads-io bannerXxx) and timed key input. The host draws <see cref="ComposeBanners"/> around the main window.
+/// Like the text-mode reference (osgen), borders and scrollbars are not drawn.</summary>
 public sealed partial class T3Vm
 {
     internal const int ColorTransparent = 0x01000000, ColorText = 0x02000000, ColorTextBg = 0x03000000,
@@ -90,6 +101,7 @@ public sealed partial class T3Vm
         b.Row = b.Col = 0;
         b.Pending.Clear();
         b.Space = true;
+        b.Picture = null;
     }
 
     /// <summary>bannerSay: text banners interpret a subset of HTML, grid banners write the text at the cursor.</summary>
@@ -167,7 +179,9 @@ public sealed partial class T3Vm
                 if (ParseColor(Attr("color")) is { } c) b.Fg = c;
                 if (ParseColor(Attr("bgcolor")) is { } cb) b.Bg = cb;
                 break;
-            // everything else (a, img, ...) keeps only its text
+            // shortcut: the banner shows one picture filling it (Cain's gutters); text beside it and alignment are ignored
+            case "img" when !end && Attr("src") is { } src: b.Picture = WebUtility.HtmlDecode(src); break;
+            // everything else (a, ...) keeps only its text
         }
     }
 
@@ -251,25 +265,28 @@ public sealed partial class T3Vm
         b.Units = 2;
     }
 
-    /// <summary>Banner area above the main window as cells (rows x cols); MainTop = first row of the main window.</summary>
-    public (int MainTop, T3Cell[,] Cells) ComposeBanners()
+    /// <summary>All banners as cells over the whole screen and the main window's rectangle (its cells are unused).
+    /// Text banners with BannerStyleAutoVScroll show their last rows, like the text-mode reference; no borders or scrollbars there either.</summary>
+    public BannerFrame ComposeBanners()
     {
         var main = LayoutBanners();
-        var cols = Math.Max(1, ScreenSize.Cols);
-        var top = main.Y;
-        var g = new T3Cell[top, cols];
-        for (var r = 0; r < top; r++) for (var c = 0; c < cols; c++) g[r, c] = new T3Cell(' ', ColorText, ColorTextBg);
+        int cols = Math.Max(1, ScreenSize.Cols), rows = Math.Max(1, ScreenSize.Rows);
+        var g = new T3Cell[rows, cols];
+        var pictures = new List<BannerPicture>();
+        for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) g[r, c] = new T3Cell(' ', ColorText, ColorTextBg);
         void Draw(T3Banner b)
         {
-            for (var r = b.Y; r < Math.Min(top, b.Y + b.H); r++)
+            if (b.Picture is { } pic && b.W > 0 && b.H > 0) pictures.Add(new BannerPicture(pic, b.X, b.Y, b.W, b.H));
+            for (var r = b.Y; r < Math.Min(rows, b.Y + b.H); r++)
                 for (var c = b.X; c < Math.Min(cols, b.X + b.W); c++) g[r, c] = new T3Cell(' ', b.Fg, b.Screen);
             void Put(int r, int c, T3Cell cell) { if (c < cols) g[r, c] = cell with { Bg = cell.Bg == ColorTransparent ? b.Screen : cell.Bg }; }
             var lines = b.Type == 2 ? b.Lines.Select(l => (l, -1)).ToList() : Wrapped(b, b.W);
-            for (var i = 0; i < Math.Min(lines.Count, b.H); i++)
+            var first = b.Type != 2 && (b.Style & 0x08) != 0 ? Math.Max(0, lines.Count - b.H) : 0;   // auto-vscroll: keep the cursor line visible
+            for (var i = 0; i < Math.Min(lines.Count - first, b.H); i++)
             {
-                var (cells, right) = lines[i];
+                var (cells, right) = lines[first + i];
                 var row = b.Y + i;
-                if (row >= top) break;
+                if (row >= rows) break;
                 var leftEnd = right >= 0 ? right : cells.Count;
                 for (var k = 0; k < leftEnd && k < b.W; k++) Put(row, b.X + k, cells[k]);
                 if (right < 0) continue;
@@ -281,7 +298,7 @@ public sealed partial class T3Vm
             foreach (var k in b.Kids) Draw(k);
         }
         foreach (var b in _mainWin.Kids) Draw(b);
-        return (top, g);
+        return new BannerFrame(g, main.X, main.Y, main.W, main.H) { Pictures = pictures };
     }
 
     /// <summary>bannerGetInfo: [align, style, rows, columns, pixel height, pixel width] (cells count as pixels in text mode).</summary>

@@ -8,7 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 ## [1.4.0] — unreleased
 
 ### Added
-- TADS 3 (experimental): new module `Skald.Tads` (independent T3 VM implementation written from the published T3 specification, MIT); `.t3` games run in terminal and web as plain text (tested: Get-Corn, According to Cain); in-game SAVE/RESTORE/UNDO/RESTART. Not yet: banners, HTML tables/colours/pictures/links, sound
+- TADS 3 (experimental): new module `Skald.Tads` (independent T3 VM implementation written from the published T3 specification, MIT); `.t3` games run in terminal and web (tested: Get Corn, According to Cain, Return to Ditch Day, Space Shooter); in-game SAVE/RESTORE (Skald slot dialog, `SAVE/<game>_<slot>.t3sav`), UNDO and RESTART; the web restart button types the game's RESTART
+- TADS 3 screen: banners (status line, side and bottom banners, text grids; pictures in banners on every side), HTML subset in the main window (styles, colours, links, tables, `<img>`), external resource bundles `.3r0`-`.3r9`
+- TADS 3 sound: Ogg Vorbis, WAV and MP3 in layers (terminal and browser); per-layer queues like HTML TADS (`sequence` replace/random/cycle, `interrupt`, `cancel`), fade-in/fade-out and crossfades (terminal: Windows only)
+- TADS 3 library support: BigNumber, ByteArray, CharacterSet, File (only inside `SAVE`), regular expressions, GrammarProd, catchable run-time errors, special files `LibraryDefaultsFile`/`WebUIPrefsFile`, indexed dictionary lookups. Not yet: MIDI, `<body>` colours, styles in data tables, real-time input timeouts, source locations in stack traces (needs debug builds)
 - Animated Skald banner in the README, above the web game carousel and in the web About dialog
 - Settings and About buttons on the web game carousel
 

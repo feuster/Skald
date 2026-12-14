@@ -22,4 +22,10 @@ by Niclas Karlsson, David Kinder, Stefan Meier and Paul David Doherty, Copyright
 Licence: GNU General Public License v2 or later (`src/Skald.Magnetic/COPYING`). The solution scripts in
 `src/Skald.Tests/Walkthroughs/Magnetic/*.rec` come from the same project.
 
+## StbImageSharp and NVorbis (TADS 3 pictures and sounds)
+
+- [StbImageSharp](https://github.com/StbSharp/StbImageSharp) 2.30.15 decodes JPEG/PNG resources of TADS games
+  (C# port of stb_image by Sean Barrett): public domain / MIT.
+- [NVorbis](https://github.com/NVorbis/NVorbis) 0.10.5 decodes Ogg Vorbis sounds of TADS games: MIT.
+
 Skald binaries as a whole: GPL-3.0-or-later, see [LICENSING.md](LICENSING.md).

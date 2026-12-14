@@ -166,15 +166,18 @@ public sealed partial class T3Vm
         return Val.Nil;
     }
 
-    /// <summary>systemInfo (SysInfo* codes from tadsio.h): text interpreter with banners and colours, without media.</summary>
+    /// <summary>systemInfo (SysInfo* codes from tadsio.h): an HTML-class interpreter, so games send pictures, sounds and links;
+    /// shortcut: no MIDI, MNG or fades (TadsMachine plays WAV/Ogg/MP3 without fading), add them if a game needs them.</summary>
     Val SystemInfo(int code) => code switch
     {
         2 => NewStr("3.1.3"),        // SysInfoVersion
         3 => NewStr("Skald"),        // SysInfoOsName
         31 => Val.Int(1),            // SysInfoTextHilite
-        32 => Val.Int(4),            // SysInfoTextColors = SysInfoTxcRGB (banners; the main window ignores colours)
+        32 => Val.Int(4),            // SysInfoTextColors = SysInfoTxcRGB
         33 => Val.Int(1),            // SysInfoBanners
-        34 => Val.Int(1),            // SysInfoInterpClass = SysInfoIClassText
+        34 => Val.Int(3),            // SysInfoInterpClass = SysInfoIClassHTML
+        5 or 6 or 7 or 18 or 25 or 26 or 27 => Val.Int(1),   // JPEG, PNG, WAV, MP3, PNG transparency/alpha, Ogg
+        11 or 12 or 13 or 14 or 20 => Val.Int(1),            // images, sounds, music, links on; http links
         _ => Val.Int(0),
     };
 

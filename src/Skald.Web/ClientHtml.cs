@@ -69,6 +69,15 @@ public static class ClientHtml
   #upper { margin: 0; padding: 6px 14px; font-family: monospace; line-height: var(--lh); white-space: pre;
     overflow-x: auto; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
   #upper .rv { background: var(--fg); color: var(--bg); }
+  #upper { position: relative; }
+  #upper img.uimg { position: absolute; object-fit: contain; object-position: left top; }
+  #upper span[style], .bpanel span[style] { display: inline-block; }   /* cell colours fill the whole line height, no gaps between rows */
+  /* TADS banners beside/below the main text */
+  #mid { display: contents; }
+  #mid.side { display: flex; flex: 1; min-height: 0; }
+  .bpanel { display: none; margin: 0; padding: 6px 4px; font-family: monospace; line-height: var(--lh); white-space: pre; overflow: hidden; flex: 0 0 auto; }
+  .bpanel img.bimg { display: block; height: 100%; max-width: 100%; object-fit: contain; object-position: top; }
+  #out a.tlink { color: inherit; text-decoration: underline; cursor: pointer; }
   #upper .ur.menu { cursor: pointer; }
   #out {
     flex: 1; overflow-y: auto; padding: 10px 14px;
@@ -240,7 +249,8 @@ public static class ClientHtml
 
 <!-- ── Output + inline input ── -->
 <pre id="upper" style="display:none"></pre>
-<div id="out"></div>
+<div id="mid"><pre id="bleft" class="bpanel"></pre><div id="out"></div><pre id="bright" class="bpanel"></pre></div>
+<pre id="bbottom" class="bpanel"></pre>
 <div id="gfxwrap"><div id="gfxbox"><canvas id="gfx"></canvas><canvas id="gfx-live"></canvas></div></div>
 
 <!--
@@ -518,7 +528,7 @@ function updateFontNote() {
 }
 function startGame(id) {
   if (!id) return;
-  curGame=id; gameEnded=false; clearLiveInput(); selectCard(id); renderUpper([], []); $('upper').style.backgroundColor='';   // carousel shows the running game when the player returns
+  curGame=id; gameEnded=false; clearLiveInput(); selectCard(id); renderUpper([], []); renderPanels({}); $('upper').style.backgroundColor='';   // carousel shows the running game when the player returns
   ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display=''; $('ov-car').style.display='none';
   clearOut(); sl.textContent=S.loading ? S.loading.replace('{0}',id) : `Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
@@ -556,17 +566,39 @@ function beep(n) {
     o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.12);
   } catch (e) { }
 }
+// TADS fades: a timer sets each fading sound's volume from its envelope (fade in, fade out before the end, fade out when stopped)
+function fadeGain(a, now) {
+  let g = a.fin > 0 ? Math.min(1, (now - a.t0) / 1000 / a.fin) : 1;
+  if (a.fout > 0 && a.left === 1 && a.duration) g = Math.min(g, Math.max(0, (a.duration - a.currentTime) / a.fout));
+  if (a.stopAt) g = Math.min(g, Math.max(0, 1 - (now - a.stopAt) / 1000 / a.stopLen));
+  return g;
+}
+setInterval(() => {
+  const now = performance.now();
+  for (const k in sounds) {
+    const a = sounds[k];
+    if (a.paused || !(a.fin || a.fout || a.stopAt)) continue;
+    a.volume = Math.min(1, Math.max(0, a.base * fadeGain(a, now)));
+    if (a.stopAt && now - a.stopAt >= a.stopLen * 1000) { a.left = 0; a.pause(); a.stopAt = 0; }
+  }
+}, 50);
 function playSound(m) {
   let a = sounds[m.number];
-  if (m.stop) { if (a) { a.left = 0; a.pause(); } return; }
+  if (m.stop) {
+    if (a && m.fadeOut > 0 && !a.paused) { a.stopAt = performance.now(); a.stopLen = m.fadeOut; }
+    else if (a) { a.left = 0; a.pause(); }
+    return;
+  }
   if (!a && !m.src) { if (m.number <= 2) beep(m.number); return; }
   if (m.src) {   // first play in this session (a new game sends its sounds again)
     if (a) { a.left = 0; a.pause(); }
     a = sounds[m.number] = new Audio(m.src);
     a.addEventListener('ended', () => { if (a.left !== 0 && --a.left !== 0) { a.currentTime = 0; a.play().catch(() => {}); } });
   }
-  for (const k in sounds) if (sounds[k] !== a) { sounds[k].left = 0; sounds[k].pause(); }   // one sample at a time, like Frotz
-  a.volume = Math.min(1, Math.max(0, m.volume));
+  a.layer = m.layer || '';
+  for (const k in sounds) if (sounds[k] !== a && sounds[k].layer === a.layer && !sounds[k].stopAt) { sounds[k].left = 0; sounds[k].pause(); }   // one sample at a time per layer (Z-machine: one in all); a fading one overlaps
+  a.base = Math.min(1, Math.max(0, m.volume)); a.fin = m.fadeIn || 0; a.fout = m.fadeOut || 0; a.stopAt = 0; a.t0 = performance.now();
+  a.volume = a.fin > 0 ? 0 : a.base;
   a.left = m.repeats === 255 ? -1 : Math.max(1, m.repeats);   // -1 = forever
   a.currentTime = 0; a.play().catch(() => {});
 }
@@ -579,12 +611,13 @@ function handleMsg(m) {
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
     case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'; im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
-    case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[]); break;
+    case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[], m.pictures||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
     case 'dialog-request': handleDialog(m.kind,m.defaultName||'',m.slots||[]); break;
     case 'theme-update': applyExternalTheme(m.css||''); break;
     case 'sound':        playSound(m); break;
+    case 'banner-panels': renderPanels(m); break;
   }
 }
 
@@ -763,8 +796,9 @@ function appendGameOutput(m) {
   if (m.clear) { clearOut(); out.style.backgroundColor = $('upper').style.backgroundColor = m.bgColor || ''; return; }   // game background after erase_window
   const text = m.text || '';
   if (!text) return;
-  const s = document.createElement('span');
+  const s = document.createElement(m.link ? 'a' : 'span');
   s.textContent = text;
+  if (m.link) { s.className = 'tlink'; s.title = m.link; s.onclick = e => { e.preventDefault(); followLink(m.link); }; }
   // Apply Z-Machine text style (bitmask: 1=Reverse, 2=Bold, 4=Italic, 8=Fixed)
   const st = m.style || 0;
   if (st & 2) s.style.fontWeight = 'bold';
@@ -778,6 +812,13 @@ function appendGameOutput(m) {
   if (liveSpan) out.insertBefore(s, liveSpan);
   else out.appendChild(s);
   out.scrollTop = out.scrollHeight;
+}
+// TADS link: web addresses open in a new tab, anything else is a command typed for the player
+function followLink(href) {
+  if (/^(https?|mailto):/i.test(href)) { window.open(href, '_blank', 'noopener'); return; }
+  if (!inputEnabled || charMode) return;
+  inputBuf = href; if (liveSpan) liveSpan.textContent = href;
+  submitInput(href);
 }
 function appendLine(text,cls) {
   const d=document.createElement('div'); d.textContent=text; if(cls)d.className=cls;
@@ -806,29 +847,52 @@ $('upper').addEventListener('click', e => {
   clickKeys = d === 0 ? ['\n'] : Array(Math.abs(d)).fill(d > 0 ? '\u0082' : '\u0081');
   charMode = false; submitInput(clickKeys.shift(), true);
 });
-function renderUpper(lines, rev, attrs = [], pal = []) {
-  const up = $('upper');
-  const coloured = attrs.some(a => /[^0]/.test(a));
-  if (!lines.some(l => l.trim()) && !rev.some(r => r.includes('1')) && !coloured) { up.style.display = 'none'; up.innerHTML = ''; return; }
-  const w = Math.max(...lines.map(l => l.length), ...rev.map(r => r.length), ...attrs.map(a => a.length));
-  // cell key = reverse flag + palette index; runs of equal keys become one span
+// Rows of a cell grid as HTML: runs of equal key (reverse flag + palette index) become one span
+function gridRows(lines, rev, attrs, pal) {
+  const w = Math.max(0, ...lines.map(l => l.length), ...rev.map(r => r.length), ...attrs.map(a => a.length));
   const span = (k, t) => {
     if (k === '00') return esc(t);
     const [fg, bg] = (pal[k.charCodeAt(1) - 48] || '|').split('|'), inv = k[0] === '1';
     const f = inv ? (bg || 'var(--bg)') : fg, b = inv ? (fg || 'var(--fg)') : bg;
     return `<span style="${f ? 'color:' + f + ';' : ''}${b ? 'background:' + b : ''}">${esc(t)}</span>`;
   };
-  upperKeys = lines.map((l, i) => { const c = l.search(/\S/); return c < 0 ? null : { col: c, key: (rev[i]?.[c] === '1' ? '1' : '0') + (attrs[i]?.[c] || '0') }; });
-  up.innerHTML = lines.map((l, i) => {
-    const r = rev[i] || '', a = attrs[i] || '', line = l.padEnd(w); let html = `<span class="ur" data-r="${i}">`, run = '', cur = '00';
+  return lines.map((l, i) => {
+    const r = rev[i] || '', a = attrs[i] || '', line = l.padEnd(w); let html = '', run = '', cur = '00';
     for (let c = 0; c < w; c++) {
       const k = (r[c] === '1' ? '1' : '0') + (a[c] || '0');
       if (k !== cur && run) { html += span(cur, run); run = ''; }
       cur = k; run += line[c];
     }
-    if (run) html += span(cur, run);
-    return html + '</span>';
-  }).join('\n');
+    return run ? html + span(cur, run) : html;
+  });
+}
+// TADS banners beside and below the main text
+let panelImgs = {};   // banner picture name -> data URL (the server sends each picture once per connection)
+function renderPanels(m) {
+  let side = false;
+  if (!m.palette) panelImgs = {};   // reset at game load
+  for (const [id, g] of [['bleft', m.left], ['bright', m.right], ['bbottom', m.bottom]]) {
+    const el = $(id);
+    if (!g) { el.style.display = 'none'; el.innerHTML = ''; continue; }
+    if (g.image) panelImgs[g.imageName] = g.image;
+    const img = g.imageName && panelImgs[g.imageName] ? `<img class="bimg" src="${panelImgs[g.imageName]}" alt="">` : '';
+    el.innerHTML = img + gridRows(g.lines || [], g.reverse || [], g.attrs || [], m.palette || []).join('\n');
+    el.style.display = 'block';
+    if (id !== 'bbottom') side = true;
+  }
+  $('mid').classList.toggle('side', side);
+}
+function renderUpper(lines, rev, attrs = [], pal = [], pics = []) {
+  const up = $('upper');
+  const coloured = attrs.some(a => /[^0]/.test(a));
+  if (!lines.some(l => l.trim()) && !rev.some(r => r.includes('1')) && !coloured && !pics.length) { up.style.display = 'none'; up.innerHTML = ''; return; }
+  upperKeys = lines.map((l, i) => { const c = l.search(/\S/); return c < 0 ? null : { col: c, key: (rev[i]?.[c] === '1' ? '1' : '0') + (attrs[i]?.[c] || '0') }; });
+  // TADS banner pictures above the main text: over their cells (padding 6px 14px, one row = --lh em)
+  const imgs = pics.map(p => {
+    if (p.image) panelImgs[p.name] = p.image;
+    return panelImgs[p.name] ? `<img class="uimg" src="${panelImgs[p.name]}" alt="" style="left:calc(14px + ${p.col}ch);top:calc(6px + ${p.row} * var(--lh) * 1em);width:${p.cols}ch;height:calc(${p.rows} * var(--lh) * 1em)">` : '';
+  }).join('');
+  up.innerHTML = imgs + gridRows(lines, rev, attrs, pal).map((h, i) => `<span class="ur" data-r="${i}">${h}</span>`).join('\n');
   up.querySelectorAll('.ur').forEach(el => el.classList.toggle('menu', menuHighlight(+el.dataset.r) >= 0));   // pointer cursor only over menu entries
   up.style.display = '';
 }

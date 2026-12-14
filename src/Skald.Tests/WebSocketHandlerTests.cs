@@ -136,6 +136,26 @@ public sealed class WebSocketHandlerTests : IDisposable
         Assert.Contains("STARCROSS", c.Text.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>TADS restarts through its library: the restart button types the game's RESTART command (with its own question).</summary>
+    [Fact]
+    public async Task Web_Tads_RestartButtonUsesTheGamesRestart()
+    {
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "TADS", "Return to Ditch Day", "ditch3.t3"))) return;
+        await using var c = await Client.Load(Opts(dir), "TADS/Return to Ditch Day/ditch3");
+        await c.Until("input-request");
+        await c.Send(new { type = "input", value = "" });   // Enter starts the game
+        await c.Until("input-request");
+        c.Text.Clear();
+        await c.Send(new { type = "command", action = "restart" });
+        await c.Until("input-request");
+        var question = c.Text.ToString();
+        Assert.True(question.Contains("start over", StringComparison.OrdinalIgnoreCase), question);   // the game's question
+        c.Text.Clear();
+        await c.Send(new { type = "input", value = "y" });
+        await c.Until("input-request");
+        Assert.True(c.Text.ToString().Contains("by Michael J. Roberts"), c.Text.ToString());   // the game starts again (title block)
+    }
+
     [Fact]
     public async Task Web_Magnetic_SaveButtonConfirmsAndRestores()
     {

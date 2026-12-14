@@ -12,6 +12,10 @@
   <ItemGroup>
     <!-- SharpScaler (feuster): pixel-art scalers, all-in-one package (core MIT + hqx LGPL + xBRZ GPL-3.0 => combination GPL-3.0-only) -->
     <PackageReference Include="SharpScaler.All" Version="1.0.0" />
+    <!-- StbImageSharp: public domain / MIT, JPEG+PNG decoding for TADS pictures -->
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <!-- NVorbis: MIT, Ogg Vorbis decoding for TADS sounds -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
     <!-- Enables the NAudio playback code (#if WINDOWS) in SoundPlayers.cs; without it the Windows player was silent -->

@@ -729,6 +729,25 @@ public sealed class TerminalApp
         tm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
         var boot = tm.Boot(storyData);
         if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
+        io.CellPictures = sixel && !Console.IsOutputRedirected;
+        if (io.CellPictures)
+            tm.OnPicture = (data, _) =>
+            {
+                if (ImageDecoder.Decode(data) is not { } img) return;
+                // shortcut: cell size assumed 10x20 px; at most the text width and half the screen height
+                img = ImageDecoder.Fit(img, Math.Max(10, io.ScreenWidth - 2) * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+                Console.Out.Write(SixelEncoder.Encode(img));
+                Console.Out.WriteLine();
+            };
+        using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
+        if (sound is not null)
+            tm.OnSound = s =>
+            {
+                if (s.Data is null) sound.Stop(s.Layer, s.FadeOut);
+                else sound.Play(s.Layer ?? "foreground", s.Data, s.Repeats, s.Volume / 100.0, s.FadeIn, s.FadeOut);
+            };
+        tm.SoundLength = LayeredSoundPlayer.Length;
         AnsiConsole.Clear();
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(tm, io); }
@@ -849,7 +868,7 @@ public class TerminalIO : IZMachineIO
         try
         {
             int cc = Console.CursorLeft, cr = Console.CursorTop;
-            Console.Write(_upperLines > 0 ? $"\x1b[{LowerTop + 1};{ScreenHeight}r" : "\x1b[r");
+            Console.Write(_upperLines > 0 || _marginBottom > 0 ? $"\x1b[{LowerTop + 1};{Math.Max(LowerTop + 1, ScreenHeight - _marginBottom)}r" : "\x1b[r");
             Console.SetCursorPosition(cc, cr);
         }
         catch { }
@@ -1096,7 +1115,7 @@ public class TerminalIO : IZMachineIO
     /// so body text flows beside the image instead of only ever stacking below
     /// it (see Bug #60).
     /// </summary>
-    protected virtual int GetEffectiveWidth() => ScreenWidth;
+    protected virtual int GetEffectiveWidth() => ScreenWidth - (_activeWindow == 0 ? _marginLeft + _marginRight : 0);
 
     /// <summary>v6 hook: true if reaching the wrap width must NOT emit a line break (a '\n' on the last row of the scroll region would scroll the whole frame up).</summary>
     protected virtual bool SuppressWidthBreak() => false;
@@ -1110,7 +1129,10 @@ public class TerminalIO : IZMachineIO
     /// </summary>
     protected int _prevLineCol;
     protected int _rowBeforeBreak = -1;
-    protected virtual void AfterLineBreak() { }
+    protected virtual void AfterLineBreak()
+    {
+        if (_marginLeft > 0 && _activeWindow == 0) try { Console.CursorLeft = _marginLeft; } catch { }   // left TADS banner
+    }
 
     /// <summary>
     /// Called immediately after a chunk of text is written via WriteStyled,
@@ -1267,7 +1289,7 @@ public class TerminalIO : IZMachineIO
     /// <summary>Nach Clear: Cursor unter die reservierte Statuszeile (V3), damit die erste Spielzeile nicht ueberschrieben wird.</summary>
     public void PlaceCursorBelowStatus()
     {
-        if (ZWindows && _upperLines > 0) try { Console.SetCursorPosition(0, LowerTop); } catch { }
+        if (ZWindows && _upperLines > 0) try { Console.SetCursorPosition(_marginLeft, LowerTop); } catch { }
     }
 
     public void SplitWindow(int lines)
@@ -1275,7 +1297,7 @@ public class TerminalIO : IZMachineIO
         _upperLines = lines;
         ApplyScrollRegion();
         if (ZWindows && _activeWindow == 0 && lines > 0)   // V3: Textbereich beginnt unter der Statuszeile
-            try { if (Console.CursorTop < LowerTop) Console.SetCursorPosition(0, LowerTop); } catch { }
+            try { if (Console.CursorTop < LowerTop) Console.SetCursorPosition(_marginLeft, LowerTop); } catch { }
     }
 
     public virtual void SetWindow(int window)
@@ -1295,7 +1317,7 @@ public class TerminalIO : IZMachineIO
             try { Console.SetCursorPosition(_lowerSavedCol, Math.Max(LowerTop, _lowerSavedRow)); _column = _lowerSavedColumn; } catch { }
         }
         else if (window == 0)
-            try { Console.SetCursorPosition(0, Math.Max(LowerTop, Console.CursorTop)); } catch { }
+            try { Console.SetCursorPosition(_marginLeft, Math.Max(LowerTop, Console.CursorTop)); } catch { }
         if (IoTrace.Enabled) IoTrace.Log($"SetWindow done real={IoTrace.Cursor()}");
     }
 
@@ -1526,6 +1548,19 @@ public class TerminalIO : IZMachineIO
         _                     => k.KeyChar,
     };
 
+    // Cells kept free beside/below the lower window (TADS banners): it wraps between them and scrolls above the bottom ones.
+    private int _marginLeft, _marginRight, _marginBottom;
+
+    public bool SetTextMargins(int left, int right, int bottom)
+    {
+        if (Console.IsOutputRedirected || !ZWindows) return false;
+        if (IoTrace.Enabled) IoTrace.Log($"SetTextMargins L={left} R={right} B={bottom}");
+        (_marginLeft, _marginRight, _marginBottom) = (Math.Max(0, left), Math.Max(0, right), Math.Max(0, bottom));
+        ApplyScrollRegion();
+        if (_activeWindow == 0) try { if (Console.CursorLeft < _marginLeft) Console.CursorLeft = _marginLeft; } catch { }
+        return true;
+    }
+
     private bool _cursorHidden;
     private void SetCursorVisible(bool visible)
     {
@@ -1534,18 +1569,18 @@ public class TerminalIO : IZMachineIO
         Console.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
     }
 
-    /// <summary>Upper-window rows in ONE console write (TADS banners): cursor moves and SGR inline instead of
+    /// <summary>Banner cells in ONE console write (TADS): cursor moves and SGR inline instead of
     /// one tracked write per word, which queried the cursor position several times each.</summary>
-    public void DrawUpperRows(IReadOnlyList<(int Row, IReadOnlyList<ScreenRun> Runs)> rows)
+    public void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
     {
         FlushWordBuffer();
         var sb = new System.Text.StringBuilder();
         var ansi = !Console.IsOutputRedirected;
         var (defFg, defBg) = GetEffectiveThemeColors();
-        foreach (var (row, runs) in rows)
+        foreach (var row in rows)
         {
-            if (ansi) sb.Append($"\x1b[{row + (ZWindows ? 0 : 1)};1H");
-            foreach (var r in runs)
+            if (ansi) sb.Append($"\x1b[{row.Row + (ZWindows ? 0 : 1)};{row.Col}H");
+            foreach (var r in row.Runs)
             {
                 if (ansi)
                 {
@@ -1567,6 +1602,26 @@ public class TerminalIO : IZMachineIO
         if (ansi) sb.Append("\x1b[0m");
         Console.Write(sb.ToString());
         _column = 0;
+    }
+
+    /// <summary>Sixel output is available (TADS banner pictures beside the text).</summary>
+    public bool CellPictures { get; set; }
+    private readonly Dictionary<string, string> _cellSixels = [];
+
+    public void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name)
+    {
+        if (!CellPictures || rows < 2) return;
+        var key = $"{name}|{cols}|{rows}";
+        if (!_cellSixels.TryGetValue(key, out var sixel))
+        {
+            if (Skald.Sound.ImageDecoder.Decode(data) is not { } img) return;
+            // Windows Terminal maps sixel to 10x20 px per cell; one row less, so the cursor after the image never scrolls the region
+            sixel = SixelEncoder.Encode(Skald.Sound.ImageDecoder.Fit(img, cols * 10, (rows - 1) * 20));
+            if (_cellSixels.Count > 8) _cellSixels.Clear();
+            _cellSixels[key] = sixel;
+        }
+        FlushWordBuffer();
+        Console.Write($"\u001b7\u001b[{row + (ZWindows ? 0 : 1)};{col}H{sixel}\u001b8");   // save/restore the text cursor (\u: "\x1b7" would be U+01B7)
     }
 
     private static string Rgb(string css)

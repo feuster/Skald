@@ -129,6 +129,7 @@ public class T3ImageTests
     [Theory]
     [InlineData("space.t3")]
     [InlineData("Get-Corn.t3")]
+    [InlineData("Return to Ditch Day/ditch3.t3")]
     public void Load_RealGame_ParsesAndHasCoreDependencies(string game)
     {
         if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
@@ -379,15 +380,22 @@ public class T3ImageTests
     [InlineData("space.t3")]
     [InlineData("Get-Corn.t3")]
     [InlineData("According to Cain/cain.t3")]
+    [InlineData("Return to Ditch Day/ditch3.t3")]
     public void Vm_RealGame_RunsUntilUnsupported(string game)
     {
         if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
         var vm = new T3Vm(T3Image.Load(path).Value!);
         vm.FileDir = Directory.CreateTempSubdirectory("skald-t3").FullName;   // never write into GAME
         var text = new StringBuilder();
-        vm.Output = s => text.Append(s);
-        var inputs = 0;
-        vm.Input = () => { text.Append("[input]"); return inputs++ < 1 ? "look" : null; };
+        vm.Output = s => { text.Append(s); if (Environment.GetEnvironmentVariable("TADS_RAW_LOG") is { } lg) File.AppendAllText(lg, s); };
+        var lines = new Queue<string>((Environment.GetEnvironmentVariable("TADS_LINES") ?? "look").Split(','));
+        vm.Input = () =>
+        {
+            text.Append("[input]");
+            var l = lines.TryDequeue(out var x) ? x : null;
+            if (Environment.GetEnvironmentVariable("TADS_RAW_LOG") is { } lg) File.AppendAllText(lg, $"\n[> {l}]\n");   // which command caused what
+            return l;
+        };
         try { vm.Run([path]); _out.WriteLine("program ended"); }
         catch (T3FatalException ex) { _out.WriteLine("stopped: " + ex.Message); }
         _out.WriteLine($"steps={vm.Steps} output={text.Length} chars: {text.ToString()[^Math.Min(1500, text.Length)..]}");
@@ -448,12 +456,13 @@ public class T3ImageTests
     [Theory]
     [InlineData("Get-Corn.t3", "screen reader")]
     [InlineData("According to Cain/cain.t3", "THE PROVOST")]
+    [InlineData("Return to Ditch Day/ditch3.t3", "Thanks for playing")]
     public void TadsMachine_PlaysThroughIzMachineIO_AsPlainText(string game, string expected)
     {
         if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
         var io = new MockIO();
         foreach (var l in new[] { "n", "y", "look", "inventory", "x me", "quit", "y", "q" }) io.EnqueueLine(l);
-        for (var i = 0; i < 5; i++) io.EnqueueChar(' ');
+        foreach (var c in "ny     ") io.EnqueueChar(c);   // Cain (HTML class): music? no, graphics? yes, then "press any key"
         var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
         var run = Task.Run(m.Step);   // MockIO answers "" forever once the lines run out: fail instead of hanging
@@ -466,6 +475,25 @@ public class T3ImageTests
         Assert.Contains(expected, text);
         Assert.DoesNotContain("&ldquo;", text);
         Assert.DoesNotContain("<b>", text);
+    }
+
+    /// <summary>The first-character index finds exactly what a scan of all words finds, mappings on the first character included.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dictionary_IndexFindsTheSameAsAFullScan(bool caseSensitive)
+    {
+        var sc = new T3StrCompObj(4, caseSensitive, new() { ['æ'] = ("ae", 0x200, 0x100), ['ß'] = ("ss", 0x200, 0x100) });
+        var dict = new T3DictObj();
+        foreach (var w in new[] { "north", "North", "northern", "æther", "straße", "south", "s", "" }) dict.Words[w] = [(1, 2)];
+        foreach (var input in new[] { "north", "NORTH", "nort", "aether", "Æther", "strasse", "STRASSE", "s", "x", "sout" })
+        {
+            var all = dict.Words.Keys.Where(w => sc.Match(input, w) != 0).OrderBy(w => w, StringComparer.Ordinal);
+            var indexed = dict.Candidates(sc, input[0]).Where(w => sc.Match(input, w) != 0).OrderBy(w => w, StringComparer.Ordinal);
+            Assert.Equal(all, indexed);
+        }
+        dict.Words["nadir"] = [(3, 4)];   // a word added later is found too
+        Assert.Contains("nadir", dict.Candidates(sc, 'n'));
     }
 
     [Theory]
@@ -487,7 +515,7 @@ public class T3ImageTests
         if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
         var io = new MockIO();
         foreach (var l in new[] { "e", "undo", "look", "save", "e", "restore", "look", "restart", "y", "look", "quit", "y" }) io.EnqueueLine(l);
-        for (var i = 0; i < 10; i++) io.EnqueueChar(' ');
+        foreach (var c in "ny    ny      ") io.EnqueueChar(c);   // the music/graphics questions come again after restart (spaces before them are skipped)
         var dir = Directory.CreateTempSubdirectory("skald-t3").FullName;
         var m = new TadsMachine(io, path, dir) { OnSavePrompt = _ => "slot 1", OnRestorePrompt = slots => slots[0] };
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
@@ -501,6 +529,135 @@ public class T3ImageTests
         Assert.Contains("One turn undone", io.Output);
         Assert.Contains("Restored.", io.Output);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(io.Output, "THE PROVOST"));   // intro again after restart
+    }
+
+    [Fact]
+    public void HtmlText_LinksColoursAndTables()
+    {
+        var sb = new StringBuilder();
+        var io = new Moq.Mock<Skald.IO.IZMachineIO>();
+        io.Setup(x => x.Print(Moq.It.IsAny<string>())).Callback<string>(s => sb.Append(s));
+        io.Setup(x => x.PrintLink(Moq.It.IsAny<string>(), Moq.It.IsAny<string>())).Callback<string, string>((t, h) => sb.Append($"[{t}|{h}]"));
+        io.Setup(x => x.PrintLine()).Callback(() => sb.Append('\n'));
+        io.Setup(x => x.SetColor(Moq.It.IsAny<Skald.IO.ZColor>(), Moq.It.IsAny<Skald.IO.ZColor>()))
+            .Callback<Skald.IO.ZColor, Skald.IO.ZColor>((f, _) => sb.Append($"{{{f.ToCss()}}}"));
+        var html = new TadsMachine.HtmlText(io.Object, new TadsMachine(io.Object, "x.t3", Path.GetTempPath()));
+        html.Write("Go <a plain href=\"east\">east</a>. <font color=red>Red</font> <font color=text>plain</font>"
+            + "<table><tr><td>Name</td><td><b>Value</b></td></tr><tr><td>Long&nbsp;name</td><td>1</td></tr></table>after");
+        html.Flush();
+        var text = sb.ToString();
+        Assert.Contains("Go [east|east].", text);
+        Assert.Contains("{#FF0000}Red{inherit}", text);   // </font> restores the default colour
+        Assert.Contains("{inherit}plain", text);          // parameterised colours (text, bgcolor, ...) = default
+        Assert.Contains("Name       Value\nLong name  1\n", text);   // columns padded to the widest cell
+        Assert.EndsWith("after", text);
+    }
+
+    [Fact]
+    public void Banners_SideBannerLayoutAndAutoVScroll()
+    {
+        var vm = EmptyVm();
+        vm.ScreenSize = (30, 10);
+        Val Io(int ix, params Val[] a) => vm.CallBuiltin("tads-io", ix, a);
+        string Row(T3Cell[,] g, int r, int from, int n) => new([.. Enumerable.Range(from, n).Select(c => g[r, c].Ch)]);
+        // left banner, 6 columns, auto-vscroll: 4 lines in 9 rows fit; a right banner of 3 columns
+        var left = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(1), Val.Int(2), Val.Int(6), Val.Int(2), Val.Int(0x08));
+        Io(22, left, vm.NewStr("one<br>two<br>three<br>four"));
+        var right = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(2), Val.Int(3), Val.Int(3), Val.Int(2), Val.Int(0));
+        Io(22, right, vm.NewStr("abc"));
+        var f = vm.ComposeBanners();
+        Assert.Equal((6, 0, 21, 10), (f.X, f.Y, f.W, f.H));              // main window between the banners
+        Assert.Equal("one   ", Row(f.Cells, 0, 0, 6));
+        Assert.Equal("four  ", Row(f.Cells, 3, 0, 6));
+        Assert.Equal("abc", Row(f.Cells, 0, 27, 3));
+        // a bottom banner of 2 rows with auto-vscroll shows its last rows (the line of the cursor included)
+        var bottom = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(1), Val.Int(1), Val.Int(2), Val.Int(2), Val.Int(0x08));
+        Io(22, bottom, vm.NewStr("l1<br>l2<br>l3"));
+        f = vm.ComposeBanners();
+        Assert.Equal((6, 0, 21, 8), (f.X, f.Y, f.W, f.H));
+        Assert.Equal("l2", Row(f.Cells, 8, 6, 2));
+        Assert.Equal("l3", Row(f.Cells, 9, 6, 2));
+    }
+
+    [Fact]
+    public void Media_OggToWavAndJpegDecode()
+    {
+        if (GameFile("space.t3") is not { } space || GameFile("According to Cain/cain.t3") is not { } cain) { _out.WriteLine("SKIP"); return; }
+        var ogg = T3Image.Load(space).Value!.Resources["sound/bang.ogg"].ToArray();
+        var wav = Skald.Sound.LayeredSoundPlayer.ToWav(ogg)!;
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(wav, 0, 4));
+        Assert.True(BitConverter.ToInt32(wav, 24) > 0 && wav.Length > 1000);   // sample rate, some PCM data
+        var len = Skald.Sound.LayeredSoundPlayer.Length(ogg)!.Value;
+        Assert.Equal(len, Skald.Sound.LayeredSoundPlayer.Length(wav)!.Value, 1);   // Ogg and its WAV last as long
+        Assert.True(len > 0);
+        var img = T3Image.Load(cain).Value!;
+        var jpg = img.Resources.First(r => r.Key.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)).Value.ToArray();
+        var pic = Skald.Sound.ImageDecoder.Decode(jpg)!;
+        Assert.True(pic.Width > 0 && pic.Height > 0 && pic.Pixels.Length == pic.Width * pic.Height * 4);
+        var small = Skald.Sound.ImageDecoder.Fit(pic, 50, 50);
+        Assert.True(small.Width <= 50 && small.Height <= 50);
+    }
+
+    [Fact]
+    public void TadsMachine_Cain_SendsPicturesAndMusic()
+    {
+        if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO();
+        foreach (var l in new[] { "look", "quit", "y", "q" }) io.EnqueueLine(l);
+        foreach (var c in "yy     ") io.EnqueueChar(c);   // music? yes, graphics? yes
+        var pictures = new List<string>();
+        var sounds = new List<TadsSound>();
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName)
+        {
+            OnPicture = (_, name) => pictures.Add(name),
+            OnSound = sounds.Add,
+        };
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);
+        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        _out.WriteLine(string.Join(", ", pictures));
+        _out.WriteLine(string.Join(", ", sounds.Select(s => $"{s.Layer}:{s.Name}:{s.Repeats}")));
+        Assert.Contains(pictures, p => p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(sounds, s => s.Layer == "background" && s.Data is [(byte)'O', (byte)'g', (byte)'g', (byte)'S', ..]);
+        Assert.Contains(sounds, s => s.Layer == "background" && s.FadeIn == 0.5 && s.FadeOut == 2.5);   // fadein=crossfade,0.5 fadeout=crossfade,2.50
+    }
+
+    [Fact]
+    public void FadeEnvelope_FadesInBeforeEndAndOnStop()
+    {
+        var e = new Skald.Sound.FadeEnvelope(fadeIn: 0.5, fadeOut: 2, total: 10);
+        Assert.Equal(0, e.Gain(0));
+        Assert.Equal(0.5, e.Gain(0.25), 3);
+        Assert.Equal(1, e.Gain(5));
+        Assert.Equal(0.5, e.Gain(9), 3);          // last 2 s of the play
+        e.StopAt(4, 1);
+        Assert.Equal(0.5, e.Gain(4.5), 3);
+        Assert.Equal(0, e.Gain(6));
+        var loop = new Skald.Sound.FadeEnvelope(0, 2, -1);   // loops: no fade before an end
+        Assert.Equal(1, loop.Gain(1000));
+        loop.StopAt(1000, 0);
+        Assert.Equal(0, loop.Gain(1000));
+    }
+
+    /// <summary>A picture in a banner above the main window goes to the host (row 1); its rows are left out of the text rows.</summary>
+    [Fact]
+    public void TadsMachine_TopBannerPicture_DrawnAndRowsLeftOut()
+    {
+        if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var pic = T3Image.Load(path).Value!.Resources.Keys.First(k => k.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+        var io = new MockIO();
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var vm = m.Vm!;
+        Val Io(int ix, params Val[] a) => vm.CallBuiltin("tads-io", ix, a);
+        var picBanner = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(1), Val.Int(0), Val.Int(3), Val.Int(2), Val.Int(0));   // top, 3 rows
+        Io(22, picBanner, vm.NewStr($"<img src='{pic}'>"));
+        var status = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(1), Val.Int(0), Val.Int(1), Val.Int(2), Val.Int(0));      // top, 1 row below it
+        Io(22, status, vm.NewStr("Status"));
+        m.RenderBanners();
+        Assert.Equal((1, 1, 80, 3, pic), Assert.Single(io.CellPictures));
+        Assert.DoesNotContain(io.ScreenRows, r => r.Row <= 3);
+        Assert.Contains(io.ScreenRows, r => r.Row == 4 && string.Concat(r.Runs.Select(x => x.Text)).StartsWith("Status"));
     }
 
     static T3Vm EmptyVm() => new(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, 1), Page(1, 0, 0, [0]))));

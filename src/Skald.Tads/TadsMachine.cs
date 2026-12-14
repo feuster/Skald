@@ -8,12 +8,27 @@ namespace Skald.Tads;
 /// <summary>
 /// TADS 3 story (.t3) as a Skald machine: runs <see cref="T3Vm"/> and sends its output through
 /// <see cref="IZMachineIO"/>, so Terminal and Web play it like a Z-machine story with a status line.
-/// The HTML in TADS output is reduced to text with bold/italic/fixed styles.
+/// The HTML in TADS output becomes text with styles, colours and links; pictures and sounds go to <see cref="OnPicture"/>
+/// and <see cref="OnSound"/>, tables are laid out as text columns.
 /// </summary>
 public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir) : MachinePluginBase
 {
     T3Vm? _vm;
-    readonly HtmlText _html = new(io);
+    HtmlText _html = null!;   // set in Boot (needs this machine for resources and media callbacks)
+
+    /// <summary>&lt;img src&gt; in the main window: the resource bytes (PNG or JPEG) and its name. Unset: pictures are skipped.</summary>
+    public Action<byte[], string>? OnPicture { get; set; }
+
+    /// <summary>Sounds to play or stop per layer (Data null = stop, fading over FadeOut seconds), timed by the layer queues of
+    /// <see cref="TadsSoundQueue"/>. Unset: sounds are skipped.</summary>
+    public Action<TadsSound>? OnSound { get; set; }
+
+    /// <summary>Length of one pass of a sound in seconds (null = unknown); the layer queues need it to know when a sound ends.</summary>
+    public Func<byte[], double?>? SoundLength { get; set; }
+
+    static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    TadsSoundQueue? _sounds;
+    internal TadsSoundQueue Sounds => _sounds ??= new TadsSoundQueue(s => OnSound?.Invoke(s), d => SoundLength?.Invoke(d), () => Clock.Elapsed.TotalSeconds);
     readonly string _gameId = Path.GetFileNameWithoutExtension(storyPath);
 
     /// <summary>Save dialog: existing slot names in, chosen name out (null = cancel). Unset: the game's prompt as a text line.</summary>
@@ -59,6 +74,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         var res = img.Value!.LoadExternalResources(storyPath);
         if (!res.IsOk) return res;
         Directory.CreateDirectory(fileDir);
+        _html = new HtmlText(io, this);
         _vm = new T3Vm(img.Value!)
         {
             FileDir = fileDir,
@@ -82,6 +98,8 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     public override Result<bool> Step()
     {
         if (_vm is null) return Result<bool>.Fail("not booted");
+        // ends of queued sounds; an exception in a timer callback would end the process, a failing sound must not
+        using var soundTimer = new Timer(_ => { try { if (_sounds?.Busy == true) _sounds.Tick(); } catch { } }, null, 100, 100);
         try { _vm.Run([storyPath]); }
         catch (T3FatalException ex) { _html.Flush(); return Result<bool>.Fail("TADS: " + ex.Message); }
         _html.Flush();
@@ -108,40 +126,77 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     /// <summary>The VM lays out its banners on the screen less one row, so the main window always keeps a line.</summary>
     void SetScreenSize() => _vm!.ScreenSize = (Math.Max(1, io.ScreenWidth), Math.Max(2, io.ScreenHeight) - 1);
 
-    int _bannerRows = -1;          // rows of the upper window drawn from banners; -1 = no banners yet (status line of the boot split)
-    T3Cell[][]? _drawn;            // rows last drawn, to redraw only what changed
+    internal T3Vm? Vm => _vm;   // tests
+    int _bannerRows = -1;         // rows of the upper window drawn from banners; -1 = no banners yet (status line of the boot split)
+    T3Cell[][]? _drawn;            // rows above the main window last drawn, to redraw only what changed
+    (int L, int R, int B) _margins;
+    bool _sideOk;                  // the host keeps the margins beside/below the main window free
 
-    /// <summary>Draws the banners above the main window into the upper window, row by row where something changed.</summary>
-    void RenderBanners()
+    /// <summary>Draws the banners: the rows above the main window into the upper window (only rows that changed), and when the host
+    /// supports margins the banners beside and below it. Those are drawn every time: scrolling the main window moves the cells
+    /// beside it along. The host's main window is one row taller than the VM's (see <see cref="SetScreenSize"/>), so rows below
+    /// it are one row further down.</summary>
+    internal void RenderBanners()
     {
         if (_vm is null || (!_vm.HasBanners && _bannerRows < 0)) return;
         SetScreenSize();
-        var (top, cells) = _vm.ComposeBanners();
+        var f = _vm.ComposeBanners();
+        var g = f.Cells;
+        int rows = g.GetLength(0), cols = g.GetLength(1), top = f.Y;
+        var margins = (f.X, cols - f.X - f.W, rows - f.Y - f.H);
         if (top != _bannerRows) { io.SplitWindow(top); _bannerRows = top; _drawn = null; }
-        if (top == 0) return;
-        var cols = cells.GetLength(1);
-        var rows = Enumerable.Range(0, top).Select(r => Enumerable.Range(0, cols).Select(c => cells[r, c]).ToArray()).ToArray();
-        var changed = new List<(int, IReadOnlyList<ScreenRun>)>();
+        if (margins != _margins) { _sideOk = io.SetTextMargins(margins.Item1, margins.Item2, margins.Item3); _margins = margins; }
+        var draw = new List<ScreenRow>();
+        var drawn = new T3Cell[top][];
+        // pictures above the main window are drawn every time like those beside it; their cells are left out of the text rows
+        var pictures = f.Pictures.Where(p => p.Y + p.H <= top).ToList();
+        bool Covered(int r, int c0, int c1) => pictures.Any(p => r >= p.Y && r < p.Y + p.H && c0 >= p.X && c1 <= p.X + p.W);
         for (var r = 0; r < top; r++)
         {
-            if (_drawn is { } d && r < d.Length && d[r].AsSpan().SequenceEqual(rows[r])) continue;
-            var runs = new List<ScreenRun>();
-            for (var c = 0; c < cols;)
+            drawn[r] = Enumerable.Range(0, cols).Select(c => g[r, c]).ToArray();
+            if (_drawn is { } d && r < d.Length && d[r].AsSpan().SequenceEqual(drawn[r])) continue;
+            if (pictures.FirstOrDefault(p => r >= p.Y && r < p.Y + p.H) is { } pic)
             {
-                var (fg, bg, style) = CellLook(rows[r][c]);
-                var run = new StringBuilder();
-                for (; c < cols && CellLook(rows[r][c]) == (fg, bg, style); c++) run.Append(rows[r][c].Ch);
-                runs.Add(new ScreenRun(run.ToString(), fg, bg, style));
+                if (pic.X > 0) draw.Add(new ScreenRow(r + 1, 1, Runs(g, r, 0, pic.X)));
+                if (pic.X + pic.W < cols) draw.Add(new ScreenRow(r + 1, pic.X + pic.W + 1, Runs(g, r, pic.X + pic.W, cols)));
+                continue;
             }
-            changed.Add((r + 1, runs));
+            draw.Add(new ScreenRow(r + 1, 1, Runs(g, r, 0, cols)));
         }
-        _drawn = rows;
-        if (changed.Count == 0) return;
+        _drawn = drawn;
+        if (_sideOk)
+        {
+            pictures.AddRange(f.Pictures.Where(p => p.Y >= top && (p.X + p.W <= f.X || p.X >= f.X + f.W || p.Y >= top + f.H)));
+            for (var r = top; r < top + f.H; r++)
+            {
+                if (f.X > 0 && !Covered(r, 0, f.X)) draw.Add(new ScreenRow(r + 1, 1, Runs(g, r, 0, f.X)));
+                if (f.X + f.W < cols && !Covered(r, f.X + f.W, cols)) draw.Add(new ScreenRow(r + 1, f.X + f.W + 1, Runs(g, r, f.X + f.W, cols)));
+            }
+            for (var r = top + f.H; r < rows; r++) if (!Covered(r, 0, cols)) draw.Add(new ScreenRow(r + 2, 1, Runs(g, r, 0, cols)));
+        }
+        if (draw.Count == 0 && pictures.Count == 0) return;
+        foreach (var p in pictures)
+            if (_vm.FindResource(p.Src) is { } data)
+                io.DrawCellPicture(p.Y + (p.Y >= top + f.H ? 2 : 1), p.X + 1, p.W, p.H, data.ToArray(), p.Src);
         io.SetWindow(1);
-        io.DrawUpperRows(changed);
+        io.DrawScreenRows(draw);
         io.SetTextStyle(TextStyle.Roman);
         io.SetColor(ZColor.Default, ZColor.Default);
         io.SetWindow(0);
+    }
+
+    /// <summary>Cells [from, to) of a row as runs of one look.</summary>
+    static List<ScreenRun> Runs(T3Cell[,] g, int r, int from, int to)
+    {
+        var runs = new List<ScreenRun>();
+        for (var c = from; c < to;)
+        {
+            var look = CellLook(g[r, c]);
+            var run = new StringBuilder();
+            for (; c < to && CellLook(g[r, c]) == look; c++) run.Append(g[r, c].Ch);
+            runs.Add(new ScreenRun(run.ToString(), look.Fg, look.Bg, look.Style));
+        }
+        return runs;
     }
 
     /// <summary>Colours and style of a cell: RGB as hex, Text/TextBg as the default colours, the status colours as reverse video.</summary>
@@ -157,13 +212,20 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
     public override Result RestoreSnapshot(MachineSnapshot snapshot) => Result.Fail("TADS 3: saving is not supported yet");
     public override Result Restart() => Result.Fail("TADS 3: restart is not supported yet");
 
-    /// <summary>TADS HTML subset to IZMachineIO: tags set styles or line breaks, entities become characters, spaces collapse.</summary>
-    /// <remarks>shortcut: an entity split across two output calls is not decoded; buffer text up to ';' if that shows up.</remarks>
-    sealed class HtmlText(IZMachineIO io)
+    /// <summary>TADS HTML to IZMachineIO: tags set styles, colours, links or line breaks, entities become characters, spaces collapse;
+    /// &lt;img&gt; and &lt;sound&gt; go to the machine's media callbacks, tables are laid out as text columns.</summary>
+    /// <remarks>shortcut: an entity split across two output calls is not decoded; buffer text up to ';' if that shows up.
+    /// shortcut: text inside tables loses styles and links, &lt;body&gt; colours are ignored (the host theme stays); add them when a game needs it.</remarks>
+    internal sealed class HtmlText(IZMachineIO io, TadsMachine owner)
     {
         readonly StringBuilder _line = new(), _tag = new(), _pending = new();
         bool _inTag, _space = true, _atLineStart = true, _caps, _nocaps;
         int _blank = 1, _skip, _bold, _italic, _fixed;   // _blank: line ends in a row (2 = blank line)
+        string? _href;                                     // inside <a href>
+        readonly Stack<(ZColor Fg, ZColor Bg)> _fonts = new();
+        ZColor _fg = ZColor.Default, _bg = ZColor.Default;
+        StringBuilder? _table;                             // raw HTML of the <table> being read, laid out at </table>
+        int _tableDepth;
 
         /// <summary>Tag-free text of HTML (status line).</summary>
         public static string Plain(string s) =>
@@ -177,10 +239,15 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             {
                 if (_inTag)
                 {
-                    if (c == '>') { _inTag = false; Tag(_tag.ToString()); _tag.Clear(); }
-                    else _tag.Append(c);
+                    if (c != '>') { _tag.Append(c); continue; }
+                    _inTag = false;
+                    var tag = _tag.ToString();
+                    _tag.Clear();
+                    if (_table != null && !IsTable(tag)) _table.Append('<').Append(tag).Append('>');
+                    else Tag(tag);
                 }
                 else if (c == '<') { DecodePending(); _inTag = true; }
+                else if (_table != null) _table.Append(c);
                 else if (_skip == 0) _pending.Append(c);
             }
             DecodePending();
@@ -228,7 +295,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         public void Flush()
         {
             if (_line.Length == 0) return;
-            io.Print(_line.ToString());
+            if (_href is { } h) io.PrintLink(_line.ToString(), h); else io.Print(_line.ToString());
             _line.Clear();
         }
 
@@ -238,6 +305,17 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             io.SetTextStyle((_bold > 0 ? TextStyle.Bold : 0) | (_italic > 0 ? TextStyle.Italic : 0) | (_fixed > 0 ? TextStyle.Fixed : 0));
         }
 
+        static readonly System.Text.RegularExpressions.RegexOptions Ic = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+
+        /// <summary>Attribute value of a tag (quotes removed, entities decoded); null when absent or without a value.</summary>
+        static string? Attr(string tag, string name) =>
+            System.Text.RegularExpressions.Regex.Match(tag, $@"\b{name}\s*=\s*(""[^""]*""|'[^']*'|[^\s>]+)", Ic)
+                is { Success: true } m ? WebUtility.HtmlDecode(m.Groups[1].Value.Trim('"', '\'')) : null;
+
+        /// <summary>HTML colour as a ZColor: RGB as hex, the parameterised colours (text, bgcolor, ...) as the default.</summary>
+        static ZColor? Colour(string? s) =>
+            T3Vm.ParseColor(s) is not { } v ? null : v is >= 0 and <= 0xFFFFFF ? ZColor.FromHex($"#{v:X6}") : ZColor.Default;
+
         void Tag(string tag)
         {
             var end = tag.StartsWith('/');
@@ -245,10 +323,11 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             var d = end ? -1 : 1;
             switch (name)
             {
-                case "title" or "aboutbox" or "banner" or "head" or "sound" or "script": _skip = Math.Max(0, _skip + d); break;
+                case "title" or "aboutbox" or "banner" or "head" or "script": _skip = Math.Max(0, _skip + d); break;
                 case "br": NewLine(); break;
-                case "p" or "div" or "blockquote" or "center" or "ul" or "ol" or "table": if (_skip == 0) Paragraph(); break;
+                case "p" or "div" or "blockquote" or "center" or "ul" or "ol": if (_skip == 0) Paragraph(); break;
                 case "li": if (!end && _skip == 0) { if (!_atLineStart) NewLine(); Char('\u2022'); Char(' '); } break;
+                case "table": if (_skip == 0) Table(end); break;
                 case "tr": if (!end && _skip == 0 && !_atLineStart) NewLine(); break;
                 case "tab": Char(' '); break;
                 case "hr": if (_skip == 0) { if (!_atLineStart) NewLine(); foreach (var ch in "--------") Char(ch); NewLine(); } break;
@@ -258,8 +337,103 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
                     _bold = Math.Max(0, _bold + d); Style(); break;
                 case "i" or "em" or "cite": _italic = Math.Max(0, _italic + d); Style(); break;
                 case "tt" or "pre" or "code": _fixed = Math.Max(0, _fixed + d); Style(); break;
-                // everything else (a, font, img, u, ...) keeps only its text
+                case "a": Flush(); _href = end ? null : Attr(tag, "href"); break;
+                case "font":
+                    Flush();
+                    if (end) { if (_fonts.TryPop(out var f)) (_fg, _bg) = f; }
+                    else
+                    {
+                        _fonts.Push((_fg, _bg));
+                        if (Colour(Attr(tag, "color")) is { } fg) _fg = fg;
+                        if (Colour(Attr(tag, "bgcolor")) is { } bg) _bg = bg;
+                    }
+                    io.SetColor(_fg, _bg);
+                    break;
+                case "img" when !end && _skip == 0: Picture(tag); break;
+                case "sound" when !end: Sound(tag); break;
+                // everything else (body, u, nobr, ...) keeps only its text
             }
+        }
+
+        /// <summary>&lt;img src&gt;: the resource goes to OnPicture on a line of its own.</summary>
+        void Picture(string tag)
+        {
+            if (owner.OnPicture is not { } show || Attr(tag, "src") is not { } src || owner._vm?.FindResource(src) is not { } data) return;
+            Flush();
+            if (!_atLineStart) NewLine();
+            show(data.ToArray(), src);
+            _atLineStart = true; _space = true; _blank = 1;
+        }
+
+        /// <summary>&lt;sound&gt;: cancel=layer (or all layers) stops, src plays in its layer (default foreground).</summary>
+        void Sound(string tag)
+        {
+            if (owner.OnSound is null) return;
+            var (fadeIn, crossIn) = Fade(tag, "fadein");
+            var (fadeOut, crossOut) = Fade(tag, "fadeout");
+            var cancel = System.Text.RegularExpressions.Regex.Match(tag, @"\bcancel\b(\s*=\s*(""[^""]*""|'[^']*'|[^\s>]+))?", Ic);
+            if (cancel.Success) owner.Sounds.Cancel(cancel.Groups[2].Success ? cancel.Groups[2].Value.Trim('"', '\'').ToLowerInvariant() : null, fadeOut, crossOut);
+            if (Attr(tag, "src") is not { } src || owner._vm?.FindResource(src) is not { } data) return;
+            var repeat = Attr(tag, "repeat");
+            var repeats = repeat is null ? 1 : repeat.Equals("loop", StringComparison.OrdinalIgnoreCase) ? 0 : int.TryParse(repeat, out var n) ? Math.Max(1, n) : 1;
+            var volume = int.TryParse(Attr(tag, "volume"), out var v) ? Math.Clamp(v, 0, 100) : 100;
+            var sequence = (Attr(tag, "sequence") ?? "replace").ToLowerInvariant();
+            owner.Sounds.Add(new QueuedSound(new TadsSound((Attr(tag, "layer") ?? "foreground").ToLowerInvariant(), src, data.ToArray(), repeats, volume,
+                fadeIn, fadeOut), sequence, System.Text.RegularExpressions.Regex.IsMatch(tag, @"\binterrupt\b", Ic), crossIn, crossOut));
+        }
+
+        /// <summary>fadein/fadeout="[crossfade,]seconds": seconds (0 = none) and whether it is a crossfade.</summary>
+        static (double Seconds, bool Cross) Fade(string tag, string name)
+        {
+            if (Attr(tag, name) is not { } a) return (0, false);
+            var parts = a.Split(',');
+            var cross = parts.Length > 1 && parts[0].Trim().Equals("crossfade", StringComparison.OrdinalIgnoreCase);
+            return double.TryParse(parts[^1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s)
+                ? (Math.Clamp(s, 0, 60), cross) : (0, false);
+        }
+
+        static bool IsTable(string tag) => System.Text.RegularExpressions.Regex.IsMatch(tag, @"^/?table\b", Ic);
+
+        /// <summary>&lt;table&gt; collects its HTML up to the matching &lt;/table&gt;. A layout table (line breaks, pictures or paragraphs
+        /// in its cells, like a picture beside a column of text) is shown cell after cell in the text flow; a data table as text columns.</summary>
+        void Table(bool end)
+        {
+            if (!end)
+            {
+                if (_tableDepth++ > 0) { _table?.Append("<table>"); return; }   // nested tables stay in the outer one's HTML
+                Paragraph();
+                _table = new StringBuilder();
+                return;
+            }
+            if (_tableDepth == 0) return;
+            if (--_tableDepth > 0) { _table?.Append("</table>"); return; }
+            var html = _table!.ToString();
+            _table = null;
+            if (System.Text.RegularExpressions.Regex.IsMatch(html, @"<(br|img|p|div|table)\b", Ic))
+            {
+                Write(System.Text.RegularExpressions.Regex.Replace(html, @"</?tr\b[^>]*>|</t[dh]\s*>", "<br>", Ic));
+                Paragraph();
+                return;
+            }
+            var rows = System.Text.RegularExpressions.Regex.Split(html, @"<tr\b[^>]*>", Ic)
+                .Select(r => System.Text.RegularExpressions.Regex.Split(r, @"<t[dh]\b[^>]*>", Ic).Skip(1)
+                    .Select(c => System.Text.RegularExpressions.Regex.Replace(Plain(c), @"\s+", " ")).ToList())
+                .Where(r => r.Count > 0).ToList();
+            var widths = Enumerable.Range(0, rows.Count == 0 ? 0 : rows.Max(r => r.Count))
+                .Select(i => rows.Max(r => i < r.Count ? r[i].Length : 0)).ToArray();
+            foreach (var r in rows)
+            {
+                var text = string.Join("  ", r.Select((c, i) => i < r.Count - 1 ? c.PadRight(widths[i]) : c)).TrimEnd();
+                if (text.Length == 0) continue;
+                io.Print(text);
+                io.PrintLine();
+            }
+            _atLineStart = true; _space = true; _blank = 1;
+            Paragraph();
         }
     }
 }
+
+/// <summary>A &lt;sound&gt; tag: <see cref="Data"/> null = stop <see cref="Layer"/> (null = all layers); otherwise play the resource
+/// (WAV, Ogg or MP3) in its layer, <see cref="Repeats"/> times (0 = loop), at <see cref="Volume"/> 0-100.</summary>
+public sealed record TadsSound(string? Layer, string Name, byte[]? Data, int Repeats, int Volume, double FadeIn = 0, double FadeOut = 0);

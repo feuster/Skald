@@ -22,7 +22,9 @@ public sealed partial class T3Vm
 
     string FilePath(Val name)
     {
-        var n = Str(name) ?? throw Fatal($"file name {Describe(name)} not supported yet");
+        // special files (file.h): LibraryDefaultsFile = 1 (adv3 settings), WebUIPrefsFile = 2; shared by all games like the reference
+        var n = name.T == T3Type.Int && name.N is 1 or 2 ? (name.N == 1 ? "tads-settings.txt" : "tads-webui-prefs.txt")
+            : Str(name) ?? throw Fatal($"file name {Describe(name)} not supported yet");
         var root = Path.GetFullPath(FileDir);
         var full = Path.GetFullPath(Path.Combine(root, n));
         if (!full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -66,7 +68,7 @@ public sealed partial class T3Vm
     public string? ResourceDir { get; set; }
 
     /// <summary>Resource by URL-style name: image/bundle first, then a file below <see cref="ResourceDir"/>; null if absent.</summary>
-    ReadOnlyMemory<byte>? FindResource(string name)
+    internal ReadOnlyMemory<byte>? FindResource(string name)
     {
         if (_img.Resources.TryGetValue(name, out var r)) return r;
         if (ResourceDir is null || name.Length == 0) return null;

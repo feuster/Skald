@@ -89,13 +89,18 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             _grid.Select(r => new string(r).TrimEnd()).ToArray(),
             _rev.Select(r => new string(r.Select(b => b ? '1' : '0').ToArray()).TrimEnd('0')).ToArray(),
             _attr.Select(r => new string(r).TrimEnd('0')).ToArray(),
-            _palette.ToArray())).GetAwaiter().GetResult();
+            _palette.ToArray(), _upperPics)).GetAwaiter().GetResult();
     }
 
     /// <summary>Palette index (as char '0'..) of the current game colours; '0' = theme default.</summary>
-    private char ColourAttr()
+    private char ColourAttr() => Pal(_fg, _bg);
+
+    /// <summary>Palette index of a colour pair (true colours included); '0' = theme default.</summary>
+    private char Pal(ZColor fg, ZColor bg)
     {
-        var key = $"{(_fg.Index > 1 ? _fg.ToCss() : "")}|{(_bg.Index > 1 ? _bg.ToCss() : "")}";
+        static string Css(ZColor c) => c.Index > 1 || c.Hex != null ? c.ToCss() : "";
+        if (!AllowGameColors) return '0';
+        var key = $"{Css(fg)}|{Css(bg)}";
         var i = _palette.IndexOf(key);
         if (i < 0) { if (_palette.Count >= 70) return '0'; _palette.Add(key); i = _palette.Count - 1; }   // shortcut: 70 pairs max, then default
         return (char)('0' + i);
@@ -111,6 +116,85 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             FgColor: _style != TextStyle.Roman || _fg.Index != 1 ? _fg.ToCss() : "",
             BgColor: _bg.Index != 1 ? _bg.ToCss() : "")).GetAwaiter().GetResult();
     }
+
+    /// <summary>TADS link: text the client makes clickable; a click sends <paramref name="href"/> as input.</summary>
+    public virtual void PrintLink(string text, string href)
+    {
+        if (_window == 1 && _upperRows > 0) { UpperPut(text); return; }
+        _transcript?.Write(text);
+        SendMessage(new GameOutputMessage(Text: text, Style: (int)_style, FgColor: _fg.Index != 1 ? _fg.ToCss() : "",
+            BgColor: _bg.Index != 1 ? _bg.ToCss() : "", Link: href)).GetAwaiter().GetResult();
+    }
+
+    // ── TADS banners: cells kept beside/below the main text become panels around it ──
+    private int _mLeft, _mRight, _mBottom;
+
+    public virtual bool SetTextMargins(int left, int right, int bottom)
+    {
+        (_mLeft, _mRight, _mBottom) = (left, right, bottom);
+        if (left == 0 && right == 0 && bottom == 0) SendMessage(new BannerPanelsMessage(null, null, null, [])).GetAwaiter().GetResult();
+        return true;
+    }
+
+    /// <summary>Banner cells: rows of the upper window go into its grid, rows beside/below the main text into panels. Sent at once,
+    /// so banner animations (timeDelay without input) show in the browser too.</summary>
+    public virtual void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
+    {
+        var mainEnd = ScreenHeight - _mBottom;   // last row of the main text (1-based)
+        List<ScreenRow> left = [], right = [], bottom = [];
+        foreach (var row in rows)
+        {
+            if (row.Runs.Count == 0) continue;
+            if (row.Row <= _upperRows)
+            {
+                var (r, c) = (row.Row - 1, row.Col - 1);
+                foreach (var run in row.Runs)
+                    foreach (var ch in run.Text)
+                    {
+                        if (r >= 0 && c >= 0 && c < _grid[r].Length)
+                        { _grid[r][c] = ch; _rev[r][c] = (run.Style & TextStyle.Reverse) != 0; _attr[r][c] = Pal(run.Fg, run.Bg); }
+                        c++;
+                    }
+            }
+            else if (row.Row > mainEnd) bottom.Add(row);
+            else if (row.Col == 1 && _mLeft > 0) left.Add(row);
+            else right.Add(row);
+        }
+        _upperDirty = true;
+        _upperPics = _framePics.Count > 0 ? [.. _framePics] : null;   // the host draws every picture with each frame
+        _framePics.Clear();
+        FlushUpper();
+        if (_upperPics is { } sent) _upperPics = [.. sent.Select(p => p with { Image = null })];   // data URLs only once
+        if (left.Count + right.Count + bottom.Count + _cellPics.Count > 0)
+            SendMessage(new BannerPanelsMessage(Panel(left, "left"), Panel(right, "right"), Panel(bottom, "bottom"), _palette.ToArray())).GetAwaiter().GetResult();
+        _cellPics.Clear();
+    }
+
+    private PanelGrid? Panel(List<ScreenRow> rows, string side)
+    {
+        var pic = _cellPics.GetValueOrDefault(side);
+        if (rows.Count == 0 && pic.Name is null) return null;
+        var url = pic.Name is not null && _sentPics.Add(pic.Name) ? WebSocketHandler.DataUrl(pic.Data, pic.Name) : null;
+        return new(
+            rows.Select(r => string.Concat(r.Runs.Select(x => x.Text))).ToArray(),
+            rows.Select(r => string.Concat(r.Runs.Select(x => new string((x.Style & TextStyle.Reverse) != 0 ? '1' : '0', x.Text.Length)))).ToArray(),
+            rows.Select(r => string.Concat(r.Runs.Select(x => new string(Pal(x.Fg, x.Bg), x.Text.Length)))).ToArray(),
+            pic.Name, url);
+    }
+
+    // Banner pictures of the next DrawScreenRows by panel; names already sent to the browser (it keeps their data URLs)
+    private readonly Dictionary<string, (string Name, byte[] Data)> _cellPics = [];
+    private readonly HashSet<string> _sentPics = [];
+
+    public virtual void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name)
+    {
+        if (row <= _upperRows) _framePics.Add(new UpperPicture(row - 1, col - 1, cols, rows, name, _sentPics.Add(name) ? WebSocketHandler.DataUrl(data, name) : null));
+        else _cellPics[row > ScreenHeight - _mBottom ? "bottom" : col == 1 && _mLeft > 0 ? "left" : "right"] = (name, data);
+    }
+
+    // Pictures in the upper window: those of the frame being drawn, and those shown (sent with every upper-window message)
+    private readonly List<UpperPicture> _framePics = [];
+    private UpperPicture[]? _upperPics;
 
     public virtual void PrintLine()
     {
