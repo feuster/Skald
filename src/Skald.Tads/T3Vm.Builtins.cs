@@ -62,11 +62,11 @@ public sealed partial class T3Vm
             (_, _) => Val.Nil,                                   // clearScreen
             (_, _) => Val.Nil,                                   // morePrompt
             (_, _) => ReadLine() is { } l ? NewStr(l) : Val.Nil, // inputLine
-            (_, _) => (InputKey ?? (() => ReadLine() is { } k ? (k.Length > 0 ? k[..1] : "\n") : null))() is { } key ? NewStr(key) : throw new T3EndOfInputException(),   // inputKey
-            (_, _) => ReadLine() is { } e ? NewList([Val.Int(6), NewStr(e)]) : NewList([Val.Int(5)]),   // inputEvent: InEvtLine / InEvtEof
+            (_, _) => InputKeyValue(),                           // inputKey
+            (_, n) => InputEvent(n),                             // inputEvent
             (_, n) => InputDialog(n),                            // inputDialog
             (_, _) => InputFileDialog(),                         // inputFile
-            (_, _) => Val.Nil,                                   // timeDelay
+            (_, _) => { OnBannerFlush?.Invoke(); Delay?.Invoke(IntOf(NArg(0))); return Val.Nil; },   // timeDelay
             (_, _) => SystemInfo(IntOf(NArg(0))),                // systemInfo
             (_, _) => SetStatusMode(IntOf(NArg(0))),             // statusMode
             (_, _) => { _statusRight = ToText(NArg(0)); OnStatus?.Invoke(_statusLeft, _statusRight); return Val.Nil; },   // statusRight
@@ -76,8 +76,8 @@ public sealed partial class T3Vm
             (_, _) => Val.Nil,                                   // flushOutput
             (_, _) => ReadLine() is { } lt ? NewList([Val.Int(6), NewStr(lt)]) : NewList([Val.Int(5)]),   // inputLineTimeout: no timeout, InEvtLine / InEvtEof
             (_, _) => Val.Nil,                                   // inputLineCancel
-            (_, _) => Val.Nil,                                   // bannerCreate: no banners in text mode (library falls back)
-            .. Enumerable.Repeat<Func<Val, int, Val>?>((_, _) => Val.Nil, 14),   // other banner and log-console functions
+            .. Enumerable.Range(19, 11).Select<int, Func<Val, int, Val>?>(ix => (_, n) => Banner(ix, n)),   // bannerCreate .. bannerSetSize
+            .. Enumerable.Repeat<Func<Val, int, Val>?>((_, _) => Val.Nil, 4),   // logConsoleCreate/Close/Say, logInputEvent: no log consoles
         ],
         _ => [],
     };
@@ -166,12 +166,14 @@ public sealed partial class T3Vm
         return Val.Nil;
     }
 
-    /// <summary>systemInfo (SysInfo* codes from tadsio.h): plain text interpreter without banners or media.</summary>
+    /// <summary>systemInfo (SysInfo* codes from tadsio.h): text interpreter with banners and colours, without media.</summary>
     Val SystemInfo(int code) => code switch
     {
         2 => NewStr("3.1.3"),        // SysInfoVersion
         3 => NewStr("Skald"),        // SysInfoOsName
         31 => Val.Int(1),            // SysInfoTextHilite
+        32 => Val.Int(4),            // SysInfoTextColors = SysInfoTxcRGB (banners; the main window ignores colours)
+        33 => Val.Int(1),            // SysInfoBanners
         34 => Val.Int(1),            // SysInfoInterpClass = SysInfoIClassText
         _ => Val.Int(0),
     };

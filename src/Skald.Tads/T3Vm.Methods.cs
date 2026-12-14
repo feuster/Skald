@@ -97,6 +97,7 @@ public sealed partial class T3Vm
         "grammar-production" when Get(self) is T3GramObj g => GramMethod(ix, self, g, argc),
         "bignumber" when Get(self) is T3BigObj b => BigMethod(ix, b.V, argc),
         "bytearray" when Get(self) is T3ByteObj ba => ByteMethod(ix, self, ba, argc),
+        "character-set" when Get(self) is T3CharsetObj cs => CharsetMethod(ix, cs),
         "regex-pattern" when ix == 0 && Get(self) is T3RexObj rx => NewStr(rx.Source),   // getPatternString
         "file" when Get(self) is T3FileObj f => FileMethod(ix, f, argc),
         "stringbuffer" when Get(self) is T3StrBufObj sb => BufferMethod(ix, self, sb.B, argc),
@@ -217,6 +218,7 @@ public sealed partial class T3Vm
                                 : NewList(s.Select(c => Val.Int(c)).ToList());
             case 7: return Val.Bool(s.StartsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
             case 8: return Val.Bool(s.EndsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
+            case 9: return NewObj(NewByteArray([NewStr(s), argc > 0 ? NArg(0) : Val.Nil]));   // mapToByteArray(charset?)
             case 10:   // findReplace(pattern(s), replacement(s), flags = ReplaceAll, index = 1, limit); string patterns are literal
                 return RexReplace(NArg(0), s, NArg(1), ArgInt(2, argc, 1), ArgInt(3, argc, 1), argc > 4 ? NArg(4) : null, literal: true);
             case 12:   // split(delim = 1, limit?)

@@ -64,13 +64,16 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             FileDir = fileDir,
             ResourceDir = Path.GetDirectoryName(Path.GetFullPath(storyPath)),
             Output = _html.Write,
-            Input = () => { _html.Flush(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); return r.IsOk ? r.Value : null; },
-            InputKey = () => { _html.Flush(); var r = io.ReadCharAsync().GetAwaiter().GetResult(); return r.IsOk ? (r.Value == '\r' ? "\n" : r.Value.ToString()) : null; },
+            Input = () => { _html.Flush(); RenderBanners(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); return r.IsOk ? r.Value : null; },
+            ReadKey = ReadKey,
+            OnBannerFlush = () => { _html.Flush(); RenderBanners(); },
+            Delay = ms => Thread.Sleep(Math.Clamp(ms, 0, 5000)),
             OnStatus = (l, r) => io.ShowStatusLine(HtmlText.Plain(l), HtmlText.Plain(r)),
             InputFile = PickFile,
             ImageId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(storyData)),
         };
         if (int.TryParse(Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED"), out var seed) && seed != 0) _vm.Random = new Random(seed);
+        SetScreenSize();
         io.SplitWindow(1);
         return Result.Ok();
     }
@@ -83,6 +86,71 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         catch (T3FatalException ex) { _html.Flush(); return Result<bool>.Fail("TADS: " + ex.Message); }
         _html.Flush();
         return Result<bool>.Ok(false);
+    }
+
+    /// <summary>Key for inputKey/inputEvent: Z-machine key codes to TADS key names; "" = timeout, null = end of input.</summary>
+    string? ReadKey(int timeoutMs)
+    {
+        _html.Flush();
+        RenderBanners();
+        var r = io.ReadCharAsync(timeoutMs).GetAwaiter().GetResult();
+        if (!r.IsOk) return null;
+        return r.Value switch
+        {
+            '\0' => timeoutMs > 0 ? "" : null,   // no timeout asked: the host has no more input
+            '\r' or '\n' => "\n",
+            (char)129 => "[up]", (char)130 => "[down]", (char)131 => "[left]", (char)132 => "[right]",
+            (char)27 => "[esc]", (char)8 or (char)127 => "[bksp]",
+            var c => c.ToString(),
+        };
+    }
+
+    /// <summary>The VM lays out its banners on the screen less one row, so the main window always keeps a line.</summary>
+    void SetScreenSize() => _vm!.ScreenSize = (Math.Max(1, io.ScreenWidth), Math.Max(2, io.ScreenHeight) - 1);
+
+    int _bannerRows = -1;          // rows of the upper window drawn from banners; -1 = no banners yet (status line of the boot split)
+    T3Cell[][]? _drawn;            // rows last drawn, to redraw only what changed
+
+    /// <summary>Draws the banners above the main window into the upper window, row by row where something changed.</summary>
+    void RenderBanners()
+    {
+        if (_vm is null || (!_vm.HasBanners && _bannerRows < 0)) return;
+        SetScreenSize();
+        var (top, cells) = _vm.ComposeBanners();
+        if (top != _bannerRows) { io.SplitWindow(top); _bannerRows = top; _drawn = null; }
+        if (top == 0) return;
+        var cols = cells.GetLength(1);
+        var rows = Enumerable.Range(0, top).Select(r => Enumerable.Range(0, cols).Select(c => cells[r, c]).ToArray()).ToArray();
+        var changed = new List<(int, IReadOnlyList<ScreenRun>)>();
+        for (var r = 0; r < top; r++)
+        {
+            if (_drawn is { } d && r < d.Length && d[r].AsSpan().SequenceEqual(rows[r])) continue;
+            var runs = new List<ScreenRun>();
+            for (var c = 0; c < cols;)
+            {
+                var (fg, bg, style) = CellLook(rows[r][c]);
+                var run = new StringBuilder();
+                for (; c < cols && CellLook(rows[r][c]) == (fg, bg, style); c++) run.Append(rows[r][c].Ch);
+                runs.Add(new ScreenRun(run.ToString(), fg, bg, style));
+            }
+            changed.Add((r + 1, runs));
+        }
+        _drawn = rows;
+        if (changed.Count == 0) return;
+        io.SetWindow(1);
+        io.DrawUpperRows(changed);
+        io.SetTextStyle(TextStyle.Roman);
+        io.SetColor(ZColor.Default, ZColor.Default);
+        io.SetWindow(0);
+    }
+
+    /// <summary>Colours and style of a cell: RGB as hex, Text/TextBg as the default colours, the status colours as reverse video.</summary>
+    static (ZColor Fg, ZColor Bg, TextStyle Style) CellLook(T3Cell c)
+    {
+        var status = c.Bg == T3Vm.ColorStatusBg || c.Fg == T3Vm.ColorStatusText;
+        var style = (status ? TextStyle.Reverse : 0) | (c.Bold ? TextStyle.Bold : 0) | (c.Italic ? TextStyle.Italic : 0);
+        static ZColor Z(int v) => v is >= 0 and <= 0xFFFFFF ? ZColor.FromHex($"#{v:X6}") : ZColor.Default;
+        return status ? (ZColor.Default, ZColor.Default, style) : (Z(c.Fg), Z(c.Bg), style);
     }
 
     public override Result<MachineSnapshot> CaptureSnapshot() => Result<MachineSnapshot>.Fail("TADS 3: saving is not supported yet");

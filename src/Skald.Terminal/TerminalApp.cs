@@ -335,7 +335,7 @@ public sealed class TerminalApp
     {
         if (!Console.IsOutputRedirected)
         {
-            Console.Write("\x1b[r\x1b[0m\x1b[999;1H\n\x1b[2K");
+            Console.Write("\x1b[r\x1b[0m\x1b[999;1H\n\x1b[2K\x1b[?25h");
             AnsiConsole.Markup($"[grey]{_loc.T("Game.Ended")}[/]");
         }
         else
@@ -1475,6 +1475,7 @@ public class TerminalIO : IZMachineIO
     {
         FlushWordBuffer();
         BeforeBlockingRead();
+        SetCursorVisible(true);
 
         if (_commandPlayback != null)
         {
@@ -1525,11 +1526,63 @@ public class TerminalIO : IZMachineIO
         _                     => k.KeyChar,
     };
 
+    private bool _cursorHidden;
+    private void SetCursorVisible(bool visible)
+    {
+        if (_cursorHidden != visible || Console.IsOutputRedirected) return;
+        _cursorHidden = !visible;
+        Console.Write(visible ? "\x1b[?25h" : "\x1b[?25l");
+    }
+
+    /// <summary>Upper-window rows in ONE console write (TADS banners): cursor moves and SGR inline instead of
+    /// one tracked write per word, which queried the cursor position several times each.</summary>
+    public void DrawUpperRows(IReadOnlyList<(int Row, IReadOnlyList<ScreenRun> Runs)> rows)
+    {
+        FlushWordBuffer();
+        var sb = new System.Text.StringBuilder();
+        var ansi = !Console.IsOutputRedirected;
+        var (defFg, defBg) = GetEffectiveThemeColors();
+        foreach (var (row, runs) in rows)
+        {
+            if (ansi) sb.Append($"\x1b[{row + (ZWindows ? 0 : 1)};1H");
+            foreach (var r in runs)
+            {
+                if (ansi)
+                {
+                    sb.Append("\x1b[0");
+                    if ((r.Style & TextStyle.Bold) != 0) sb.Append(";1");
+                    if ((r.Style & TextStyle.Italic) != 0) sb.Append(";3");
+                    if ((r.Style & TextStyle.Reverse) != 0) sb.Append(";7");
+                    if (SupportsColor)
+                    {
+                        sb.Append(";38;2;").Append(Rgb(r.Fg.Index > 1 || r.Fg.Hex != null ? r.Fg.ToCss() : defFg));
+                        sb.Append(";48;2;").Append(Rgb(r.Bg.Index > 1 || r.Bg.Hex != null ? r.Bg.ToCss() : defBg));
+                    }
+                    sb.Append('m');
+                }
+                sb.Append(r.Text);
+            }
+            if (!ansi) sb.Append('\n');
+        }
+        if (ansi) sb.Append("\x1b[0m");
+        Console.Write(sb.ToString());
+        _column = 0;
+    }
+
+    private static string Rgb(string css)
+    {
+        var h = css.TrimStart('#');
+        if (h.Length != 6) return "192;192;192";
+        var v = Convert.ToInt32(h, 16);
+        return $"{v >> 16};{(v >> 8) & 255};{v & 255}";
+    }
+
     public async Task<Result<char>> ReadCharAsync(
         int timeoutMs = 0, CancellationToken ct = default)
     {
         FlushWordBuffer();
         BeforeBlockingRead();
+        SetCursorVisible(false);   // single keys only: no text is typed, so no blinking cursor (shown again by ReadLineAsync / game end)
         char key;
         if (timeoutMs > 0)
         {

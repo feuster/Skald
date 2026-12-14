@@ -14,13 +14,53 @@ public sealed partial class T3Vm
 
     T3ByteObj ByteArg(Val v) => Get(v) as T3ByteObj ?? throw Fatal($"ByteArray required, got {Describe(v)}");
 
-    /// <summary>Character set given by name; nil = character codes 0-255 as bytes. shortcut: CharacterSet objects are not supported.</summary>
+    /// <summary>Character set given as CharacterSet object or name; nil = character codes 0-255 as bytes.
+    /// Unknown names raise CharacterSet.UnknownCharSetException.</summary>
     Encoding Charset(Val v)
     {
         if (v.T == T3Type.Nil) return Encoding.Latin1;
-        var name = Str(v) ?? throw Fatal($"character set {Describe(v)} not supported");
+        var enc = Get(v) is T3CharsetObj cs ? cs.Enc : EncodingByName(Str(v) ?? throw Fatal($"character set required, got {Describe(v)}"));
+        return enc ?? throw NewException("CharacterSet.UnknownCharSetException");
+    }
+
+    static T3Vm() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);   // Windows/DOS/Mac code pages
+
+    /// <summary>The built-in TADS names (charset.h), else any name .NET knows (iso-8859-x, windows-125x, ...); null = unknown.</summary>
+    internal static Encoding? EncodingByName(string name)
+    {
+        switch (name.ToLowerInvariant())
+        {
+            case "us-ascii" or "ascii": return Encoding.ASCII;
+            case "latin1" or "iso-8859-1" or "iso1": return Encoding.Latin1;
+            case "utf-8" or "utf8": return new UTF8Encoding(false);
+            case "utf-16le": return new UnicodeEncoding(false, false);
+            case "utf-16be": return new UnicodeEncoding(true, false);
+        }
         try { return Encoding.GetEncoding(name); }
-        catch (ArgumentException) { throw Fatal($"unknown character set {name}"); }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>CharacterSet methods: getName, isMappingKnown, isMappable, isRoundTripMappable.
+    /// shortcut: isMappable is exact like isRoundTripMappable (no approximated mappings such as a-umlaut to "a").</summary>
+    Val? CharsetMethod(int ix, T3CharsetObj cs) => ix switch
+    {
+        0 => NewStr(cs.Name),
+        1 => Val.Bool(cs.Enc is not null),
+        2 or 3 => Val.Bool(cs.Enc is { } e && NArg(0) switch
+        {
+            { T: T3Type.Int } c => c.N is >= 0 and <= 0xFFFF && RoundTrips(e, ((char)c.N).ToString()),
+            var s => Str(s) is { } str && RoundTrips(e, str),
+        }),
+        _ => null,
+    };
+
+    static bool RoundTrips(Encoding e, string s)
+    {
+        var strict = (Encoding)e.Clone();
+        strict.EncoderFallback = EncoderFallback.ExceptionFallback;
+        strict.DecoderFallback = DecoderFallback.ExceptionFallback;
+        try { return strict.GetString(strict.GetBytes(s)) == s; }
+        catch (ArgumentException) { return false; }   // EncoderFallbackException / DecoderFallbackException
     }
 
     /// <summary>new ByteArray(length) / (byteArray, start?, length?) / (string, charset?).</summary>

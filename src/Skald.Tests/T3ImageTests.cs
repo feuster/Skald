@@ -210,6 +210,102 @@ public class T3ImageTests
         Assert.Equal([Val.Int(7), Val.Int(8)], vm.Lst(info.Props[104]));
     }
 
+    [Theory]
+    [InlineData(true, true)]     // caught: handler stores the RuntimeError in obj2.p60
+    [InlineData(true, false)]    // RuntimeError exported, no handler: stays fatal
+    [InlineData(false, true)]    // no RuntimeError export: nothing can catch it
+    public void Vm_RuntimeError_DivisionByZeroIsCatchable(bool exportRuntimeError, bool withHandler)
+    {
+        // _main: try { 1 / 0; } catch (RuntimeError e) { obj2.p60 = e; }
+        byte[] code = [1, 0, .. U2(0), .. U2(8), .. U2(withHandler ? 23 : 0), .. U2(0),
+            0x03, 1, 0x01, 0x2A, 0x51,                // @10: PUSHINT8 1, PUSH_0, DIV, RETNIL
+            0xE8, .. U4(2), .. U2(60), 0x51,          // @15: handler: SETPROP obj2.p60 = exception, RETNIL
+            .. U2(1), .. U2(10), .. U2(14), .. U4(1), .. U2(15)];   // @23: exception table, class = obj 1
+        byte[] cls = [.. U2(0), .. U2(0), .. U2(1)];
+        byte[] holder = [.. U2(0), .. U2(0), .. U2(0)];
+        var vm = new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code),
+            Block("OBJS", [.. U2(2), .. U2(0), .. U2(0), .. U4(1), .. U2(cls.Length), .. cls, .. U4(2), .. U2(holder.Length), .. holder]),
+            exportRuntimeError ? Block("SYMD", [.. U2(2), 5, .. U4(1), 12, .. "RuntimeError"u8, 6, .. U4(70), 16, .. "exceptionMessage"u8])
+                               : Block("SYMD", [.. U2(0)]))));
+        if (!exportRuntimeError || !withHandler)
+        {
+            var ex = Assert.Throws<T3FatalException>(() => vm.Run(["test.t3"]));
+            Assert.Equal(2008, ex.ErrNo);
+            return;
+        }
+        vm.Run(["test.t3"]);
+        var err = Assert.IsType<T3TadsObj>(vm.Get(((T3TadsObj)vm.Get(Val.Obj(2))!).Props[60]));
+        Assert.Equal(new[] { 1 }, err.Supers);
+        Assert.Equal("division by zero", vm.Str(err.Props[70]));
+    }
+
+    [Fact]
+    public void Banners_StatusLineGridAndLayout()
+    {
+        var vm = EmptyVm();
+        vm.ScreenSize = (30, 10);
+        Val Io(int ix, params Val[] a) => vm.CallBuiltin("tads-io", ix, a);
+        string Row(T3Cell[,] g, int r) => new([.. Enumerable.Range(0, g.GetLength(1)).Select(c => g[r, c].Ch)]);
+        Assert.Equal(Val.Int(1), Io(10, Val.Int(33)));   // systemInfo(SysInfoBanners)
+
+        // adv3 status line: text banner on top, advisory size, then size to contents
+        var status = Io(19, Val.Nil, Val.Int(1), Val.Nil, Val.Int(1), Val.Int(0), Val.Nil, Val.Nil, Val.Int(0x21));
+        Io(29, status, Val.Int(1), Val.Int(2), Val.True);                                       // bannerSetSize, advisory: ignored
+        Io(22, status, vm.NewStr("<body bgcolor=statusbg text=statustext><b>Old  Library</b><tab align=right>0/"), vm.NewStr("3\n"));
+        Io(24, status);                                                                          // bannerSizeToContents
+        var (top, g) = vm.ComposeBanners();
+        Assert.Equal(1, top);
+        Assert.Equal("Old Library               0/3 ", Row(g, 0));                                 // spaces collapse, right part right-aligned
+        Assert.Equal((T3Vm.ColorStatusText, T3Vm.ColorStatusBg, true), (g[0, 0].Fg, g[0, 0].Bg, g[0, 0].Bold));
+        Assert.Equal(T3Vm.ColorStatusBg, g[0, 29].Bg);                                         // the screen colour fills the row
+
+        // text grid below it: 25 % of the 9 rows left = 2 rows, cursor positioning and colours
+        var grid = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(2), Val.Int(0), Val.Int(25), Val.Int(1), Val.Int(0));
+        Io(26, grid, Val.Int(0xFF0000), Val.Int(T3Vm.ColorTransparent));                       // bannerSetTextColor red on transparent
+        Io(25, grid, Val.Int(2), Val.Int(3));                                                   // bannerGoTo row 2, column 3 (1-based)
+        Io(22, grid, vm.NewStr("<b>x"));                                                        // grid banners take text literally
+        Io(27, grid, Val.Int(0x000080));                                                        // bannerSetScreenColor navy
+        (top, g) = vm.ComposeBanners();
+        Assert.Equal(3, top);
+        Assert.Equal("  <b>x", Row(g, 2).TrimEnd());
+        Assert.Equal((0xFF0000, 0x000080), (g[2, 2].Fg, g[2, 2].Bg));                           // transparent = the screen colour
+        Assert.Equal([Val.Int(0), Val.Int(0), Val.Int(2), Val.Int(30), Val.Int(2), Val.Int(30)], vm.Lst(Io(28, grid)));   // bannerGetInfo
+
+        // a left banner of the main window is not visible above it; a top banner inside it splits off its rows
+        var left = Io(19, Val.Nil, Val.Int(2), Val.Nil, Val.Int(1), Val.Int(2), Val.Int(5), Val.Int(2), Val.Int(0));
+        Assert.Equal(3, vm.ComposeBanners().MainTop);
+        Assert.Equal([Val.Int(2), Val.Int(0), Val.Int(7), Val.Int(5), Val.Int(7), Val.Int(5)], vm.Lst(Io(28, left)));
+        Io(20, grid);                                                                           // bannerDelete
+        Assert.Equal(1, vm.ComposeBanners().MainTop);
+        Io(21, status);                                                                         // bannerClear
+        Assert.Equal("", Row(vm.ComposeBanners().Cells, 0).Trim());
+    }
+
+    [Fact]
+    public void CharacterSet_MethodsAndUseInByteArrayAndString()
+    {
+        var vm = EmptyVm();
+        Val? M(Val cs, int ix, params Val[] a) => vm.CallIntrinsic("character-set", ix, cs, a);
+        var latin1 = vm.NewObj(new T3CharsetObj("latin1"));
+        Assert.Equal("latin1", vm.Str(M(latin1, 0)!.Value));                        // getName
+        Assert.Equal(Val.True, M(latin1, 1));                                        // isMappingKnown
+        Assert.Equal(Val.True, M(latin1, 2, vm.NewStr("café")));                // isMappable
+        Assert.Equal(Val.Nil, M(latin1, 2, vm.NewStr("€")));                    // the euro sign is not in Latin-1
+        Assert.Equal(Val.Nil, M(latin1, 3, Val.Int(0x20AC)));                        // isRoundTripMappable, character code
+        var unknown = vm.NewObj(new T3CharsetObj("klingon"));
+        Assert.Equal(Val.Nil, M(unknown, 1));
+        Assert.Equal(Val.Nil, M(unknown, 2, vm.NewStr("a")));
+
+        var utf8 = vm.NewObj(new T3CharsetObj("utf-8"));
+        var bytes = vm.NewByteArray([vm.NewStr("é"), utf8]);
+        Assert.Equal(new byte[] { 0xC3, 0xA9 }, bytes.B);
+        Assert.Equal("é", vm.Str(vm.CallIntrinsic("bytearray", 4, vm.NewObj(bytes), [utf8])!.Value));   // mapToString
+        var cp = vm.CallIntrinsic("string", 9, vm.NewStr("€"), [vm.NewStr("windows-1252")])!.Value;      // String.mapToByteArray
+        Assert.Equal(new byte[] { 0x80 }, Assert.IsType<T3ByteObj>(vm.Get(cp)).B);
+        // an unknown character set raises CharacterSet.UnknownCharSetException, which this image does not export
+        Assert.Contains("UnknownCharSetException", Assert.Throws<T3FatalException>(() => vm.NewByteArray([vm.NewStr("a"), unknown])).Message);
+    }
+
     [Fact]
     public void Vm_OperatorOverloading_CallsObjectOperatorMethods()
     {
@@ -296,6 +392,41 @@ public class T3ImageTests
         catch (T3FatalException ex) { _out.WriteLine("stopped: " + ex.Message); }
         _out.WriteLine($"steps={vm.Steps} output={text.Length} chars: {text.ToString()[^Math.Min(1500, text.Length)..]}");
         Assert.True(vm.Steps > 0);
+    }
+
+    /// <summary>Space Shooter draws everything in banners: the composed banner area must show text after a few key events.
+    /// Env TADS_KEYS (keys separated by ',', "_" = timeout) and TADS_OUT (file) dump every frame for diagnosis.</summary>
+    [Fact]
+    public void Vm_SpaceShooter_DrawsInBanners()
+    {
+        if (GameFile("space.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var vm = new T3Vm(T3Image.Load(path).Value!) { ScreenSize = (80, 30) };
+        vm.FileDir = Directory.CreateTempSubdirectory("skald-t3").FullName;
+        var keys = new Queue<string>((Environment.GetEnvironmentVariable("TADS_KEYS") ?? " ,_,_,_,\n,_,_,_,[right],_,_, ,_,_")
+            .Split(',').Select(k => k == "_" ? "" : k));
+        var dump = new StringBuilder();
+        string Frame()
+        {
+            var (top, cells) = vm.ComposeBanners();
+            var sb = new StringBuilder();
+            for (var r = 0; r < top; r++)
+            {
+                for (var c = 0; c < cells.GetLength(1); c++) sb.Append(cells[r, c].Ch);
+                sb.AppendLine("|");
+            }
+            var colours = cells.Cast<T3Cell>().Select(c => $"{c.Fg:X}/{c.Bg:X}").Distinct();
+            return $"--- main window from row {top}, colours {string.Join(" ", colours)}\n{sb}";
+        }
+        vm.Output = s => dump.Append(s);
+        vm.ReadKey = _ => { dump.AppendLine(Frame()); return keys.TryDequeue(out var k) ? k : null; };
+        vm.Input = () => null;
+        try { vm.Run([path]); }
+        catch (T3FatalException ex) { dump.AppendLine("stopped: " + ex.Message); }
+        if (Environment.GetEnvironmentVariable("TADS_OUT") is { Length: > 0 } outFile) File.WriteAllText(outFile, dump.ToString());
+        var text = dump.ToString();
+        _out.WriteLine(text[^Math.Min(6000, text.Length)..]);
+        Assert.DoesNotContain("stopped:", text);
+        Assert.Contains(text.Split('\n'), l => l.TrimEnd('\r').EndsWith('|') && l.Contains("Space_Shooter"));   // the program's window title
     }
 
     [Theory]

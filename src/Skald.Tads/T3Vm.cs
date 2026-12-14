@@ -20,11 +20,20 @@ public readonly record struct Val(T3Type T, int N)
     public bool IsTrue => !(T == T3Type.Nil || (T == T3Type.Int && N == 0));
 }
 
-/// <summary>Raised by the VM for a THROW; bytecode exception handlers can catch it.</summary>
-public sealed class T3ThrowException(Val obj) : Exception("T3 exception") { public Val Obj { get; } = obj; }
+/// <summary>Raised by the VM for a THROW; bytecode exception handlers can catch it. Cause = the VM error it was made from.</summary>
+public sealed class T3ThrowException(Val obj, T3FatalException? cause = null) : Exception("T3 exception")
+{
+    public Val Obj { get; } = obj;
+    public T3FatalException? Cause { get; } = cause;
+}
 
-/// <summary>Unsupported feature or VM error: execution stops (no bytecode handler can catch it yet).</summary>
-public sealed class T3FatalException(string msg) : Exception(msg);
+/// <summary>Unsupported feature or VM error. ErrNo != 0: a run-time error (vmerrnum.h number) that the program can catch as
+/// RuntimeError; 0: unsupported or internal, execution stops. Text = the message without the diagnostic position.</summary>
+public sealed class T3FatalException(string msg, string text, int errNo) : Exception(msg)
+{
+    public string Text { get; } = text;
+    public int ErrNo { get; } = errNo;
+}
 
 /// <summary>The host has no more input: the program ends.</summary>
 public sealed class T3EndOfInputException() : Exception("end of input");
@@ -52,6 +61,8 @@ public sealed class T3TableObj : T3Obj { public readonly Dictionary<object, (Val
 public sealed class T3BigObj(decimal v) : T3Obj { public readonly decimal V = v; }
 /// <summary>ByteArray: fixed-size array of bytes, 1-based in the program.</summary>
 public sealed class T3ByteObj(byte[] b) : T3Obj { public readonly byte[] B = b; }
+/// <summary>CharacterSet: the name as given; Enc is null for an unknown character set.</summary>
+public sealed class T3CharsetObj(string name) : T3Obj { public readonly string Name = name; public readonly System.Text.Encoding? Enc = T3Vm.EncodingByName(name); }
 /// <summary>StringBuffer: mutable text.</summary>
 public sealed class T3StrBufObj : T3Obj { public readonly StringBuilder B = new(); }
 /// <summary>IntrinsicClass object (e.g. List, Vector): its metaclass and the modifier object with byte-code methods added by the program.</summary>
@@ -116,6 +127,7 @@ public sealed partial class T3Vm
             "lookuptable" or "weakreflookuptable" => LoadTable(d),
             "bignumber" when d.Length >= 5 => LoadBig(d),
             "bytearray" when d.Length >= 4 && d.Length - 4 == I4(d, 0) => new T3ByteObj(d[4..]),   // UINT4 length, then the bytes
+            "character-set" when d.Length >= 2 && d.Length - 2 == U2(d, 0) => new T3CharsetObj(System.Text.Encoding.UTF8.GetString(d, 2, d.Length - 2)),   // UINT2 length, name
             "dictionary2" => LoadDict(d),
             "grammar-production" => LoadGram(d),
             "string-comparator" => LoadStrComp(d),
@@ -200,7 +212,7 @@ public sealed partial class T3Vm
         o.Meta = o switch
         {
             T3StrObj => _metaString, T3ListObj => _metaList, T3TadsObj => _metaObject,
-            T3VecObj => MetaIndex("vector"), T3TableObj => MetaIndex("lookuptable"), T3IterObj => MetaIndex("iterator"), T3ByteObj => MetaIndex("bytearray"),
+            T3VecObj => MetaIndex("vector"), T3TableObj => MetaIndex("lookuptable"), T3IterObj => MetaIndex("iterator"), T3ByteObj => MetaIndex("bytearray"), T3CharsetObj => MetaIndex("character-set"),
             _ => -1,
         };
         _objs[_nextId] = o;
@@ -317,7 +329,42 @@ public sealed partial class T3Vm
 
     string Describe(Val v) => Get(v) is { } o ? (o.Meta >= 0 ? _img.Metaclasses[o.Meta].Name : o.GetType().Name) : v.T.ToString();
     string _lastNative = "";
-    T3FatalException Fatal(string m) => new($"{m} (ip 0x{_ip:X}, method 0x{_ep:X}, callers {CallChain()}, last native {_lastNative})");
+    T3FatalException Fatal(string m) => new($"{m} (ip 0x{_ip:X}, method 0x{_ep:X}, callers {CallChain()}, last native {_lastNative})", m, ErrNo(m));
+
+    /// <summary>Run-time error number for a VM error message (vmerrnum.h); 0 = unsupported feature or broken image/VM state.</summary>
+    static int ErrNo(string m) =>
+        m.Contains("not supported") || m.StartsWith("opcode") || m.StartsWith("stack underflow") || m.StartsWith("bad code offset")
+            || m.Contains("saved game") || m.StartsWith("no default output") || m.StartsWith("speculative")
+            || m.Contains("not exported") || m.StartsWith("ITERNEXT") || m.StartsWith("PUSHCTXELE") || m.StartsWith("LOADCTX") || m.StartsWith("INHERIT") ? 0
+        : m.Contains("division by zero") ? 2008                   // VMERR_DIVIDE_BY_ZERO
+        : m.Contains("index out of range") ? 2015                 // VMERR_INDEX_OUT_OF_RANGE
+        : m.Contains("numeric overflow") || m.Contains("result out of range") ? 2023   // VMERR_NUM_OVERFLOW
+        : m.StartsWith("wrong number of arguments") ? 2201         // VMERR_WRONG_NUM_OF_ARGS
+        : m.StartsWith("invalid comparison") ? 2009                // VMERR_INVALID_COMPARISON
+        : m.StartsWith("integer required") || m.StartsWith("number required") ? 2004   // VMERR_NUM_VAL_REQD
+        : m.Contains("object value required") ? 2010               // VMERR_OBJ_VAL_REQD
+        : m.StartsWith("property pointer required") ? 2011         // VMERR_PROPPTR_VAL_REQD
+        : m.StartsWith("function pointer required") ? 2013         // VMERR_FUNCPTR_VAL_REQD
+        : m.StartsWith("stack overflow") ? 2303                    // VMERR_STACK_OVERFLOW
+        : m.StartsWith("byte packing format error") ? 107          // VMERR_PACK_PARSE
+        : m.StartsWith("packBytes: more arguments") ? 109          // VMERR_PACK_ARGC_MISMATCH
+        : m.Contains("square root") || m.Contains("logarithm") ? 2027   // VMERR_OUT_OF_RANGE
+        : 2306;                                                    // VMERR_BAD_VAL_BIF: other bad values or types
+
+    /// <summary>The RuntimeError object for a run-time error (constructor gets the error number, exceptionMessage the text);
+    /// null when the error is not catchable or the program exports no RuntimeError class.
+    /// shortcut: without RuntimeError the error stays fatal (the reference throws a plain object nothing can catch by class).</summary>
+    Val? RuntimeErrorObj(T3FatalException ex)
+    {
+        if (ex.ErrNo == 0 || !_img.Symbols.TryGetValue("RuntimeError", out var c) || c.Type != (byte)T3Type.Obj) return null;
+        Push(Val.Int(ex.ErrNo));
+        Push(Val.Obj((int)c.Raw));
+        New(_metaObject, 2);
+        var obj = _r0;
+        if (_img.Symbols.TryGetValue("exceptionMessage", out var p) && p.Type == (byte)T3Type.Prop && Get(obj) is T3TadsObj t)
+            t.Props[(ushort)p.Raw] = NewStr(ex.Text);
+        return obj;
+    }
 
     string CallChain()
     {
@@ -549,6 +596,7 @@ public sealed partial class T3Vm
             });
         }
         catch (T3EndOfInputException) { }
+        catch (T3ThrowException ex) when (ex.Cause is { } c) { throw c; }   // a run-time error nothing caught
     }
 
     void Loop()
@@ -558,6 +606,7 @@ public sealed partial class T3Vm
             var start = _ip;
             try { Step(); Steps++; }
             catch (T3ThrowException ex) { if (!Unwind(ex.Obj, start)) throw; }
+            catch (T3FatalException ex) when (RuntimeErrorObj(ex) is { } obj) { if (!Unwind(obj, start)) throw new T3ThrowException(obj, ex); }
         }
         _exit = false;
     }
@@ -862,6 +911,7 @@ public sealed partial class T3Vm
                 var o = NewByteArray(args); _r0 = NewObj(o); o.Meta = meta;
                 break;
             }
+            case "character-set": { var csName = ToText(Pop()); _sp -= argc - 1; var o = new T3CharsetObj(csName); _r0 = NewObj(o); o.Meta = meta; break; }
             case "dictionary2": { var cmp = argc > 0 ? Pop() : Val.Nil; _sp -= Math.Max(0, argc - 1); var o = new T3DictObj { Comparator = cmp }; _r0 = NewObj(o); o.Meta = meta; break; }
             case "grammar-production": { _sp -= argc; var o = new T3GramObj(); _r0 = NewObj(o); o.Meta = meta; break; }
             case "string-comparator":   // new StringComparator(truncLen, caseSensitive, [[dictChar, inputString, ucFlags, lcFlags], ...])

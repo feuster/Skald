@@ -36,11 +36,25 @@ public interface IZMachineIO
 
     void SetBuffering(bool buffered);
 
+    /// <summary>Draws whole rows of the upper window (window 1, already selected) in one go: 1-based row, then the runs of
+    /// text of one look from column 1. Hosts that can write a frame at once override it (the terminal: one write per frame).</summary>
+    void DrawUpperRows(IReadOnlyList<(int Row, IReadOnlyList<ScreenRun> Runs)> rows)
+    {
+        foreach (var (row, runs) in rows)
+        {
+            SetCursor(row, 1);
+            foreach (var r in runs) { SetTextStyle(r.Style); SetColor(r.Fg, r.Bg); Print(r.Text); }
+        }
+    }
+
     int  ScreenWidth   { get; }
     int  ScreenHeight  { get; }
     bool SupportsColor { get; }
     bool GameOwnsColors { get; set; }
 }
+
+/// <summary>Text of one look in a row of the upper window (see <see cref="IZMachineIO.DrawUpperRows"/>).</summary>
+public readonly record struct ScreenRun(string Text, ZColor Fg, ZColor Bg, TextStyle Style);
 
 /// <summary>Z-Machine text style flags (§15, combinable).</summary>
 [Flags]
