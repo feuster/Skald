@@ -706,12 +706,46 @@ public sealed class TerminalApp
         if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{boot.Error}[/]"); return; }
         var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
         if (sixel && !Console.IsOutputRedirected)
+        {
+            static string Sixel(MagneticPicture p) => SixelEncoder.Encode(new PngDecoder.PngImage(p.Width * 2, p.Height * 2, p.ToRgba(2)));
+            (int Top, int RowAfter, int Breaks) at = default;
+            IReadOnlyList<MagneticPicture>? steps = null;
+            int next = 0;
+            long due = 0;
             mm.OnPicture = pic =>
             {
+                steps = null;
                 io.PrintLine();   // flushes buffered text, picture starts on its own line
-                Console.Out.Write(SixelEncoder.Encode(new PngDecoder.PngImage(pic.Width * 2, pic.Height * 2, pic.ToRgba(2))));
+                var rows = pic.Height * 2 / 16 + 2;   // shortcut: cells at least 16 px high; room is made first, so the picture itself never scrolls and its row is known
+                Console.Out.Write(new string('\n', rows) + $"\u001b[{rows}A");
+                var top = Console.CursorTop;
+                Console.Out.Write(Sixel(pic));
                 Console.Out.WriteLine();
+                at = (top, Console.CursorTop, io.LineBreaks);
             };
+            // the animation runs while the game waits for input, redrawn in place; a key ends it on its last step
+            mm.OnAnimation = s => { steps = s; next = 0; due = Environment.TickCount64; };
+            io.KeyWait = key =>
+            {
+                if (steps is not { } s || (!key && Environment.TickCount64 < due)) return;
+                try
+                {
+                    var top = at.Top - (at.RowAfter + io.LineBreaks - at.Breaks - Console.CursorTop);   // minus the rows the text scrolled since
+                    if (top < Console.WindowTop) { steps = null; return; }   // scrolled (partly) off the screen
+                    var p = key ? s[^1] : s[next++];
+                    due += 100;
+                    if (key || next >= s.Count) steps = null;
+                    var (col, row) = (Console.CursorLeft, Console.CursorTop);
+                    Console.SetCursorPosition(0, top);
+                    Console.Out.Write(Sixel(p));
+                    Console.SetCursorPosition(col, row);
+                }
+                catch { steps = null; }
+            };
+        }
+        using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
+        if (sound is not null)   // the MIDI file carries the tempo of the music table itself; rendered to WAV in the background
+            mm.OnMusic = (midi, _) => { if (midi is null) sound.Stop("music", 0); else sound.Play("music", midi, 1, 1.0); };
         AnsiConsole.Clear();
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(mm, io); }
@@ -1136,6 +1170,7 @@ public class TerminalIO : IZMachineIO
     protected int _rowBeforeBreak = -1;
     protected virtual void AfterLineBreak()
     {
+        LineBreaks++;
         if (_marginLeft > 0 && _activeWindow == 0) try { Console.CursorLeft = _marginLeft; } catch { }   // left TADS banner
     }
 
@@ -1443,13 +1478,15 @@ public class TerminalIO : IZMachineIO
     public IReadOnlyList<string>? HistoryOverride { get; set; }
 
     /// <summary>Wartet per Polling auf eine Taste; bricht bei Cancel ab, ohne einen blockierenden ReadKey zu hinterlassen (der sonst die naechste Taste verschluckt).</summary>
-    private static ConsoleKeyInfo ReadKeyCancellable(CancellationToken ct)
+    private ConsoleKeyInfo ReadKeyCancellable(CancellationToken ct)
     {
         while (!Console.KeyAvailable)
         {
             ct.ThrowIfCancellationRequested();
+            KeyWait?.Invoke(false);
             Thread.Sleep(5);
         }
+        KeyWait?.Invoke(true);
         return Console.ReadKey(intercept: true);
     }
 
@@ -1611,6 +1648,12 @@ public class TerminalIO : IZMachineIO
 
     /// <summary>Sixel output is available (TADS banner pictures beside the text).</summary>
     public bool CellPictures { get; set; }
+
+    /// <summary>Line breaks written in the text so far: tells how far the screen scrolled since a picture.</summary>
+    public int LineBreaks { get; private set; }
+
+    /// <summary>Called about every 5 ms while waiting for a key (false) and once when one arrived (true), on the reading thread.</summary>
+    public Action<bool>? KeyWait { get; set; }
     private readonly Dictionary<string, string> _cellSixels = [];
 
     public void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name)

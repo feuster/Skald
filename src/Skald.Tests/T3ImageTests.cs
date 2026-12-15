@@ -457,7 +457,7 @@ public class T3ImageTests
     [InlineData("Get-Corn.t3", "screen reader")]
     [InlineData("According to Cain/cain.t3", "THE PROVOST")]
     [InlineData("Return to Ditch Day/ditch3.t3", "Thanks for playing")]
-    public void TadsMachine_PlaysThroughIzMachineIO_AsPlainText(string game, string expected)
+    public async Task TadsMachine_PlaysThroughIzMachineIO_AsPlainText(string game, string expected)
     {
         if (GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
         var io = new MockIO();
@@ -466,8 +466,8 @@ public class T3ImageTests
         var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
         var run = Task.Run(m.Step);   // MockIO answers "" forever once the lines run out: fail instead of hanging
-        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "TADS game did not end after quit:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
-        var step = run.Result;
+        Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(60))) == run, "TADS game did not end after quit:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        var step = await run;
         var text = io.Output;
         _out.WriteLine(step.IsOk ? "ended" : step.Error);
         _out.WriteLine("status: " + string.Join(" / ", io.StatusHistory.TakeLast(3)));
@@ -510,7 +510,7 @@ public class T3ImageTests
     }
 
     [Fact]
-    public void TadsMachine_UndoSaveRestoreRestart()
+    public async Task TadsMachine_UndoSaveRestoreRestart()
     {
         if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
         var io = new MockIO();
@@ -520,11 +520,12 @@ public class T3ImageTests
         var m = new TadsMachine(io, path, dir) { OnSavePrompt = _ => "slot 1", OnRestorePrompt = slots => slots[0] };
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
         var run = Task.Run(m.Step);
-        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
-        _out.WriteLine(run.Result.IsOk ? "ended" : run.Result.Error);
+        Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(60))) == run, "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        var result = await run;
+        _out.WriteLine(result.IsOk ? "ended" : result.Error);
         _out.WriteLine(string.Join(" / ", io.StatusHistory));
         _out.WriteLine(io.Output[^Math.Min(4000, io.Output.Length)..]);
-        Assert.True(run.Result.IsOk);
+        Assert.True(result.IsOk);
         Assert.Equal(["slot_1"], m.ListSlots());
         Assert.Contains("One turn undone", io.Output);
         Assert.Contains("Restored.", io.Output);
@@ -610,7 +611,7 @@ public class T3ImageTests
     }
 
     [Fact]
-    public void TadsMachine_Cain_SendsPicturesAndMusic()
+    public async Task TadsMachine_Cain_SendsPicturesAndMusic()
     {
         if (GameFile("According to Cain/cain.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
         var io = new MockIO();
@@ -625,7 +626,7 @@ public class T3ImageTests
         };
         Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
         var run = Task.Run(m.Step);
-        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(60))) == run, "did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
         _out.WriteLine(string.Join(", ", pictures));
         _out.WriteLine(string.Join(", ", sounds.Select(s => $"{s.Layer}:{s.Name}:{s.Repeats}")));
         Assert.Contains(pictures, p => p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));

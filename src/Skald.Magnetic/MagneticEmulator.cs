@@ -13,8 +13,8 @@
 //
 // Port notes: C pointers become (array, offset) pairs; the 68000 registers live big-endian in one
 // byte array (D0-D7 at 0, A0-A7 at 32), exactly as emu.c addresses them through read_l/write_l.
-// Animations (Magnetic Windows) are not ported yet: like a NO_ANIMATION build the static
-// (upper-case) picture is preferred. Music extraction is ported, playback is up to the host.
+// Animations (Magnetic Windows) are ported like the default build: the picture under its own name, its
+// frames composed over it step by step (AnimationSteps). Music extraction is ported, playback is up to the host.
 
 namespace Skald.Magnetic;
 
@@ -71,6 +71,16 @@ public sealed class MagneticEmulator
     byte[]? _snd; int _sndHSize;
     readonly byte[] _gfxBuf = new byte[MaxPictureSize];
     List<Hint>? _hints;
+
+    // ── animation (emu.c without NO_ANIMATION); offsets point into _gfx ──
+    const int MaxPositions = 20, MaxAnims = 200, MaxFrames = 20;
+    readonly record struct AnimFrame(int Data, int DataSize, int Width, int Height, int Mask);   // Mask -1 = none
+    readonly List<AnimFrame> _animFrames = [];
+    readonly List<(int X, int Y, int Number)>[] _posTable = Enumerable.Range(0, MaxPositions).Select(_ => new List<(int, int, int)>()).ToArray();
+    readonly (int Flag, int Count)[] _animTable = new (int, int)[MaxPositions];
+    int _posTableSize, _cmdTable, _cmdIndex = -1, _posTableIndex = -1, _posTableMax = -1, _nextTable = 1;   // next_table is never reset, as in emu.c
+    string _gfx2Name = "";
+    MagneticPicture? _animBase;
 
     sealed record Hint(int NodeType, List<string> Content, ushort[] Links, ushort Parent);
 
@@ -310,8 +320,11 @@ public sealed class MagneticEmulator
     MagneticPicture? Extract2(string name)
     {
         var g = _gfx!;
-        int pos = FindNameInHeader(name, true);   // static (no animation) version first
-        if (pos < 0) pos = FindNameInHeader(name, false);
+        _gfx2Name = name;
+        _posTableSize = 0;
+        _animBase = null;
+        int pos = FindNameInHeader(name, false);   // the picture under its own name, as an animation build does
+        if (pos < 0) pos = FindNameInHeader(name, true);
         if (pos < 0) return null;
         int off = (int)RL(g, _gfx2HdrOff + pos + 8);
         if (off == 0 || off + 48 > g.Length) return null;
@@ -320,7 +333,18 @@ public sealed class MagneticEmulator
         int dataSize = (int)RL2(g, off + 38);
         int w = RW2(g, off + 42), h = RW2(g, off + 44);
         if (h == 0 || w * h > MaxPictureSize) { Fatal("picture too large"); return null; }
-        int wbytes = dataSize / h, planeStep = wbytes / 4, data = off + 48;
+        var pic = new MagneticPicture(w, h, Planar(off + 48, w, h, dataSize / h), pal);
+        try { ReadAnimation(off + 48 + dataSize); }
+        catch (IndexOutOfRangeException) { _posTableSize = 0; }   // truncated animation data: show the picture without it
+        if (_posTableSize > 0) _animBase = pic;
+        return pic;
+    }
+
+    /// <summary>extract_frame: 4 bit planes, <paramref name="wbytes"/> bytes per line, one plane after the other.</summary>
+    byte[] Planar(int data, int w, int h, int wbytes)
+    {
+        var g = _gfx!;
+        int planeStep = wbytes / 4;
         var px = new byte[w * h];
         Span<int> v = stackalloc int[4];
         for (int y = 0; y < h; y++)
@@ -331,7 +355,142 @@ public sealed class MagneticEmulator
                 int bx = 7 - (x & 7);
                 px[y * w + x] = (byte)(((v[0] >> bx) & 1) | ((v[1] >> bx) & 1) << 1 | ((v[2] >> bx) & 1) << 2 | ((v[3] >> bx) & 1) << 3);
             }
-        return new MagneticPicture(w, h, px, pal);
+        return px;
+    }
+
+    /// <summary>The animation part of ms_extract2: frames (with masks), position tables and the command table after the picture.</summary>
+    void ReadAnimation(int anim)
+    {
+        var g = _gfx!;
+        if (g[anim] == 0xD0 && g[anim + 1] == 0x5E) return;   // no animation
+        int cur = anim + 6, frameCount = RW2(g, anim + 2);
+        if (frameCount > MaxAnims) { Fatal("animation frame array too short"); return; }
+        _animFrames.Clear();
+        for (int i = 0; i < frameCount; i++)
+        {
+            int size = (int)RL2(g, cur), fw = RW2(g, cur + 4), fh = RW2(g, cur + 6), data = cur + 10, mask = -1;
+            cur += size + 12;
+            if (RW2(g, cur - 2) == fw && RW2(g, cur) == fh) { mask = cur + 4; cur += RW2(g, cur + 2) + 6; }
+            _animFrames.Add(new AnimFrame(data, size, fw, fh, mask));
+        }
+        int tables = RW2(g, cur - 2);
+        if (tables > MaxPositions) { Fatal("animation position array too short"); return; }
+        for (int i = 0; i < tables; i++)
+        {
+            int count = RW2(g, cur + 2);
+            cur += 4;
+            if (count > MaxAnims) { Fatal("animation position array too short"); return; }
+            _posTable[i].Clear();
+            for (int j = 0; j < count; j++, cur += 8)
+                _posTable[i].Add(((short)RW2(g, cur), (short)RW2(g, cur + 2), (short)(RW2(g, cur + 4) - 1)));
+        }
+        _cmdTable = cur + 2;   // after the command count
+        Array.Fill(_animTable, (-1, -1));
+        _cmdIndex = 0;
+        _posTableIndex = _posTableMax = -1;
+        _posTableSize = tables;
+    }
+
+    /// <summary>ms_animate: the frames (position + frame number) of the next step, null when the animation has ended.</summary>
+    List<(int X, int Y, int Number)>? Animate()
+    {
+        if (_posTableSize == 0 || _cmdIndex < 0) return null;
+        var g = _gfx!;
+        while (true)
+        {
+            if (_posTableMax >= 0 && _posTableIndex < _posTableMax)
+            {
+                var step = new List<(int, int, int)>();
+                for (int i = 0; i < _posTableSize; i++)
+                {
+                    if (_animTable[i].Flag <= -1) continue;
+                    if (step.Count >= MaxFrames) { Fatal("returned animation array too short"); return null; }
+                    if (_animTable[i].Flag >= _posTable[i].Count) { _animTable[i].Flag = -1; continue; }   // guard: table shorter than the command says
+                    step.Add(_posTable[i][_animTable[i].Flag]);
+                    if (_animTable[i].Flag < _posTable[i].Count - 1) _animTable[i].Flag++;
+                    if (_animTable[i].Count > 0) _animTable[i].Count--;
+                    else _animTable[i].Flag = -1;
+                }
+                _posTableIndex++;
+                if (step.Count > 0) return step;
+            }
+            byte command = g[_cmdTable + _cmdIndex++];
+            _posTableMax = _posTableIndex = -1;
+            switch (command)
+            {
+                case 0x00: _cmdIndex = -1; return null;
+                case 0x01:
+                {
+                    int t = g[_cmdTable + _cmdIndex++];
+                    if (t - 1 is < 0 or >= MaxPositions) { Fatal("animation table too short"); return null; }
+                    _animTable[t - 1].Flag = g[_cmdTable + _cmdIndex++] - 1;
+                    _animTable[t - 1].Count = g[_cmdTable + _cmdIndex++] - 1;
+                    if (_gfx2Name == "catter")   // workaround for the Wonderland "catter" animation (v4_id is always 0)
+                    {
+                        if (_cmdIndex == 96) _animTable[t - 1].Count = 9;
+                        if (_cmdIndex is 108 or 156) _animTable[t - 1].Flag = -1;
+                    }
+                    break;
+                }
+                case 0x02:
+                    _posTableMax = g[_cmdTable + _cmdIndex++];
+                    _posTableIndex = 0;
+                    break;
+                case 0x03: _cmdIndex = -1; return null;      // stop (the repeat branch needs v4_id != 0, which emu.c never sets)
+                case 0x04: _cmdIndex += 3; return null;      // unknown command, not parsed
+                case 0x05:
+                {
+                    int t = _nextTable++;
+                    _cmdIndex++;
+                    if (t - 1 >= MaxPositions) { Fatal("animation table too short"); return null; }
+                    _animTable[t - 1] = (0, g[_cmdTable + _cmdIndex]);
+                    _posTableMax = g[_cmdTable + _cmdIndex];
+                    _posTableIndex = 0;
+                    _cmdIndex += 2;
+                    break;
+                }
+                default: Fatal("unknown animation command"); _cmdIndex = -1; return null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The animation of the picture last extracted, as whole pictures: one per ms_animate step (the reference shows one
+    /// every 100 ms), each the picture with that step's frames over it. Empty when the picture is not animated.
+    /// </summary>
+    public IReadOnlyList<MagneticPicture> AnimationSteps()
+    {
+        var steps = new List<MagneticPicture>();
+        if (_animBase is not { } bas) return steps;
+        var g = _gfx!;
+        var decoded = new Dictionary<int, byte[]>();
+        try
+        {
+            for (int n = 0; n < 1000 && Animate() is { } step; n++)   // shortcut: at most 1000 steps (100 s), real animations are far shorter
+            {
+                var px = (byte[])bas.Pixels.Clone();
+                foreach (var (x, y, number) in step)
+                {
+                    if (number < 0 || number >= _animFrames.Count) continue;
+                    var f = _animFrames[number];
+                    if (f.Height == 0) continue;
+                    if (!decoded.TryGetValue(number, out var fp)) decoded[number] = fp = Planar(f.Data, f.Width, f.Height, f.DataSize / f.Height);
+                    int maskBytes = (f.Width + 15) / 16 * 2;   // mask lines are padded to 16 pixels, MSB first, set bit = transparent
+                    for (int fy = 0; fy < f.Height; fy++)
+                        for (int fx = 0; fx < f.Width; fx++)
+                        {
+                            int px2 = x + fx, py = y + fy;
+                            if (px2 < 0 || py < 0 || px2 >= bas.Width || py >= bas.Height) continue;
+                            if (f.Mask >= 0 && (g[f.Mask + fy * maskBytes + fx / 8] >> (7 - (fx & 7)) & 1) != 0) continue;
+                            px[py * bas.Width + px2] = fp[fy * f.Width + fx];
+                        }
+                }
+                steps.Add(bas with { Pixels = px });
+            }
+        }
+        catch (IndexOutOfRangeException) { }   // truncated animation data: keep the steps so far
+        _animBase = null;
+        return steps;
     }
 
     static string CString(byte[] b, int o)

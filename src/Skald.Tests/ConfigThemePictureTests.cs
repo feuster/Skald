@@ -90,7 +90,12 @@ public sealed class ConfigThemePictureTests : IDisposable
     public void Config_BrokenJson_GivesDefaults()
     {
         File.WriteAllText(Path.Combine(_dir, "config.json"), "{ \"theme\": ");
-        Assert.Equal("default", ConfigLoader.Load(_dir).Theme);
+        var stderr = Console.Error;
+        using var err = new StringWriter();
+        Console.SetError(err);   // the expected error message is checked here instead of landing in the test log
+        try { Assert.Equal("default", ConfigLoader.Load(_dir).Theme); }
+        finally { Console.SetError(stderr); }
+        Assert.Contains("config.json error", err.ToString());
     }
 
     // ── Magnetic pictures ───────────────────────────────────────────────────

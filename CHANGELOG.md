@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - TADS 3 screen: banners (status line, side and bottom banners, text grids; pictures in banners on every side), HTML subset in the main window (styles, colours, links, tables, `<img>`), external resource bundles `.3r0`-`.3r9`
 - TADS 3 sound: Ogg Vorbis, WAV and MP3 in layers (terminal and browser); per-layer queues like HTML TADS (`sequence` replace/random/cycle, `interrupt`, `cancel`), fade-in/fade-out and crossfades (terminal: Windows only)
 - TADS 3 library support: BigNumber, ByteArray, CharacterSet, File (only inside `SAVE`), regular expressions, GrammarProd, catchable run-time errors, special files `LibraryDefaultsFile`/`WebUIPrefsFile`, indexed dictionary lookups. Not yet: MIDI, `<body>` colours, styles in data tables, real-time input timeouts, source locations in stack traces (needs debug builds)
+- Magnetic Scrolls: animations of the Magnetic Windows editions (Wonderland, Corruption, Fish!, Guild of Thieves; 100 ms per step, played once like Magnetic): web in the background, terminal redrawn in place while the game waits for input (a key shows the last step)
+- Magnetic Scrolls: Wonderland music (`.snd`, MIDI) rendered to WAV by a small built-in synth (one timbre, percussion as noise) and played in terminal and browser; TADS MIDI resources play through it in the terminal too
 - Animated Skald banner in the README, above the web game carousel and in the web About dialog
 - Settings and About buttons on the web game carousel
 

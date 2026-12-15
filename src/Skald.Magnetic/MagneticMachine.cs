@@ -45,6 +45,12 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
     /// <summary>Called with each newly shown picture (not again for the same picture).</summary>
     public Action<MagneticPicture>? OnPicture { get; set; }
 
+    /// <summary>Right after <see cref="OnPicture"/> for an animated picture (Magnetic Windows): the steps, one per 100 ms, played once.</summary>
+    public Action<IReadOnlyList<MagneticPicture>>? OnAnimation { get; set; }
+
+    /// <summary>Music (Standard MIDI File and the tempo in BPM from the music table) to play once; null = stop.</summary>
+    public Action<byte[]?, int>? OnMusic { get; set; }
+
     public MagneticMachine(IZMachineIO io, string storyPath, string savePath)
     {
         _io = io;
@@ -202,7 +208,10 @@ public sealed class MagneticMachine : MachinePluginBase, IMagneticHost
         _lastPicture = key;
         Flush();
         OnPicture(pic);
+        if (OnAnimation is not null && _emu.AnimationSteps() is { Count: > 0 } steps) OnAnimation(steps);
     }
+
+    public void PlayMusic(byte[]? midi, int tempo) => OnMusic?.Invoke(midi, tempo);
 
     string? SaveFileFor(string? name, bool restore)
     {
@@ -268,6 +277,40 @@ public static class MagneticPictureExtensions
                 px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255;
             }
         return px;
+    }
+
+    /// <summary>8-bit palette PNG (much smaller than <see cref="ToBmp"/>: the web client gets every animation step as one).</summary>
+    public static byte[] ToPng(this MagneticPicture p)
+    {
+        var raw = new byte[(p.Width + 1) * p.Height];   // filter byte 0 before each row
+        for (int y = 0; y < p.Height; y++) Array.Copy(p.Pixels, y * p.Width, raw, y * (p.Width + 1) + 1, p.Width);
+        var z = new MemoryStream();
+        using (var zs = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.Fastest, true)) zs.Write(raw);
+        var plte = new byte[48];
+        for (int i = 0; i < 16; i++) (plte[i * 3], plte[i * 3 + 1], plte[i * 3 + 2]) = Rgb(p.Palette[i]);
+        var ihdr = new byte[13];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr, p.Width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), p.Height);
+        ihdr[8] = 8; ihdr[9] = 3;   // 8 bits, palette
+        var png = new MemoryStream();
+        png.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10]);
+        void Chunk(string type, byte[] data)
+        {
+            var b = new byte[12 + data.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(b, data.Length);
+            System.Text.Encoding.ASCII.GetBytes(type, b.AsSpan(4));
+            data.CopyTo(b, 8);
+            uint crc = 0xFFFFFFFF;
+            for (int i = 4; i < 8 + data.Length; i++)
+            {
+                crc ^= b[i];
+                for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320 & (uint)-(int)(crc & 1));
+            }
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(8 + data.Length), ~crc);
+            png.Write(b);
+        }
+        Chunk("IHDR", ihdr); Chunk("PLTE", plte); Chunk("IDAT", z.ToArray()); Chunk("IEND", []);
+        return png.ToArray();
     }
 
     /// <summary>8-bit palette BMP (browsers show it in an &lt;img&gt;).</summary>

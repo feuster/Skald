@@ -15,6 +15,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(GfxInitMessage),       "gfx-init")]
 [JsonDerivedType(typeof(GfxOpsMessage),        "gfx")]
 [JsonDerivedType(typeof(PictureMessage),       "picture")]
+[JsonDerivedType(typeof(AnimationMessage),     "animation")]
 [JsonDerivedType(typeof(UpperWindowMessage),   "upper-window")]
 [JsonDerivedType(typeof(SoundMessage),         "sound")]
 [JsonDerivedType(typeof(BannerPanelsMessage),  "banner-panels")]
@@ -69,6 +70,9 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 /// <summary>Inline picture in the text flow (Magnetic Scrolls, TADS), Src = data URL. <c>Center</c>: centred (TADS &lt;center&gt;);
 /// <c>Natural</c>: natural size (TADS) instead of the fixed width of Magnetic pictures.</summary>
 public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false) : ServerMessage;
+
+/// <summary>Animation of the last inline picture (Magnetic Windows): data URLs of its steps, shown one per 100 ms, once.</summary>
+public sealed record AnimationMessage(string[] Frames) : ServerMessage;
 
 /// <summary>Sound effect played in the browser (HTML5 Audio). <c>Src</c> = WAV data URL, sent only the first time a number is
 /// played (the client keeps it); Volume 0..1; Repeats 255 = forever; Stop = stop this number. Numbers 1/2 without Src = beeps.

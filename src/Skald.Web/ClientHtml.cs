@@ -584,6 +584,7 @@ setInterval(() => {
     if (a.stopAt && now - a.stopAt >= a.stopLen * 1000) { a.left = 0; a.pause(); a.stopAt = 0; }
   }
 }, 50);
+let animTimer = 0;   // Magnetic Windows animation of the last picture
 function playSound(m) {
   let a = sounds[m.number];
   if (m.stop) {
@@ -612,7 +613,8 @@ function handleMsg(m) {
     case 'input-request': gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
-    case 'picture':      { const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
+    case 'animation':    { const im=out.querySelector('img.inline-pic:last-of-type'); clearInterval(animTimer); if (!im) break; let k=0; animTimer=setInterval(()=>{ if (k>=m.frames.length) { clearInterval(animTimer); return; } im.src=m.frames[k++]; },100); break; }
+    case 'picture':      { clearInterval(animTimer); const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
     case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[], m.pictures||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;

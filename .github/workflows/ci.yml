@@ -39,7 +39,7 @@ jobs:
       - name: Build
         run: dotnet build Skald.sln -c Release
       - name: Test
-        # src/Skald.Tests/test.runsettings applies automatically (run max. 20 min, hang 5 min)
+        # src/Skald.Tests/test.runsettings applies automatically (run max. 20 min)
         run: dotnet test Skald.sln -c Release --no-build --logger trx --results-directory TestResults
       - name: Upload test results
         if: failure()

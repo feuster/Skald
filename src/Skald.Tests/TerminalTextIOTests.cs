@@ -13,9 +13,16 @@ public sealed class TerminalTextIOTests : IDisposable
     private readonly TextWriter _stdout = Console.Out;
     private readonly StringWriter _raw = new();
 
-    public TerminalTextIOTests() => Console.SetOut(_raw);
+    private readonly Spectre.Console.IAnsiConsole _ansi = Spectre.Console.AnsiConsole.Console;
 
-    public void Dispose() { Console.SetOut(_stdout); _raw.Dispose(); }
+    // Styled text goes through Spectre, whose console still holds the real stdout -> swap it too.
+    public TerminalTextIOTests()
+    {
+        Console.SetOut(_raw);
+        Spectre.Console.AnsiConsole.Console = new Spectre.Console.Testing.TestConsole();
+    }
+
+    public void Dispose() { Spectre.Console.AnsiConsole.Console = _ansi; Console.SetOut(_stdout); _raw.Dispose(); }
 
     private sealed class FixedWidthIO : TerminalIO
     {

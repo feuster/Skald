@@ -165,6 +165,30 @@ public sealed class MagneticWalkthroughTests
     }
 
     [Fact]
+    public void Magnetic_Windows_AnimatedPicture_GivesStepsWithFramesOverThePicture()
+    {
+        if (GameFile("wonderall/wonder.mag") is null) { _out.WriteLine("SKIP"); return; }
+        // pear grove (east of the river bank) is animated: 45 steps, each the picture with that step's frames over it
+        var io = new MockIO();
+        io.EnqueueLine("e");
+        var mm = new MagneticMachine(io, GameFile("wonderall/wonder.mag")!, Path.GetTempPath());
+        var pics = new List<MagneticPicture>();
+        var anims = new List<IReadOnlyList<MagneticPicture>>();
+        mm.OnPicture = pics.Add;
+        mm.OnAnimation = anims.Add;
+        Assert.True(mm.Boot(File.ReadAllBytes(GameFile("wonderall/wonder.mag")!)).IsOk);
+        for (int i = 0; i < 50 && mm.Step().Value; i++) ;
+        Assert.Equal(2, pics.Count);   // river bank, pear grove
+        var grove = Assert.Single(anims);
+        Assert.Equal(45, grove.Count);
+        Assert.All(grove, s => Assert.Equal((pics[1].Width, pics[1].Height), (s.Width, s.Height)));
+        Assert.Contains(grove, s => !s.Pixels.AsSpan().SequenceEqual(pics[1].Pixels));
+        var png = Skald.Sound.PngDecoder.Decode(grove[^1].ToPng());   // the web client gets the steps as PNG
+        Assert.NotNull(png);
+        Assert.Equal(grove[^1].ToRgba(), png.Pixels);
+    }
+
+    [Fact]
     public void Magnetic_Restart_AfterInput_ShowsIntroAgain()
     {
         if (GameFile("pawnall/pawn.mag") is null) { _out.WriteLine("SKIP"); return; }
