@@ -29,7 +29,7 @@ public sealed partial class T3Vm
             (_, _) => Arg(IntOf(NArg(0)) - 1),                   // getArg
             (_, n) => NextObj(-1, n, 0),                         // firstObj
             (_, n) => NextObj(NArg(0).N, n, 1),                  // nextObj
-            (_, _) => { Random = new Random(); return Val.Nil; },   // randomize
+            (_, _) => { Random = FixedSeed is { } s ? new Random(s) : new Random(); return Val.Nil; },   // randomize
             (_, n) => Rand(n),                                   // rand
             (_, _) => NewStr(ToText(NArg(0))),                   // toString
             (_, n) => ToInteger(NArg(0), ArgInt(1, n, 10)),     // toInteger
@@ -131,7 +131,7 @@ public sealed partial class T3Vm
     /// <summary>Reads a command line from the host; null (no host or end of input) ends the program.</summary>
     public Func<string?>? Input;
 
-    string? ReadLine() => Input?.Invoke() ?? throw new T3EndOfInputException();
+    string? ReadLine() { CollectGarbage(); _stepsAtInput = Steps; return Input?.Invoke() ?? throw new T3EndOfInputException(); }
     /// <summary>Reads one key from the host ("\n" for Enter); null ends the program. Unset: first character of a line.</summary>
     public Func<string?>? InputKey;
     /// <summary>Status line changed: left text (written in status mode), right text (statusRight).</summary>
@@ -193,6 +193,9 @@ public sealed partial class T3Vm
 
     /// <summary>Random source; tests may replace it with a seeded one.</summary>
     public Random Random { get; set; } = new(1);
+
+    /// <summary>Seed for reproducible runs (SKALD_RANDOM_SEED): randomize() then starts this sequence again instead of using the clock.</summary>
+    public int? FixedSeed { get; set; }
 
     /// <summary>rand(n): 0..n-1; rand(list): random element; rand(a, b, ...): one of the arguments.</summary>
     Val Rand(int argc)

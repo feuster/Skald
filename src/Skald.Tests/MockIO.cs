@@ -78,12 +78,16 @@ public sealed class MockIO : IGraphicIO
     public WindowLayout[]? LastWindowLayout { get; private set; }
     public void ApplyWindowLayout(WindowLayout[] windows) => LastWindowLayout = windows;
 
+    /// <summary>Diagnostic dumps: each line read is also written to the output as "[> line]".</summary>
+    public bool EchoInput { get; set; }
+
     public Task<Result<string>> ReadLineAsync(
-        int maxChars, int timeoutMs = 0, CancellationToken ct = default) =>
-        Task.FromResult(
-            _inputLines.TryDequeue(out var line)
-                ? Result<string>.Ok(line)
-                : Result<string>.Ok(string.Empty));
+        int maxChars, int timeoutMs = 0, CancellationToken ct = default)
+    {
+        var line = _inputLines.TryDequeue(out var l) ? l : string.Empty;
+        if (EchoInput) PrintedLines.Add($"\n[> {line}]\n");
+        return Task.FromResult(Result<string>.Ok(line));
+    }
 
     public Task<Result<char>> ReadCharAsync(
         int timeoutMs = 0, CancellationToken ct = default) =>

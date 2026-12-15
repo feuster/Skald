@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 namespace Skald.Tads;
 
@@ -222,6 +223,8 @@ public sealed partial class T3Vm
             case 5:   // toUnicode(index?)
                 return argc > 0 ? (IntOf(NArg(0)) is var n && n >= 1 && n <= s.Length ? Val.Int(s[n - 1]) : Val.Nil)
                                 : NewList(s.Select(c => Val.Int(c)).ToList());
+            case 6: return NewStr(Htmlify(s, ArgInt(0, argc, 0)));
+            case 14: return NewStr(SpecialsToText(s));   // specialsToText(stateObj?)
             case 7: return Val.Bool(s.StartsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
             case 8: return Val.Bool(s.EndsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
             case 9: return NewObj(NewByteArray([NewStr(s), argc > 0 ? NArg(0) : Val.Nil]));   // mapToByteArray(charset?)
@@ -254,6 +257,97 @@ public sealed partial class T3Vm
             }
             default: return null;
         }
+    }
+
+    /// <summary>String.htmlify(flags): &amp; &lt; &gt; as entities; flag 1 = a space after whitespace becomes &amp;nbsp;,
+    /// 2 = newlines become &lt;br&gt;, 4 = tabs become &lt;tab&gt;.</summary>
+    internal static string Htmlify(string s, int flags)
+    {
+        const char LS = (char)0x2028;   // Unicode line separator, counts as newline
+        var sb = new StringBuilder(s.Length);
+        var prevSpace = false;
+        foreach (var c in s)
+        {
+            var space = c is ' ' or '\t' or '\n' or LS;
+            sb.Append(c switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                ' ' when prevSpace && (flags & 1) != 0 => "&nbsp;",
+                '\n' or LS when (flags & 2) != 0 => "<br>",
+                '\t' when (flags & 4) != 0 => "<tab>",
+                _ => c.ToString(),
+            });
+            prevSpace = space;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>String.specialsToText: output-ready plain text. Tags go (br, p and block tags become line breaks, q becomes quotes),
+    /// entities are decoded, runs of spaces collapse, and the TADS specials \n \b \^ \v and quoted space take effect.
+    /// shortcut: the optional state object (continuing over several calls) is ignored; add it if a game splits text across calls.</summary>
+    internal static string SpecialsToText(string s)
+    {
+        var o = new StringBuilder(s.Length);
+        bool inLine = false, caps = false, nocaps = false, space = false, qspace = false, inner = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var ch = s[i];
+            // a pending space comes out before the next character, whatever it is (also before a tag or entity)
+            if (space) { if (ch != '\u0015') o.Append(' '); space = false; }
+            else if (qspace) { if (ch == ' ') continue; o.Append(' '); qspace = false; }
+            if (ch == '<' && s.IndexOf('>', i) is var end and > 0)
+            {
+                var tag = s[(i + 1)..end].Trim();
+                i = end;
+                var isEnd = tag.StartsWith('/');
+                var name = tag.TrimStart('/').Split(' ', '\t', '\n')[0].ToLowerInvariant();
+                switch (name)
+                {
+                    case "q":   // nested quotes alternate between double and single
+                        if (isEnd) inner = !inner;
+                        o.Append(inner ? '\'' : '"');
+                        if (!isEnd) inner = !inner;
+                        inLine = true; break;
+                    case "br":
+                        var h = Regex.Match(tag, @"height\s*=\s*['""]?(\d+)", RegexOptions.IgnoreCase);
+                        var n = h.Success ? int.Parse(h.Groups[1].Value) + (inLine ? 1 : 0) : 1;
+                        o.Append('\n', n); inLine = false; break;
+                    case "p": o.Append(inLine ? "\n\n" : "\n"); inLine = false; break;
+                    case "div" or "center" or "table" or "td" or "th" or "caption": o.Append('\n'); inLine = false; break;
+                }
+                continue;
+            }
+            if (ch == '&' && s.IndexOf(';', i) is var semi and > 0 && semi - i <= 11)
+            {
+                var ent = s[(i + 1)..semi];
+                i = semi;
+                o.Append(ent.ToLowerInvariant() switch
+                {
+                    ['#', .. var num] when int.TryParse(num, out var cp) => char.ConvertFromUtf32(cp),
+                    "nbsp" => " ", "gt" => ">", "lt" => "<", "amp" => "&",
+                    "ldquo" or "rdquo" or "quot" => "\"", "lsquo" or "rsquo" => "'",
+                    _ => ent,
+                });
+                inLine = true;
+                continue;
+            }
+            switch (ch)
+            {
+                case '\n': if (inLine) o.Append('\n'); inLine = false; caps = nocaps = false; break;
+                case '\u000B': o.Append(inLine ? "\n\n" : "\n"); inLine = false; caps = nocaps = false; break;   // \b: blank line
+                case '\u000F': caps = true; nocaps = false; break;     // \^
+                case '\u000E': nocaps = true; caps = false; break;     // \v
+                case '\u0015': qspace = true; break;                   // quoted space
+                case ' ': space = true; break;
+                default:
+                    o.Append(caps ? char.ToUpperInvariant(ch) : nocaps ? char.ToLowerInvariant(ch) : ch);
+                    caps = nocaps = false; inLine = true;
+                    break;
+            }
+        }
+        return o.ToString();
     }
 
     // ── List / Vector (shared read-only operations) ──────────────────────
@@ -298,15 +392,33 @@ public sealed partial class T3Vm
         return r;
     }
 
-    /// <summary>sort(descending = nil, comparator?), stable.</summary>
+    /// <summary>sort(descending = nil, comparator?). Not stable, on purpose: the same quicksort as the reference (last element
+    /// as pivot), so equal elements end up in the same order. adv3 picks among equally ranked parser readings by this order.</summary>
     List<Val> Sorted(List<Val> l, int argc)
     {
         var desc = argc > 0 && NArg(0).IsTrue;
         var cmp = argc > 1 ? NArg(1) : Val.Nil;
-        Comparison<Val> c = cmp.T == T3Type.Nil ? Cmp : (x, y) => IntOf(CallFn(cmp, x, y));
-        var keyed = l.Select((v, i) => (v, i)).ToList();
-        keyed.Sort((a, b) => { var r = desc ? c(b.v, a.v) : c(a.v, b.v); return r != 0 ? r : a.i.CompareTo(b.i); });
-        return keyed.Select(k => k.v).ToList();
+        var a = l.ToList();
+        int C(int x, int y) { var r = cmp.T == T3Type.Nil ? Cmp(a[x], a[y]) : IntOf(CallFn(cmp, a[x], a[y])); return desc ? -r : r; }
+        void Swap(int x, int y) => (a[x], a[y]) = (a[y], a[x]);
+        void Sort(int lo, int hi)
+        {
+            if (hi <= lo) return;
+            int i = lo - 1, j = hi, pivot = hi;
+            do
+            {
+                do i++; while (i != hi && C(i, pivot) < 0);
+                do j--; while (j != lo && C(j, pivot) > 0);
+                Swap(i, j);
+                if (pivot == i) pivot = j; else if (pivot == j) pivot = i;
+            } while (j > i);
+            Swap(i, j);
+            Swap(i, hi);
+            if (i > lo) Sort(lo, i - 1);
+            if (i < hi) Sort(i + 1, hi);
+        }
+        Sort(0, a.Count - 1);
+        return a;
     }
 
     static readonly string[] ListNames =

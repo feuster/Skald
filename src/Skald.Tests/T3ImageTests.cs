@@ -282,6 +282,20 @@ public class T3ImageTests
         Assert.Equal("", Row(vm.ComposeBanners().Cells, 0).Trim());
     }
 
+    [Theory]
+    [InlineData("a<b & c>d", 0, "a&lt;b &amp; c&gt;d")]
+    [InlineData("a  b\nc\td", 0, "a  b\nc\td")]
+    [InlineData("a  b\nc\td", 7, "a &nbsp;b<br>c<tab>d")]
+    public void String_Htmlify(string s, int flags, string expected) => Assert.Equal(expected, T3Vm.Htmlify(s, flags));
+
+    [Theory]
+    [InlineData("Hello  <b>world</b>&amp;more ", "Hello  world&more")]   // like the reference: spaces kept, a trailing one dropped
+    [InlineData("one<br>two<p>three", "one\ntwo\n\nthree")]
+    [InlineData("<q>a <q>b</q></q>", "\"a 'b'\"")]
+    [InlineData("\u000Fhello \u000EWORLD", "Hello wORLD")]
+    [InlineData("x&#65;&nbsp;y", "xA y")]
+    public void String_SpecialsToText(string s, string expected) => Assert.Equal(expected, T3Vm.SpecialsToText(s));
+
     [Fact]
     public void CharacterSet_MethodsAndUseInByteArrayAndString()
     {
@@ -402,6 +416,30 @@ public class T3ImageTests
         Assert.True(vm.Steps > 0);
     }
 
+    /// <summary>
+    /// Diagnostic: plays a TADS game headless through TadsMachine. Env TADS_GAME = path below GAME/TADS, TADS_CMDS = file with one
+    /// command per line ('#' = comment), TADS_KEYS = keys for single-key prompts, TADS_OUT = transcript ("[> cmd]" marks each input),
+    /// TADS_TIMEOUT = seconds (default 120; MockIO answers "" forever once the commands run out).
+    /// </summary>
+    [Fact]
+    public async Task TadsMachine_Dump()
+    {
+        if (Environment.GetEnvironmentVariable("TADS_GAME") is not { } game || GameFile(game) is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO { EchoInput = true };
+        if (Environment.GetEnvironmentVariable("TADS_CMDS") is { } cmds)
+            foreach (var l in File.ReadAllLines(cmds)) if (!l.StartsWith('#')) io.EnqueueLine(l.Trim());
+        foreach (var c in Environment.GetEnvironmentVariable("TADS_KEYS") ?? "") io.EnqueueChar(c);
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName) { OnSavePrompt = _ => "dump", OnRestorePrompt = s => s.FirstOrDefault() };
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);
+        var secs = int.TryParse(Environment.GetEnvironmentVariable("TADS_TIMEOUT"), out var t) ? t : 120;
+        var ended = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(secs))) == run;
+        var result = !ended ? "timeout (commands used up?)" : await run is { IsOk: true } ? "ended" : "error: " + (await run).Error;
+        var dump = $"{result}\nstatus: {string.Join(" / ", io.StatusHistory.TakeLast(3))}\n\n{io.Output}";
+        if (Environment.GetEnvironmentVariable("TADS_OUT") is { Length: > 0 } outFile) File.WriteAllText(outFile, dump);
+        _out.WriteLine(dump[..Math.Min(2000, dump.Length)]);
+    }
+
     /// <summary>Space Shooter draws everything in banners: the composed banner area must show text after a few key events.
     /// Env TADS_KEYS (keys separated by ',', "_" = timeout) and TADS_OUT (file) dump every frame for diagnosis.</summary>
     [Fact]
@@ -444,6 +482,8 @@ public class T3ImageTests
     [InlineData("[]-^]+", "a]^-b", "]^-")]
     [InlineData("<langle>b<rangle>", "a<b>c", "<b>")]
     [InlineData("<nocase>ABC", "xabcx", "abc")]
+    [InlineData("([`'\"](.*)", "say 'hi", "'hi")]   // Contentment: the open group closes at the end, like the reference
+    [InlineData("a)b", "xa)bab", "ab")]              // a ')' without an open group is ignored
     public void Rex_TranslatesTadsSyntax(string tads, string subject, string expected)
     {
         var ic = false;
@@ -451,6 +491,29 @@ public class T3ImageTests
         var m = System.Text.RegularExpressions.Regex.Match(subject, net,
             ic ? System.Text.RegularExpressions.RegexOptions.IgnoreCase : 0);
         Assert.Equal(expected, m.Value);
+    }
+
+    /// <summary>The Elysium Enigma (adv3 of 2007): anonymous functions get themselves as self (old protocol), parse tree objects run
+    /// their constructor, String.htmlify. Before, the game stopped at the start and every command with a possibly missing object
+    /// ("enter x", "show her x") gave "[Runtime error: property ... of Nil]". Expected texts are QTads's answers.</summary>
+    [Fact]
+    public async Task TadsMachine_Elysium_ParserCommandsLikeTheReference()
+    {
+        if (GameFile("The Elysium Enigma/Elysium.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO();
+        foreach (var l in new[] { "enter xyzzy", "enter shuttle", "type hello", "show her the shuttle", "quit", "y" }) io.EnqueueLine(l);
+        io.EnqueueChar(' ');   // "press any other key to start"
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);
+        Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(60))) == run, "Elysium did not end:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        Assert.True((await run).IsOk, (await run).Error);
+        var text = io.Output;
+        Assert.DoesNotContain("Runtime error", text);
+        Assert.Contains("You see no xyzzy here.", text);
+        Assert.Contains("You’re already in the shuttle.", text);
+        Assert.Contains("What do you want to type that on?", text);
+        Assert.Contains("The pilot glances at the shuttle", text);
     }
 
     [Theory]

@@ -110,7 +110,7 @@ T3 specification, MIT). TADS 2 games (`.gam`) are not supported.
 | `<name>.t3` | story file with its pictures and sounds (required) |
 | `<name>.3r0` … `.3r9` | external resource bundles (only if the game comes with them) |
 
-Tested: According to Cain, Return to Ditch Day, Get Corn, Space Shooter.
+Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elysium Enigma, Get Corn, Space Shooter.
 - **Screen:** banners (status line with room and exits, side pictures, text grids) and the HTML subset of the
   games: bold/italic, colours, tables, pictures (`<img>`) and links (clickable in the browser).
 - **Sound:** Ogg Vorbis, WAV and MP3 in layers (music, ambience, effects) with the game's queueing, fades
@@ -118,7 +118,7 @@ Tested: According to Cain, Return to Ditch Day, Get Corn, Space Shooter.
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.t3sav`
   (Skald's own format, not compatible with other TADS interpreters). UNDO and RESTART are the game's own;
   the web restart button types RESTART.
-- **Not yet:** MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
+- **Not yet:** WebUI games (they need the `tads-net` web server, e.g. the WebUI edition of The Elysium Enigma), MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop

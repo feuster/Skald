@@ -90,7 +90,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             InputFile = PickFile,
             ImageId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(storyData)),
         };
-        if (int.TryParse(Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED"), out var seed) && seed != 0) _vm.Random = new Random(seed);
+        if (int.TryParse(Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED"), out var seed) && seed != 0) { _vm.Random = new Random(seed); _vm.FixedSeed = seed; }
         SetScreenSize();
         io.SplitWindow(1);
         return Result.Ok();

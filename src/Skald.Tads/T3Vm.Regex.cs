@@ -31,6 +31,7 @@ public sealed partial class T3Vm
     public static string TranslateRex(string p, ref bool ignoreCase)
     {
         var o = new StringBuilder();
+        var depth = 0;
         for (var i = 0; i < p.Length; i++)
         {
             var c = p[i];
@@ -78,10 +79,13 @@ public sealed partial class T3Vm
                 }
                 case '$': o.Append(@"\z"); break;
                 case '\\' or '#' or ' ': o.Append(Regex.Escape(c.ToString())); break;
+                // like the reference: a ')' without an open group is ignored, open groups close at the end of the pattern
+                case '(': depth++; o.Append(c); break;
+                case ')': if (depth > 0) { depth--; o.Append(c); } break;
                 default: o.Append(c); break;
             }
         }
-        return o.ToString();
+        return o.Append(')', depth).ToString();
     }
 
     static string EscClass(char c) => c is '\\' or ']' or '[' or '^' or '-' ? "\\" + c : c.ToString();

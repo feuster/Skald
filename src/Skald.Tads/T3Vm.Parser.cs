@@ -476,12 +476,35 @@ public sealed partial class T3Vm
         public required List<int> TokTypes;             // token type enum (element 2) or 0
         public required List<HashSet<ushort>> Speech;   // parts of speech of each token
         public required T3DictObj? Dict;
-        public int MaxBad;
-        public readonly Dictionary<(int, int), List<(PNode Node, int End, bool Star)>?> Memo = [];
+        public readonly Stack<PState> Work = [];        // states to continue; the newest first
+        public readonly List<PState> Bad = [];          // states of alternatives with badness, put aside (newest first)
+        public readonly List<(PNode Node, int End)> Success = [];   // complete matches, the newest first
+        public readonly Dictionary<(string, int), Val> Lits = [];   // literal match result per token position
+    }
+
+    /// <summary>An alternative being matched: the slots matched so far and the state it reports to when complete.
+    /// Each state owns its chain of enclosing states (copied when a production has more than one alternative).</summary>
+    sealed class PState
+    {
+        public required T3GramAlt Alt;
+        public required int Prod;
+        public required (ushort Prop, PNode Node)[] Slots;
+        public int AltPos, TokPos;
+        public bool Star, HasCirc;
+        public ushort SubProp;   // slot property of the sub-production being matched
+        public PState? Enc;
+
+        public PState Clone() => new()
+        {
+            Alt = Alt, Prod = Prod, Slots = ((ushort, PNode)[])Slots.Clone(), AltPos = AltPos, TokPos = TokPos,
+            Star = Star, HasCirc = HasCirc, SubProp = SubProp, Enc = Enc?.Clone(),
+        };
     }
 
     /// <summary>parseTokens(tokenList, dict): all ways the whole token list (or up to a '*') matches this production.
-    /// Alternatives with badness are tried only when nothing matched without them, lowest badness first.</summary>
+    /// Works like the reference, because adv3 picks among equally ranked readings by the order of this list: a stack of
+    /// states (the newest first); alternatives with badness wait aside and are only continued, lowest badness first, when
+    /// nothing else is left and nothing has matched yet.</summary>
     Val ParseTokens(int self)
     {
         var tokList = NArg(0);
@@ -498,72 +521,114 @@ public sealed partial class T3Vm
             if (dict is not null && Str(v) is { } w) foreach (var e in DictLookup(dict, w)) sp.Add(e.Prop);
             ctx.Speech.Add(sp);
         }
-        var n = toks.Count;
-        var levels = _objs.Values.OfType<T3GramObj>().SelectMany(g => g.Alts).Select(a => a.Badness).Where(b => b > 0).Distinct().Order().Prepend(0);
-        List<(PNode Node, int End, bool Star)> hits = [];
-        foreach (var level in levels)
+        EnqueueAlts(self, 0, null, null, ctx);
+        while (true)
         {
-            ctx.MaxBad = level;
-            ctx.Memo.Clear();
-            hits = ParseProd(self, 0, ctx).Where(r => r.End == n || r.Star).ToList();
-            if (hits.Count > 0) break;
+            if (ctx.Work.Count == 0 && ctx.Success.Count == 0 && ctx.Bad.Count > 0)
+            {
+                var min = ctx.Bad.Min(s => s.Alt.Badness);
+                foreach (var s in ctx.Bad.Where(s => s.Alt.Badness == min).ToList()) { ctx.Bad.Remove(s); ctx.Work.Push(s); }
+            }
+            if (ctx.Work.Count == 0) break;
+            Continue(ctx.Work.Pop(), ctx);
         }
         var result = new List<Val>();
-        foreach (var h in hits)
+        foreach (var (node, end) in ctx.Success)
         {
-            var matchList = Enumerable.Repeat(Val.Nil, h.End).ToList();   // filled while building: comparator result per literal token
-            result.Add(BuildTree(h.Node, tokList, NewList(matchList), matchList, ctx, out _, out _));
+            var matchList = Enumerable.Repeat(Val.Nil, end).ToList();   // filled while building: comparator result per literal token
+            result.Add(BuildTree(node, tokList, NewList(matchList), matchList, ctx, out _, out _));
         }
         return NewList(result);
     }
 
-    List<(PNode Node, int End, bool Star)> ParseProd(int prod, int start, ParseCtx ctx)
+    /// <summary>Starts a state for each alternative of a production that can still match from <paramref name="start"/>.
+    /// With <paramref name="circ"/> only the left-recursive alternatives (A := A x), their first slot being that match.</summary>
+    void EnqueueAlts(int prod, int start, PState? enc, PNode? circ, ParseCtx ctx)
     {
-        if (ctx.Memo.TryGetValue((prod, start), out var memo)) return memo ?? [];   // null = in progress (indirect recursion)
-        ctx.Memo[(prod, start)] = null;
         var g = Get(Val.Obj(prod)) as T3GramObj ?? throw Fatal($"grammar production required, got {Describe(Val.Obj(prod))}");
-        var res = new List<(PNode, int, bool)>();
-        bool Circular(T3GramAlt a) => a.Toks.Length > 0 && a.Toks[0].Type == 1 && a.Toks[0].Prod == prod;
+        bool IsCirc(T3GramAlt a) => a.Toks.Length > 0 && a.Toks[0].Type == 1 && a.Toks[0].Prod == prod;
+        var hasCirc = g.Alts.Any(IsCirc);
+        var clone = circ is not null;
         foreach (var a in g.Alts)
-            if (a.Badness <= ctx.MaxBad && !Circular(a)) MatchSeq(a, 0, start, false, [], ctx, res);
-        // left recursion: each match of this production may start a circular alternative (A := A x)
-        for (var i = 0; i < res.Count; i++)
-            foreach (var a in g.Alts)
-                if (a.Badness <= ctx.MaxBad && Circular(a))
-                    MatchSeq(a, 1, res[i].Item2, res[i].Item3, [(a.Toks[0].Prop, res[i].Item1)], ctx, res);
-        ctx.Memo[(prod, start)] = res;
-        return res;
+        {
+            if (IsCirc(a) != circ is not null || !CanMatch(a, start, circ is not null, ctx)) continue;
+            var s = new PState { Alt = a, Prod = prod, Slots = new (ushort, PNode)[a.Toks.Length], TokPos = start, HasCirc = hasCirc, Enc = clone ? enc?.Clone() : enc };
+            clone = true;
+            if (circ is not null) { s.Slots[0] = (a.Toks[0].Prop, circ); s.AltPos = 1; }
+            if (a.Badness != 0) ctx.Bad.Insert(0, s); else ctx.Work.Push(s);
+        }
     }
 
-    void MatchSeq(T3GramAlt a, int k, int pos, bool star, List<(ushort, PNode)> kids, ParseCtx ctx, List<(PNode, int, bool)> res)
+    /// <summary>Quick check like the reference: every token slot (literal, part of speech, token type) must match in order;
+    /// after a sub-production it may match any later token.</summary>
+    bool CanMatch(T3GramAlt a, int start, bool circ, ParseCtx ctx)
     {
-        if (k == a.Toks.Length) { res.Add((new PNode(a.Proc, kids, pos, Val.Nil, false), pos, star)); return; }
-        var t = a.Toks[k];
         var n = ctx.TokVals.Count;
-        // after a '*' nothing more is consumed
-        void Tok(Val result, bool isStar) =>
-            MatchSeq(a, k + 1, star || isStar ? pos : pos + 1, star || isStar, [.. kids, (t.Prop, new PNode(0, null, pos, result, isStar))], ctx, res);
+        var idx = start;
+        var prodBefore = false;
+        for (var k = 0; k < a.Toks.Length; k++)
+        {
+            var t = a.Toks[k];
+            if (t.Type == 1) { if (!(circ && k == 0)) prodBefore = true; continue; }
+            bool match, star;
+            while (true)
+            {
+                match = TokMatch(t, idx, ctx, out _, out star);
+                if (match || !prodBefore || idx >= n) break;
+                idx++;
+            }
+            if (!match) return false;
+            if (star) idx = n;
+            else if (idx < n) idx++;
+        }
+        return true;
+    }
+
+    /// <summary>Does the token at <paramref name="pos"/> match this (non-production) slot? '*' matches always.</summary>
+    bool TokMatch(T3GramTok t, int pos, ParseCtx ctx, out Val result, out bool star)
+    {
+        result = Val.Nil;
+        star = t.Type == 5;
+        if (star) return true;
+        if (pos >= ctx.TokVals.Count) return false;
         switch (t.Type)
         {
-            case 1:
-                foreach (var (node, end, s) in ParseProd(t.Prod, pos, ctx).ToList())
-                    MatchSeq(a, k + 1, end, s, [.. kids, (t.Prop, node)], ctx, res);
-                break;
-            case 2 or 6:
-                if (pos < n && t.Speech!.Any(ctx.Speech[pos].Contains)) Tok(Val.Nil, false);
-                break;
+            case 2 or 6: return t.Speech!.Any(ctx.Speech[pos].Contains);
             case 3:
-                if (pos < n && Str(ctx.TokVals[pos]) is { } w)
-                {
-                    var r = ctx.Dict is { } dict ? MatchWord(dict, w, t.Lit) : Val.Int(w == t.Lit ? 1 : 0);
-                    if (IsMatch(r)) Tok(r, false);
-                }
-                break;
-            case 4:
-                if (pos < n && ctx.TokTypes[pos] == t.Enum) Tok(Val.Nil, false);
-                break;
-            case 5: Tok(Val.Nil, true); break;
+                if (Str(ctx.TokVals[pos]) is not { } w) return false;
+                if (!ctx.Lits.TryGetValue((t.Lit, pos), out result))
+                    ctx.Lits[(t.Lit, pos)] = result = ctx.Dict is { } dict ? MatchWord(dict, w, t.Lit) : Val.Int(w == t.Lit ? 1 : 0);
+                return IsMatch(result);
+            case 4: return ctx.TokTypes[pos] == t.Enum;
         }
+        return false;
+    }
+
+    /// <summary>Continues a state: matches its token slots until a sub-production (whose alternatives are started) or a mismatch.
+    /// A complete state hands its match to the enclosing state, or becomes a result if it covers all tokens (or ends in '*').</summary>
+    void Continue(PState s, ParseCtx ctx)
+    {
+        var n = ctx.TokVals.Count;
+        var sawStar = false;
+        while (s.AltPos < s.Alt.Toks.Length)
+        {
+            var t = s.Alt.Toks[s.AltPos];
+            if (t.Type == 1) { s.SubProp = t.Prop; EnqueueAlts(t.Prod, s.TokPos, s, null, ctx); return; }
+            if (!TokMatch(t, s.TokPos, ctx, out var result, out var star)) return;
+            if (star) s.Star = sawStar = true;
+            s.Slots[s.AltPos++] = (t.Prop, new PNode(0, null, s.TokPos, result, sawStar));
+            if (!s.Star) s.TokPos++;
+        }
+        var node = new PNode(s.Alt.Proc, [.. s.Slots], s.TokPos, Val.Nil, false);
+        if (s.HasCirc) EnqueueAlts(s.Prod, s.TokPos, s.Enc, node, ctx);
+        if (s.Enc is { } enc)
+        {
+            enc.Slots[enc.AltPos++] = (enc.SubProp, node);
+            enc.TokPos = s.TokPos;
+            enc.Star = s.Star;
+            ctx.Work.Push(enc);
+        }
+        else if (s.TokPos >= n || s.Star) ctx.Success.Insert(0, (node, s.TokPos));
     }
 
     /// <summary>Creates the match objects (instances of the processor objects) with slot properties and token indices.</summary>
@@ -576,8 +641,11 @@ public sealed partial class T3Vm
             else if (node.Pos < matchList.Count) matchList[node.Pos] = node.Result;
             return node.Pos < ctx.TokVals.Count ? ctx.TokVals[node.Pos] : Val.Nil;
         }
-        var o = new T3TadsObj { Supers = [node.Proc] };
-        var v = NewObj(o);
+        // like the reference: a real 'new' of the processor object, so its constructor runs before the slots are set
+        Push(Val.Obj(node.Proc));
+        New(_metaObject, 1);
+        var v = _r0;
+        var o = (T3TadsObj)Get(v)!;
         first = node.Pos + 1; last = node.Pos;
         for (var i = 0; i < node.Kids.Count; i++)
         {

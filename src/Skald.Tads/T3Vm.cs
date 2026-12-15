@@ -95,6 +95,9 @@ public sealed partial class T3Vm
 
     public Action<string>? Output;
     public long Steps { get; private set; }
+    long _stepsAtInput;
+    /// <summary>Diagnosis for hangs (env TADS_STEP_LIMIT): stops with the call chain when one command runs longer than this.</summary>
+    static readonly long StepLimit = long.TryParse(Environment.GetEnvironmentVariable("TADS_STEP_LIMIT"), out var l) ? l : -1;
 
     public T3Vm(T3Image img)
     {
@@ -356,6 +359,8 @@ public sealed partial class T3Vm
     /// shortcut: without RuntimeError the error stays fatal (the reference throws a plain object nothing can catch by class).</summary>
     Val? RuntimeErrorObj(T3FatalException ex)
     {
+        // diagnosis: the game only shows the short message, this keeps ip, method and callers
+        if (Environment.GetEnvironmentVariable("TADS_ERROR_LOG") is { Length: > 0 } log) File.AppendAllText(log, ex.Message + "\n");
         if (ex.ErrNo == 0 || !_img.Symbols.TryGetValue("RuntimeError", out var c) || c.Type != (byte)T3Type.Obj) return null;
         Push(Val.Int(ex.ErrNo));
         Push(Val.Obj((int)c.Raw));
@@ -560,8 +565,9 @@ public sealed partial class T3Vm
             case T3Type.Prop: CallProp(Self, (ushort)f.N, argc, ret: ret); break;
             case T3Type.BifPtr: Builtin(f.N >> 16, f.N & 0xFFFF, argc); if (ret == -1) _exit = true; break;
             // anonymous function: element 1 is the code, the object itself is the invokee (holds the captured context)
+            // and also 'self', like the reference (old protocol: older compilers read the context via self[n])
             case T3Type.Obj when Get(f) is T3VecObj { Items: [{ T: T3Type.FuncPtr } fp, ..] } && Describe(f).StartsWith("anon-func-ptr", StringComparison.Ordinal):
-                Enter(fp.N, argc, Val.Nil, Val.Nil, Val.Nil, Val.Nil, ret, f);
+                Enter(fp.N, argc, f, Val.Nil, Val.Nil, Val.Nil, ret, f);
                 break;
             case T3Type.Obj when _objectCallProp != 0: CallProp(f, _objectCallProp, argc, ret: ret); break;
             default: throw Fatal($"function pointer required, got {Describe(f)} [{string.Join(",", (Get(f) as T3VecObj)?.Items.Select(v => v.T + ":" + v.N) ?? [])}] (code before ip {Convert.ToHexString(_code, _ep, Math.Min(_ip - _ep, 64))})");
@@ -582,6 +588,10 @@ public sealed partial class T3Vm
     /// <summary>Runs static initializers and the entry point; returns when the program ends.</summary>
     public void Run(string[] args)
     {
+        // diagnosis for hangs in native code (env TADS_WATCHDOG = seconds): logs where the VM is, racy reads are fine here
+        using var watchdog = int.TryParse(Environment.GetEnvironmentVariable("TADS_WATCHDOG"), out var wd) && Environment.GetEnvironmentVariable("TADS_ERROR_LOG") is { Length: > 0 } wlog
+            ? new Timer(_ => File.AppendAllText(wlog, $"watchdog: objects {_objs.Count}, steps {Steps}, ip 0x{_ip:X}, method 0x{_ep:X}, callers {CallChain()}, last native {_lastNative}\n"), null, wd * 1000, wd * 1000)
+            : null;
         foreach (var (obj, prop) in _img.StaticInitializers)
             if (Get(Val.Obj((int)obj)) is T3TadsObj t)
                 t.Props[prop] = Nested(() => CallProp(Val.Obj((int)obj), prop, 0, ret: -1));
@@ -604,7 +614,11 @@ public sealed partial class T3Vm
         while (!_exit)
         {
             var start = _ip;
-            try { Step(); Steps++; }
+            try
+            {
+                Step();
+                if (++Steps - _stepsAtInput > StepLimit && StepLimit > 0) { _stepsAtInput = Steps; throw Fatal($"more than {StepLimit} steps since the last input"); }
+            }
             catch (T3ThrowException ex) { if (!Unwind(ex.Obj, start)) throw; }
             catch (T3FatalException ex) when (RuntimeErrorObj(ex) is { } obj) { if (!Unwind(obj, start)) throw new T3ThrowException(obj, ex); }
         }
