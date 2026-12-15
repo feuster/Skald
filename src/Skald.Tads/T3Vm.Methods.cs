@@ -102,6 +102,8 @@ public sealed partial class T3Vm
         "regex-pattern" when ix == 0 && Get(self) is T3RexObj rx => NewStr(rx.Source),   // getPatternString
         "file" when Get(self) is T3FileObj f => FileMethod(ix, f, argc),
         "stringbuffer" when Get(self) is T3StrBufObj sb => BufferMethod(ix, self, sb.B, argc),
+        "http-server" when Get(self) is T3HttpServerObj hs => ServerMethod(ix, hs),
+        "http-request" when Get(self) is T3HttpReqObj hr => RequestMethod(ix, hr, argc),
         _ => null,
     };
 
@@ -224,7 +226,7 @@ public sealed partial class T3Vm
                 return argc > 0 ? (IntOf(NArg(0)) is var n && n >= 1 && n <= s.Length ? Val.Int(s[n - 1]) : Val.Nil)
                                 : NewList(s.Select(c => Val.Int(c)).ToList());
             case 6: return NewStr(Htmlify(s, ArgInt(0, argc, 0)));
-            case 14: return NewStr(SpecialsToText(s));   // specialsToText(stateObj?)
+            case 13 or 14: return NewStr(SpecialsWithState(s, ix == 13, argc > 0 ? NArg(0) : Val.Nil));   // specialsToHtml / specialsToText(stateObj?)
             case 7: return Val.Bool(s.StartsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
             case 8: return Val.Bool(s.EndsWith(Str(NArg(0)) ?? "", StringComparison.Ordinal));
             case 9: return NewObj(NewByteArray([NewStr(s), argc > 0 ? NArg(0) : Val.Nil]));   // mapToByteArray(charset?)
@@ -284,69 +286,152 @@ public sealed partial class T3Vm
         return sb.ToString();
     }
 
-    /// <summary>String.specialsToText: output-ready plain text. Tags go (br, p and block tags become line breaks, q becomes quotes),
-    /// entities are decoded, runs of spaces collapse, and the TADS specials \n \b \^ \v and quoted space take effect.
-    /// shortcut: the optional state object (continuing over several calls) is ignored; add it if a game splits text across calls.</summary>
-    internal static string SpecialsToText(string s)
+    /// <summary>specialsToHtml/-Text with the optional state object: its exported properties flags_ and tag_ carry the state
+    /// (pending space, open tag, quote level, ...) from one call to the next, so text written in pieces converts like one string.</summary>
+    string SpecialsWithState(string s, bool html, Val state)
     {
-        var o = new StringBuilder(s.Length);
-        bool inLine = false, caps = false, nocaps = false, space = false, qspace = false, inner = false;
-        for (var i = 0; i < s.Length; i++)
+        ushort fp = SymProp("String.specialsToHtml.flags"), tp = SymProp("String.specialsToHtml.tag");
+        var obj = state.T == T3Type.Obj && Get(state) is T3TadsObj;
+        var flags = obj && fp != 0 && Lookup(state.N, fp, out var f, out _) && f.T == T3Type.Int ? f.N : 0;
+        var tag = obj && tp != 0 && Lookup(state.N, tp, out var t, out _) ? Str(t) ?? "" : "";
+        var r = SpecialsTo(s, html, ref flags, ref tag);
+        if (obj)
         {
-            var ch = s[i];
-            // a pending space comes out before the next character, whatever it is (also before a tag or entity)
-            if (space) { if (ch != '\u0015') o.Append(' '); space = false; }
-            else if (qspace) { if (ch == ' ') continue; o.Append(' '); qspace = false; }
-            if (ch == '<' && s.IndexOf('>', i) is var end and > 0)
+            if (fp != 0) SetProp(state, fp, Val.Int(flags));
+            if (tp != 0) SetProp(state, tp, (flags & 0x208) != 0 ? NewStr(tag) : Val.Nil);
+        }
+        return r;
+    }
+
+    internal static string SpecialsToText(string s) { int f = 0; var t = ""; return SpecialsTo(s, false, ref f, ref t); }
+
+    /// <summary>String.specialsToText / specialsToHtml (like the reference's single converter): the TADS specials \n \b \^ \v
+    /// and quoted space take effect, runs of spaces collapse and &lt;q&gt; becomes alternating double/single quotes. Text mode:
+    /// tags go (br, p and block tags become line breaks) and entities are decoded. HTML mode: tags and entities stay, line
+    /// breaks become &lt;br&gt;, tabs non-breaking spaces. <paramref name="flags"/>/<paramref name="tagBuf"/> = state in and out.</summary>
+    internal static string SpecialsTo(string s, bool html, ref int flags, ref string tagBuf)
+    {
+        var o = new StringBuilder(s.Length + 16);
+        bool inLine = (flags & 1) != 0, caps = (flags & 2) != 0, nocaps = (flags & 4) != 0, inTag = (flags & 8) != 0,
+             space = (flags & 0x40) != 0, qspace = (flags & 0x80) != 0, qlevel = (flags & 0x100) != 0, inEntity = (flags & 0x200) != 0;
+        var attrq = (flags & 0x10) != 0 ? '"' : (flags & 0x20) != 0 ? '\'' : '\0';
+        var col = (flags >> 12) & 3;
+        var tag = new StringBuilder(tagBuf);
+        foreach (var ch in s)
+        {
+            if (inTag)
             {
-                var tag = s[(i + 1)..end].Trim();
-                i = end;
-                var isEnd = tag.StartsWith('/');
-                var name = tag.TrimStart('/').Split(' ', '\t', '\n')[0].ToLowerInvariant();
-                switch (name)
+                switch (ch)
                 {
-                    case "q":   // nested quotes alternate between double and single
-                        if (isEnd) inner = !inner;
-                        o.Append(inner ? '\'' : '"');
-                        if (!isEnd) inner = !inner;
-                        inLine = true; break;
-                    case "br":
-                        var h = Regex.Match(tag, @"height\s*=\s*['""]?(\d+)", RegexOptions.IgnoreCase);
-                        var n = h.Success ? int.Parse(h.Groups[1].Value) + (inLine ? 1 : 0) : 1;
-                        o.Append('\n', n); inLine = false; break;
-                    case "p": o.Append(inLine ? "\n\n" : "\n"); inLine = false; break;
-                    case "div" or "center" or "table" or "td" or "th" or "caption": o.Append('\n'); inLine = false; break;
+                    case '\n' or '\u000B' or '\u0015' or '\t': tag.Append(' '); break;
+                    case '\u000E' or '\u000F': break;
+                    case '"' or '\'':
+                        if (attrq == '\0') attrq = ch; else if (attrq == ch) attrq = '\0';
+                        tag.Append(ch); break;
+                    case '>' when attrq != '\0': tag.Append(ch); break;
+                    case '>':
+                    {
+                        inTag = false;
+                        var body = tag.ToString();
+                        var trimmed = body.TrimStart();
+                        var isEnd = trimmed.StartsWith('/');
+                        var name = (isEnd ? trimmed[1..].TrimStart() : trimmed).Split(' ', '\t', '\n', '\r')[0];
+                        var keep = true;
+                        switch (name.ToLowerInvariant())
+                        {
+                            case "q":
+                                if (isEnd) qlevel = !qlevel;
+                                o.Append(html ? (qlevel ? (isEnd ? "&rsquo;" : "&lsquo;") : (isEnd ? "&rdquo;" : "&ldquo;"))
+                                              : qlevel ? "'" : "\"");
+                                col++;
+                                if (!isEnd) qlevel = !qlevel;
+                                keep = false;
+                                break;
+                            case "br":
+                                var h = Regex.Match(body, @"\sheight\s*=\s*['""]?(\d*)", RegexOptions.IgnoreCase);
+                                if (h.Success)
+                                {
+                                    var n = (int.TryParse(h.Groups[1].Value, out var hv) ? hv : 0) + (inLine ? 1 : 0);
+                                    for (; n > 0; n--) o.Append(html ? "<br>" : "\n");
+                                    keep = false;
+                                }
+                                else if (!html) o.Append('\n');
+                                inLine = false; col = 0;
+                                break;
+                            case "p":
+                                if (!html) o.Append(inLine ? "\n\n" : "\n");
+                                inLine = false; col = 0;
+                                break;
+                            case "div" or "center" or "table" or "td" or "th" or "caption":
+                                inLine = false; col = 0;
+                                if (!html) o.Append('\n');
+                                break;
+                        }
+                        if (html && keep) o.Append('<').Append(body).Append('>');
+                        tag.Clear();
+                        break;
+                    }
+                    default: tag.Append(ch); break;
                 }
                 continue;
             }
-            if (ch == '&' && s.IndexOf(';', i) is var semi and > 0 && semi - i <= 11)
+            if (inEntity)
             {
-                var ent = s[(i + 1)..semi];
-                i = semi;
-                o.Append(ent.ToLowerInvariant() switch
+                if (ch == ';' || tag.Length >= 10 || (tag.Length > 0 && tag[0] == '#' && !char.IsAsciiDigit(ch)))
                 {
-                    ['#', .. var num] when int.TryParse(num, out var cp) => char.ConvertFromUtf32(cp),
-                    "nbsp" => " ", "gt" => ">", "lt" => "<", "amp" => "&",
-                    "ldquo" or "rdquo" or "quot" => "\"", "lsquo" or "rsquo" => "'",
-                    _ => ent,
-                });
-                inLine = true;
+                    var n = tag.ToString();
+                    if (n.StartsWith('#'))
+                    {
+                        o.Append(int.TryParse(n[1..], out var cp) && cp > 0 && cp <= 0x10FFFF ? char.ConvertFromUtf32(cp) : "");
+                        if (ch != ';') o.Append(ch);
+                    }
+                    else o.Append(n.ToLowerInvariant() switch
+                    {
+                        "nbsp" => " ", "gt" => ">", "lt" => "<", "amp" => "&",
+                        "ldquo" or "rdquo" or "quot" => "\"", "lsquo" or "rsquo" => "'",
+                        _ => n,
+                    });
+                    inEntity = false; tag.Clear();
+                }
+                else tag.Append(ch);
                 continue;
+            }
+            // a pending space comes out before the next character, whatever it is (also before a tag or entity)
+            if (space) { if (ch != '\u0015') { o.Append(' '); col++; } space = false; }
+            else if (qspace)
+            {
+                if (ch == ' ') continue;
+                o.Append(html && ch == '\u0015' ? "&nbsp;" : " "); col++;
+                qspace = false;
             }
             switch (ch)
             {
-                case '\n': if (inLine) o.Append('\n'); inLine = false; caps = nocaps = false; break;
-                case '\u000B': o.Append(inLine ? "\n\n" : "\n"); inLine = false; caps = nocaps = false; break;   // \b: blank line
+                case '\n': if (inLine) o.Append(html ? "<br>" : "\n"); inLine = false; col = 0; caps = nocaps = false; break;
+                case '\u000B': o.Append(html ? "<br>" : "\n"); if (inLine) o.Append(html ? "<br>" : "\n"); inLine = false; col = 0; caps = nocaps = false; break;   // \b
                 case '\u000F': caps = true; nocaps = false; break;     // \^
                 case '\u000E': nocaps = true; caps = false; break;     // \v
                 case '\u0015': qspace = true; break;                   // quoted space
                 case ' ': space = true; break;
+                case '\t':
+                    if (html)
+                    {
+                        col = ((col + 1) & 3) - 1;
+                        for (; col + 1 < 3; col++) o.Append("&nbsp;");
+                        o.Append(' '); col++;
+                    }
+                    else o.Append('\t');
+                    break;
+                case '<': inTag = true; break;
+                case '&': if (!html) inEntity = true; else o.Append('&'); break;
                 default:
                     o.Append(caps ? char.ToUpperInvariant(ch) : nocaps ? char.ToLowerInvariant(ch) : ch);
-                    caps = nocaps = false; inLine = true;
+                    caps = nocaps = false; inLine = true; col++;
                     break;
             }
         }
+        flags = (inLine ? 1 : 0) | (caps ? 2 : 0) | (nocaps ? 4 : 0) | (inTag ? 8 : 0) | (attrq == '"' ? 0x10 : attrq == '\'' ? 0x20 : 0)
+              | (space ? 0x40 : 0) | (qspace ? 0x80 : 0) | (qlevel ? 0x100 : 0) | (inEntity ? 0x200 : 0) | ((col & 3) << 12);
+        tagBuf = tag.ToString();
         return o.ToString();
     }
 

@@ -79,6 +79,7 @@ public sealed partial class T3Vm
             .. Enumerable.Range(19, 11).Select<int, Func<Val, int, Val>?>(ix => (_, n) => Banner(ix, n)),   // bannerCreate .. bannerSetSize
             .. Enumerable.Repeat<Func<Val, int, Val>?>((_, _) => Val.Nil, 4),   // logConsoleCreate/Close/Say, logInputEvent: no log consoles
         ],
+        "tads-net" => NetSet(),
         _ => [],
     };
 
@@ -201,9 +202,43 @@ public sealed partial class T3Vm
     Val Rand(int argc)
     {
         if (argc > 1) return NArg(Random.Next(argc));
+        if (Str(NArg(0)) is { } tpl) return NewStr(RandString(tpl));
         if (Seq(NArg(0)) is { } l) return l.Count == 0 ? Val.Nil : l[Random.Next(l.Count)];
         var n = IntOf(NArg(0));
         return Val.Int(n <= 0 ? 0 : Random.Next(n));
+    }
+
+    /// <summary>rand('template'): each code character becomes a random character (x hex, d/9 digit, a/A/c letters, z letter or
+    /// digit, . ASCII, ? Latin-1, b byte), "%c" is c itself, others stay. shortcut: "[a-z]" ranges, groups and repeats of the
+    /// full template syntax are not parsed (no game here uses them); '*' (any Unicode) draws from Latin-1.</summary>
+    string RandString(string tpl)
+    {
+        char R(params (char Lo, char Hi)[] ranges)
+        {
+            // templates make WebUI session keys, and Skald's web mode serves the LAN: unguessable unless a fixed seed is wanted
+            var total = ranges.Sum(r => r.Hi - r.Lo + 1);
+            var k = FixedSeed is null ? System.Security.Cryptography.RandomNumberGenerator.GetInt32(total) : Random.Next(total);
+            foreach (var (lo, hi) in ranges) { if (k <= hi - lo) return (char)(lo + k); k -= hi - lo + 1; }
+            return ranges[0].Lo;
+        }
+        var o = new StringBuilder();
+        for (var i = 0; i < tpl.Length; i++)
+            o.Append(tpl[i] switch
+            {
+                'x' => R(('0', '9'), ('a', 'f')),
+                'X' => R(('0', '9'), ('A', 'F')),
+                'd' or '9' => R(('0', '9')),
+                'a' => R(('a', 'z')),
+                'A' => R(('A', 'Z')),
+                'c' => R(('a', 'z'), ('A', 'Z')),
+                'z' => R(('0', '9'), ('a', 'z'), ('A', 'Z')),
+                '.' or 'i' => R((' ', '~')),
+                '?' or 'l' or '*' or 'u' => R((' ', '~'), (' ', 'ÿ')),
+                'b' => R(('\0', 'ÿ')),
+                '%' when i + 1 < tpl.Length => tpl[++i],
+                var ch => ch,
+            });
+        return o.ToString();
     }
 
     Val SetSay(Val v)

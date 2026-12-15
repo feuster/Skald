@@ -296,6 +296,27 @@ public class T3ImageTests
     [InlineData("x&#65;&nbsp;y", "xA y")]
     public void String_SpecialsToText(string s, string expected) => Assert.Equal(expected, T3Vm.SpecialsToText(s));
 
+    [Theory]
+    [InlineData("a\nb\u000Bc", "a<br>b<br><br>c")]                     // \n and \b become <br>
+    [InlineData("<q>hi</q> <b>x</b>&amp;", "&ldquo;hi&rdquo; <b>x</b>&amp;")]   // tags and entities stay, <q> becomes entities
+    [InlineData("a\u0015\u0015b", "a&nbsp; b")]                        // two quoted spaces don't combine
+    [InlineData("<br height=0>x\tyy", "x&nbsp; yy")]                   // tab: &nbsp;s then a breakable space (reference formula)
+    public void String_SpecialsToHtml(string s, string expected)
+    {
+        int flags = 0; var tag = "";
+        Assert.Equal(expected, T3Vm.SpecialsTo(s, true, ref flags, ref tag));
+    }
+
+    [Fact]
+    public void String_SpecialsTo_StateCarriesAcrossCalls()
+    {
+        int flags = 0; var tag = "";
+        // a tag and a pending space split over two calls convert like one string
+        var a = T3Vm.SpecialsTo("one <b", true, ref flags, ref tag);
+        var b = T3Vm.SpecialsTo(">two</b>", true, ref flags, ref tag);
+        Assert.Equal("one <b>two</b>", a + b);
+    }
+
     [Fact]
     public void CharacterSet_MethodsAndUseInByteArrayAndString()
     {
@@ -514,6 +535,36 @@ public class T3ImageTests
         Assert.Contains("You’re already in the shuttle.", text);
         Assert.Contains("What do you want to type that on?", text);
         Assert.Contains("The pilot glances at the shuttle", text);
+    }
+
+    /// <summary>WebUI game: tads-net HTTP server serves the start page and answers the browser UI's requests.</summary>
+    [Fact]
+    public async Task TadsMachine_ElysiumWebUI_ServesItsPagesOverHttp()
+    {
+        if (GameFile("The Elysium Enigma/ElysiumWebUI.t3") is not { } path) { _out.WriteLine("SKIP"); return; }
+        var io = new MockIO();
+        var m = new TadsMachine(io, path, Directory.CreateTempSubdirectory("skald-t3").FullName);
+        Assert.True(m.Boot(File.ReadAllBytes(path)).IsOk);
+        var run = Task.Run(m.Step);
+        var ui = await Task.WhenAny(io.WebUi.Task, run, Task.Delay(TimeSpan.FromSeconds(30)));
+        Assert.True(ui == io.WebUi.Task, "no connectWebUI: " + (run.IsCompleted ? (await run).Error : "timeout") + "\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
+        var (port, page) = await io.WebUi.Task;
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, CookieContainer = new() }) { BaseAddress = new($"http://localhost:{port}"), Timeout = TimeSpan.FromSeconds(30) };
+        var start = await http.GetAsync(page);
+        var html = await start.Content.ReadAsStringAsync();
+        _out.WriteLine($"{page} -> {(int)start.StatusCode} {start.Content.Headers.ContentType}\n{html[..Math.Min(800, html.Length)]}");
+        Assert.Equal(200, (int)start.StatusCode);
+        Assert.Contains("<html", html, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("text/html", start.Content.Headers.ContentType?.ToString());
+        var css = await http.GetAsync("/webuires/tads.css");
+        Assert.Equal(200, (int)css.StatusCode);
+
+        // the player closes the UI (web client gone): the game gets "UI closed", ends, and its port is free again
+        io.InputEnded = true;
+        Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30))) == run, "WebUI game did not end after the UI closed");
+        Assert.True((await run).IsOk, (await run).Error);
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        probe.Start();
     }
 
     [Theory]

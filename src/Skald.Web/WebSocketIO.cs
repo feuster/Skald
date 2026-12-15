@@ -117,6 +117,12 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             BgColor: _bg.Index != 1 ? _bg.ToCss() : "")).GetAwaiter().GetResult();
     }
 
+    /// <summary>TADS WebUI: the game's HTTP server listens where the web server does (SKALD_WEB_BIND, default all interfaces).</summary>
+    public System.Net.IPAddress WebUiBind =>
+        System.Net.IPAddress.TryParse(Environment.GetEnvironmentVariable("SKALD_WEB_BIND"), out var b) ? b : System.Net.IPAddress.Any;
+
+    public void OpenWebUi(int port, string path) => SendMessage(new WebUiMessage(port, path)).GetAwaiter().GetResult();
+
     /// <summary>TADS link: text the client makes clickable; a click sends <paramref name="href"/> as input.</summary>
     public virtual void PrintLink(string text, string href)
     {
@@ -318,6 +324,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     public void FeedInput(string text) => _inputChannel.Writer.TryWrite(text);
 
     private volatile bool _inputEnded;
+    public bool InputEnded => _inputEnded;
 
     /// <summary>The client is gone: pending and later reads fail, a pending dialog counts as cancelled,
     /// so the game thread waiting for input ends instead of blocking forever.</summary>

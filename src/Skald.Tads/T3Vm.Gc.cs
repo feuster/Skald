@@ -38,6 +38,7 @@ public sealed partial class T3Vm
                 case T3DictObj d: Mark(d.Comparator); foreach (var l in d.Words.Values) foreach (var e in l) MarkId(e.Obj); break;
                 case T3GramObj g: foreach (var a in g.Alts) { MarkId(a.Proc); foreach (var tok in a.Toks) MarkId(tok.Prod); } break;
                 case T3ClassObj c: MarkId(c.ModObj); break;
+                case T3HttpReqObj hr: MarkId(hr.Server); break;
             }
         }
         foreach (var id in _objs.Keys.Where(k => !live.Contains(k)).ToList()) _objs.Remove(id);

@@ -470,6 +470,7 @@ public sealed class TerminalApp
         }
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))
         {
+            io.WebUiNotice = _loc.T("Game.WebUiOpened");
             await PlayTadsAsync(storyPath, storyData, io);
             return;
         }
@@ -945,6 +946,20 @@ public class TerminalIO : IZMachineIO
 
     private readonly System.Text.StringBuilder _wordBuf = new();
     protected int _column = 0;
+
+    /// <summary>TADS WebUI notice with {0} = the game's address (localised by the caller).</summary>
+    public string WebUiNotice { get; set; } = "{0}";
+
+    /// <summary>TADS WebUI game: tells the player where it runs and opens the default browser there (not under automation).</summary>
+    public virtual void OpenWebUi(int port, string path)
+    {
+        var url = $"http://localhost:{port}{path}";
+        Print(string.Format(WebUiNotice, url));
+        PrintLine();
+        if (Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is null)
+            try { TerminalApp.StartProcess(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { }   // no browser: the address is on screen
+    }
 
     public TerminalIO(InterpreterConfig? config = null)
     {

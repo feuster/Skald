@@ -19,7 +19,11 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(UpperWindowMessage),   "upper-window")]
 [JsonDerivedType(typeof(SoundMessage),         "sound")]
 [JsonDerivedType(typeof(BannerPanelsMessage),  "banner-panels")]
+[JsonDerivedType(typeof(WebUiMessage),         "webui")]
 public abstract record ServerMessage;
+
+/// <summary>TADS WebUI game: the client shows the game's own page (this host, <paramref name="Port"/> + <paramref name="Path"/>) in a frame.</summary>
+public sealed record WebUiMessage(int Port, string Path) : ServerMessage;
 
 public sealed record GameOutputMessage(
     string Text,

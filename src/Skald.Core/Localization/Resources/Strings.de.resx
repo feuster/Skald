@@ -50,6 +50,7 @@
   <data name="Game.GraphicsNotFound" xml:space="preserve"><value>Keine Grafikdatei f&#252;r {0} gefunden. Wird im Textmodus gespielt.</value></data>
   <data name="Game.SoundNotFound"    xml:space="preserve"><value>Keine Sounddatei f&#252;r {0} gefunden. Wird ohne Sound gespielt.</value></data>
   <data name="Game.SoundDisabled"    xml:space="preserve"><value>Sound in den Einstellungen deaktiviert.</value></data>
+<data name="Game.WebUiOpened"     xml:space="preserve"><value>Dieses Spiel l&#228;uft im Webbrowser: {0} (zum Beenden dieses Fenster schlie&#223;en oder Strg+C dr&#252;cken)</value></data>
   <data name="Game.Ended"            xml:space="preserve"><value>--- Spiel beendet. Beliebige Taste dr&#252;cken, um zum Men&#252; zur&#252;ckzukehren. ---</value></data>
   <data name="Game.PressAnyKey"      xml:space="preserve"><value>Beliebige Taste dr&#252;cken, um fortzufahren...</value></data>
   <data name="Game.NoStoriesFound"   xml:space="preserve"><value>Keine Story-Dateien in {0} gefunden</value></data>
@@ -105,6 +106,7 @@
   <data name="Web.ConnectionClosed" xml:space="preserve"><value>[Verbindung geschlossen]</value></data>
   <data name="Web.GameOver" xml:space="preserve"><value>[Spielende]</value></data>
   <data name="Web.GameOverSelect" xml:space="preserve"><value>Spielende &#8212; neues Spiel w&#228;hlen</value></data>
+  <data name="Web.WebUiOpened" xml:space="preserve"><value>Dieses Spiel l&#228;uft in einem eigenen Browser-Tab (diese Seite offen lassen, Schlie&#223;en beendet das Spiel):</value></data>
   <data name="Web.WsError" xml:space="preserve"><value>[WebSocket-Fehler]</value></data>
   <data name="Web.GamesLoadError" xml:space="preserve"><value>Fehler beim Laden der Spiele</value></data>
   <data name="Web.GameLibrary" xml:space="preserve"><value>Spiele</value></data>

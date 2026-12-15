@@ -629,6 +629,9 @@ function handleMsg(m) {
     case 'theme-update': applyExternalTheme(m.css||''); break;
     case 'sound':        playSound(m); break;
     case 'banner-panels': renderPanels(m); break;
+    case 'webui':        { /* own tab: the game's scripts need a top-level window; this page must stay open or the game ends */
+                           const url=location.protocol+'//'+location.hostname+':'+m.port+m.path; const a=document.createElement('a'); a.href=url; a.target='_blank'; a.className='tlink'; a.textContent=url;
+                           const d=document.createElement('div'); d.className='webui'; d.append((S.webUiOpened||'This game runs in its own browser tab (keep this page open):')+' ', a); out.replaceChildren(d); window.open(url,'_blank'); break; }
   }
 }
 

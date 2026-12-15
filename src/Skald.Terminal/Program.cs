@@ -202,7 +202,8 @@ if (webMode)
             GameOverSelect: loc.T("Web.GameOverSelect"),
             WsError:       loc.T("Web.WsError"),
             GamesLoadError: loc.T("Web.GamesLoadError"),
-            GameLibrary:   loc.T("Web.GameLibrary"));
+            GameLibrary:   loc.T("Web.GameLibrary"),
+            WebUiOpened:   loc.T("Web.WebUiOpened"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 

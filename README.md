@@ -122,7 +122,8 @@ Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elys
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.t3sav`
   (Skald's own format, not compatible with other TADS interpreters). UNDO and RESTART are the game's own;
   the web restart button types RESTART.
-- **Not yet:** WebUI games (they need the `tads-net` web server, e.g. the WebUI edition of The Elysium Enigma), MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
+- WebUI games (e.g. the WebUI edition of The Elysium Enigma) run their own small web server: the terminal opens them in your browser, the web version in a new tab (keep the Skald page open).
+- **Not yet:** MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop

@@ -940,6 +940,7 @@ public sealed partial class T3Vm
             }
             case "regex-pattern": { var src = ToText(Pop()); _sp -= argc - 1; var o = new T3RexObj(src); _r0 = NewObj(o); o.Meta = meta; break; }
             case "stringbuffer": { _sp -= argc; var o = new T3StrBufObj(); _r0 = NewObj(o); o.Meta = meta; break; }
+            case "http-server": { var args = new List<Val>(); for (var i = 0; i < argc; i++) args.Add(Pop()); _r0 = NewHttpServer(args); break; }
             case "lookuptable" or "weakreflookuptable": _sp -= argc; _r0 = NewObj(new T3TableObj()); break;
             default: throw Fatal($"NEW {(meta < _img.Metaclasses.Count ? _img.Metaclasses[meta].Name : meta.ToString())} not supported yet");
         }

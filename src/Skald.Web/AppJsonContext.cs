@@ -59,7 +59,8 @@ public sealed record StringsResponse(
     string GameOverSelect,
     string WsError,
     string GamesLoadError,
-    string GameLibrary);
+    string GameLibrary,
+    string WebUiOpened);
 
 /// <summary>
 /// Source-generated JSON context for HTTP endpoint responses.

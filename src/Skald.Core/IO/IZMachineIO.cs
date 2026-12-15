@@ -60,6 +60,16 @@ public interface IZMachineIO
     /// <summary>Hyperlinked text (TADS &lt;a href&gt;): a host with clickable text sends <paramref name="href"/> as input on a click.</summary>
     void PrintLink(string text, string href) => Print(text);
 
+    /// <summary>TADS WebUI games: address their HTTP server listens on. Loopback (default) for a browser on this machine.</summary>
+    System.Net.IPAddress WebUiBind => System.Net.IPAddress.Loopback;
+
+    /// <summary>TADS WebUI games: shows the game's page (its HTTP server's <paramref name="port"/> and <paramref name="path"/>)
+    /// to the player. Default: prints the address.</summary>
+    void OpenWebUi(int port, string path) => Print($"http://localhost:{port}{path}\n");
+
+    /// <summary>True once the player is gone (web client closed): a TADS WebUI game then gets "UI closed" and ends.</summary>
+    bool InputEnded => false;
+
     int  ScreenWidth   { get; }
     int  ScreenHeight  { get; }
     bool SupportsColor { get; }

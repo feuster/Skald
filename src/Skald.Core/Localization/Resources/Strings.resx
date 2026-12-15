@@ -52,6 +52,7 @@
   <data name="Game.GraphicsNotFound" xml:space="preserve"><value>No graphics file found for {0}. Playing in text-only mode.</value></data>
   <data name="Game.SoundNotFound"    xml:space="preserve"><value>No sound file found for {0}. Playing without sound.</value></data>
   <data name="Game.SoundDisabled"    xml:space="preserve"><value>Sound disabled in settings.</value></data>
+<data name="Game.WebUiOpened"     xml:space="preserve"><value>This game runs in the web browser: {0} (close this window or press Ctrl+C to end it)</value></data>
   <data name="Game.Ended"            xml:space="preserve"><value>--- Game ended. Press any key to return to menu. ---</value></data>
   <data name="Game.PressAnyKey"      xml:space="preserve"><value>Press any key to continue...</value></data>
   <data name="Game.NoStoriesFound"   xml:space="preserve"><value>No story files found in {0}</value></data>
@@ -107,6 +108,7 @@
   <data name="Web.ConnectionClosed" xml:space="preserve"><value>[Connection closed]</value></data>
   <data name="Web.GameOver" xml:space="preserve"><value>[Game over]</value></data>
   <data name="Web.GameOverSelect" xml:space="preserve"><value>Game over &#8212; select a new game</value></data>
+  <data name="Web.WebUiOpened" xml:space="preserve"><value>This game runs in its own browser tab (keep this page open, closing it ends the game):</value></data>
   <data name="Web.WsError" xml:space="preserve"><value>[WebSocket error]</value></data>
   <data name="Web.GamesLoadError" xml:space="preserve"><value>Error loading games</value></data>
   <data name="Web.GameLibrary" xml:space="preserve"><value>Games</value></data>

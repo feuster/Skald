@@ -89,6 +89,9 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             OnStatus = (l, r) => io.ShowStatusLine(HtmlText.Plain(l), HtmlText.Plain(r)),
             InputFile = PickFile,
             ImageId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(storyData)),
+            NetBind = io.WebUiBind,
+            OnConnectWebUI = (port, path) => { _html.Flush(); io.OpenWebUi(port, path); },
+            NetClosed = () => io.InputEnded,
         };
         if (int.TryParse(Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED"), out var seed) && seed != 0) { _vm.Random = new Random(seed); _vm.FixedSeed = seed; }
         SetScreenSize();
@@ -104,6 +107,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         using var soundTimer = new Timer(_ => { try { if (_sounds?.Busy == true) _sounds.Tick(); } catch { } }, null, 100, 100);
         try { _vm.Run([storyPath]); }
         catch (T3FatalException ex) { _html.Flush(); return Result<bool>.Fail("TADS: " + ex.Message); }
+        finally { _vm.StopNet(); }
         _html.Flush();
         return Result<bool>.Ok(false);
     }

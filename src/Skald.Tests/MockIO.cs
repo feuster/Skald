@@ -49,6 +49,11 @@ public sealed class MockIO : IGraphicIO
     public List<(int Row, int Col, int Cols, int Rows, string Name)> CellPictures { get; } = new();
     public List<ScreenRow> ScreenRows { get; } = new();
     public void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name) => CellPictures.Add((row, col, cols, rows, name));
+
+    /// <summary>TADS WebUI: port and path of the game's page, once the game connects its UI.</summary>
+    public TaskCompletionSource<(int Port, string Path)> WebUi { get; } = new();
+    public void OpenWebUi(int port, string path) => WebUi.TrySetResult((port, path));
+    public bool InputEnded { get; set; }
     public void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
     {
         ScreenRows.AddRange(rows);
