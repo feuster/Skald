@@ -66,7 +66,7 @@ public sealed partial class T3Vm
     public void StopNet() { foreach (var s in _servers) Shutdown(s); _servers.Clear(); }
 
     /// <summary>new HTTPServer(hostname, port?, maxUploadSize?): listens on <see cref="NetBind"/>.</summary>
-    Val NewHttpServer(List<Val> a)
+    internal Val NewHttpServer(List<Val> a)
     {
         var s = new T3HttpServerObj();
         if (a.Count > 0 && Str(a[0]) is { } host) s.Host = host;
@@ -126,7 +126,7 @@ public sealed partial class T3Vm
     static string? Header(T3HttpReqObj r, string name) => r.Headers.FirstOrDefault(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
 
     /// <summary>getNetEvent(timeout ms): NetRequestEvent for the next request, NetTimeoutEvent when the time runs out.</summary>
-    Val GetNetEvent(int timeout)
+    internal Val GetNetEvent(int timeout)
     {
         OnBannerFlush?.Invoke();
         // wait in slices so a closed host (web client gone) is noticed: like closing the reference's UI window
@@ -153,7 +153,7 @@ public sealed partial class T3Vm
         return _r0;
     }
 
-    Val? ServerMethod(int ix, T3HttpServerObj s) => ix switch
+    internal Val? ServerMethod(int ix, T3HttpServerObj s) => ix switch
     {
         0 => Shutdown(s),
         1 => NewStr(s.Host),                                       // getAddress
@@ -164,7 +164,7 @@ public sealed partial class T3Vm
 
     static Val Shutdown(T3HttpServerObj s) { s.Listener?.Stop(); s.Listener = null; return Val.True; }
 
-    Val? RequestMethod(int ix, T3HttpReqObj r, int argc)
+    internal Val? RequestMethod(int ix, T3HttpReqObj r, int argc)
     {
         switch (ix)
         {
@@ -256,7 +256,7 @@ public sealed partial class T3Vm
     }
 
     /// <summary>Text bodies: HTML or XML by their start (after white space and &lt;!-- comments --&gt;), else plain text.</summary>
-    static string TextType(string s)
+    internal static string TextType(string s)
     {
         var t = s.TrimStart();
         while (t.StartsWith("<!--", StringComparison.Ordinal) && t.IndexOf("-->", StringComparison.Ordinal) is var e and >= 0) t = t[(e + 3)..].TrimStart();
@@ -264,7 +264,7 @@ public sealed partial class T3Vm
             : t.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) ? "text/xml" : "text/plain";
     }
 
-    static string Sniff(byte[] b) =>
+    internal static string Sniff(byte[] b) =>
         b.AsSpan().StartsWith((byte[])[0xFF, 0xD8, 0xFF]) ? "image/jpeg"
         : b.AsSpan().StartsWith((byte[])[0x89, (byte)'P', (byte)'N', (byte)'G']) ? "image/png"
         : b.AsSpan().StartsWith("GIF87a"u8) || b.AsSpan().StartsWith("GIF89a"u8) ? "image/gif"
@@ -299,7 +299,7 @@ public sealed partial class T3Vm
         return Encoding.UTF8.GetBytes(h.Append("\r\n").ToString());
     }
 
-    static byte[] Response(string status, string? type, byte[] body, List<string> headers, T3HttpReqObj? r = null) =>
+    internal static byte[] Response(string status, string? type, byte[] body, List<string> headers, T3HttpReqObj? r = null) =>
         [.. Head(status, type, body.Length, headers, r), .. body];
 
     /// <summary>Writes to the client; a closed connection becomes SocketDisconnectException, which the WebUI library catches.</summary>
@@ -315,7 +315,7 @@ public sealed partial class T3Vm
         if (close) { r.Conn = null; c.Dispose(); }
     }
 
-    static (string Path, List<(string Name, string Value)> Params) ParseQuery(string q)
+    internal static (string Path, List<(string Name, string Value)> Params) ParseQuery(string q)
     {
         var k = q.IndexOf('?');
         var path = Uri.UnescapeDataString(k < 0 ? q : q[..k]);
@@ -328,7 +328,7 @@ public sealed partial class T3Vm
 
     static string Unescape(string s) => Uri.UnescapeDataString(s.Replace('+', ' '));
 
-    static IEnumerable<(string Name, string Value)> Cookies(T3HttpReqObj r) =>
+    internal static IEnumerable<(string Name, string Value)> Cookies(T3HttpReqObj r) =>
         r.Headers.Where(h => h.Name.Equals("cookie", StringComparison.OrdinalIgnoreCase))
             .SelectMany(h => h.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(p => p.IndexOf('=') is var e and >= 0 ? (p[..e], p[(e + 1)..]) : (p, ""));
@@ -337,26 +337,28 @@ public sealed partial class T3Vm
     /// strings, not FileUpload objects; add those when a game takes uploads (WebUI file dialogs).</summary>
     Val FormFields(T3HttpReqObj r)
     {
-        if (r.Body is null) return Val.Nil;
-        var type = Header(r, "content-type") ?? "";
-        List<(string Name, string Value)> fields;
-        if (type.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
-            fields = ParseForm(Encoding.UTF8.GetString(r.Body));
-        else if (type.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase) && type.Split("boundary=") is [_, var bnd])
-        {
-            fields = [];
-            foreach (var part in Encoding.UTF8.GetString(r.Body).Split("--" + bnd.Trim('"')))
-            {
-                var sep = part.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-                if (sep < 0) continue;
-                var name = System.Text.RegularExpressions.Regex.Match(part[..sep], "name=\"([^\"]*)\"").Groups[1].Value;
-                var value = part[(sep + 4)..];
-                fields.Add((name, value.EndsWith("\r\n", StringComparison.Ordinal) ? value[..^2] : value));
-            }
-        }
-        else return Val.Nil;
+        if (r.Body is null || ParseFormBody(Header(r, "content-type"), r.Body) is not { } fields) return Val.Nil;
         var t = new T3TableObj();
         foreach (var (k, v) in fields) t.Map[k] = (NewStr(k), NewStr(v));
         return NewObj(t);
+    }
+
+    /// <summary>Fields of a url-encoded or multipart form body; null for any other content type.</summary>
+    internal static List<(string Name, string Value)>? ParseFormBody(string? type, byte[] body)
+    {
+        type ??= "";
+        if (type.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
+            return ParseForm(Encoding.UTF8.GetString(body));
+        if (!type.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase) || type.Split("boundary=") is not [_, var bnd]) return null;
+        List<(string Name, string Value)> fields = [];
+        foreach (var part in Encoding.UTF8.GetString(body).Split("--" + bnd.Trim('"')))
+        {
+            var sep = part.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            if (sep < 0) continue;
+            var name = System.Text.RegularExpressions.Regex.Match(part[..sep], "name=\"([^\"]*)\"").Groups[1].Value;
+            var value = part[(sep + 4)..];
+            fields.Add((name, value.EndsWith("\r\n", StringComparison.Ordinal) ? value[..^2] : value));
+        }
+        return fields;
     }
 }

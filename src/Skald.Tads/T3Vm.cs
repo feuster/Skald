@@ -379,8 +379,8 @@ public sealed partial class T3Vm
     }
 
     // ── stack and frames ──────────────────────────────────────────────────
-    void Push(Val v) { if (_sp >= _stk.Length) throw Fatal("stack overflow"); _stk[_sp++] = v; }
-    Val Pop() => _sp > 0 ? _stk[--_sp] : throw Fatal("stack underflow");
+    internal void Push(Val v) { if (_sp >= _stk.Length) throw Fatal("stack overflow"); _stk[_sp++] = v; }
+    internal Val Pop() => _sp > 0 ? _stk[--_sp] : throw Fatal("stack underflow");
     /// <summary>Argument i of a native call (arg0 is on top of the stack).</summary>
     public Val NArg(int i) => _stk[_sp - 1 - i];
     Val Self => _stk[_fp - 6];

@@ -308,6 +308,142 @@ public class T3ImageTests
     }
 
     [Fact]
+    public void RandString_TemplatesLikeTheWebUiSessionKey()
+    {
+        const string tpl = "xxxxxxxx%-xxxx%-XX%-dd%-a%%A%-z.b";
+        var rx = new System.Text.RegularExpressions.Regex(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9A-F]{2}-[0-9]{2}-[a-z]%[A-Z]-[0-9a-zA-Z][ -~][\s\S]$");
+        var a = T3Vm.RandString(tpl, null);
+        Assert.Matches(rx, a);
+        Assert.NotEqual(a, T3Vm.RandString(tpl, null));                                  // OS randomness: keys differ per run
+        Assert.Equal(T3Vm.RandString(tpl, new Random(5)), T3Vm.RandString(tpl, new Random(5)));   // fixed seed: reproducible
+    }
+
+    [Fact]
+    public void Net_QueryFormCookieAndContentTypeHelpers()
+    {
+        var (path, ps) = T3Vm.ParseQuery("/webui/inputLine?window=%2Fmain&txt=look+around&flag");
+        Assert.Equal("/webui/inputLine", path);
+        Assert.Equal([("window", "/main"), ("txt", "look around"), ("flag", "")], ps);
+        Assert.Equal("/a b", T3Vm.ParseQuery("/a%20b").Path);
+
+        Assert.Equal([("a", "1"), ("b", "x y")], T3Vm.ParseFormBody("application/x-www-form-urlencoded", "a=1&b=x+y"u8.ToArray()));
+        var multi = "--B\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nhello\r\n--B\r\nContent-Disposition: form-data; name=\"g\"\r\n\r\nworld\r\n--B--\r\n";
+        Assert.Equal([("f", "hello"), ("g", "world")], T3Vm.ParseFormBody("multipart/form-data; boundary=\"B\"", Encoding.UTF8.GetBytes(multi)));
+        Assert.Null(T3Vm.ParseFormBody("application/json", "{}"u8.ToArray()));
+        Assert.Null(T3Vm.ParseFormBody(null, []));
+
+        var r = new T3HttpReqObj();
+        r.Headers.Add(("Cookie", "TADS_session=abc; TADS_client=7"));
+        r.Headers.Add(("cookie", "flag"));
+        Assert.Equal([("TADS_session", "abc"), ("TADS_client", "7"), ("flag", "")], T3Vm.Cookies(r));
+
+        Assert.Equal("text/html", T3Vm.TextType("  <!-- note --> <!DOCTYPE HTML PUBLIC x>"));
+        Assert.Equal("text/html", T3Vm.TextType("<HTML>"));
+        Assert.Equal("text/xml", T3Vm.TextType("<?xml version='1.0'?>"));
+        Assert.Equal("text/plain", T3Vm.TextType("<!--x-->hello"));
+        Assert.Equal("image/png", T3Vm.Sniff([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10]));
+        Assert.Equal("image/gif", T3Vm.Sniff("GIF89a......"u8.ToArray()));
+        Assert.Equal("application/octet-stream", T3Vm.Sniff([1, 2, 3]));
+
+        r.SetCookies.Add("TADS_client=7; path=/");
+        var reply = Encoding.UTF8.GetString(T3Vm.Response("200 OK", "text/plain", "hi"u8.ToArray(), ["X-Test: 1"], r));
+        Assert.Equal("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\nX-Test: 1\r\nSet-Cookie: TADS_client=7; path=/\r\n\r\nhi", reply);
+    }
+
+    /// <summary>VM without a game, for calling the tads-net parts directly.</summary>
+    static T3Vm BareVm()
+    {
+        byte[] code = [1, 0, .. U2(0), .. U2(8), .. U2(0), .. U2(0), 0x51];   // _main: RETNIL
+        return new T3Vm(LoadOk(Image(Entp(0), Mcld(), Fnsd(), Pool(1, 1, code.Length), Page(1, 0, 0, code))));
+    }
+
+    /// <summary>HTTPRequest method <paramref name="ix"/> with arguments on the VM stack (first argument on top).</summary>
+    static Val ReqCall(T3Vm vm, T3HttpReqObj r, int ix, params Val[] args)
+    {
+        for (var i = args.Length - 1; i >= 0; i--) vm.Push(args[i]);
+        var v = vm.RequestMethod(ix, r, args.Length) ?? throw new InvalidOperationException($"method {ix}");
+        foreach (var _ in args) vm.Pop();
+        return v;
+    }
+
+    static async Task<string> RawHttp(int port, string request)
+    {
+        using var c = new System.Net.Sockets.TcpClient();
+        await c.ConnectAsync(System.Net.IPAddress.Loopback, port);
+        var s = c.GetStream();
+        await s.WriteAsync(Encoding.ASCII.GetBytes(request));
+        using var rd = new StreamReader(s, Encoding.UTF8);
+        return await rd.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(10));   // the server closes after its reply
+    }
+
+    [Fact]
+    public async Task Net_HttpServer_RequestMethodsRepliesAndEvents()
+    {
+        var vm = BareVm();
+        var srv = vm.NewHttpServer([vm.NewStr("myhost"), Val.Nil, Val.Int(10)]);
+        var s = Assert.IsType<T3HttpServerObj>(vm.Get(srv));
+        Assert.Equal("myhost", vm.Str(vm.ServerMethod(1, s)!.Value));
+        Assert.Equal("127.0.0.1", vm.Str(vm.ServerMethod(2, s)!.Value));
+        Assert.Equal(s.Port, vm.ServerMethod(3, s)!.Value.N);
+
+        // nothing pending: timeout event [2]; the host gone: UI-closed event [4] (no game: events come as plain lists)
+        Assert.Equal(2, vm.Seq(vm.GetNetEvent(50))![0].N);
+        vm.NetClosed = () => true;
+        Assert.Equal(4, vm.Seq(vm.GetNetEvent(5000))![0].N);
+        vm.NetClosed = null;
+
+        // POST with query, cookies and a form body
+        var reply = RawHttp(s.Port, "POST /webui/inputLine?window=main&x=1 HTTP/1.1\r\nHost: h\r\nCookie: TADS_session=k1; c2=v2\r\n"
+            + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 8\r\n\r\ntxt=look");
+        var ev = vm.Seq(vm.GetNetEvent(10000))!;
+        Assert.Equal(1, ev[0].N);
+        var r = Assert.IsType<T3HttpReqObj>(vm.Get(ev[1]));
+        Assert.Equal("POST", vm.Str(ReqCall(vm, r, 1)));
+        Assert.Equal("/webui/inputLine?window=main&x=1", vm.Str(ReqCall(vm, r, 2)));
+        var q = Assert.IsType<T3TableObj>(vm.Get(ReqCall(vm, r, 3)));
+        Assert.Equal("/webui/inputLine", vm.Str(q.Map[Val.Int(1)].Val));
+        Assert.Equal("main", vm.Str(q.Map["window"].Val));
+        Assert.Equal("1", vm.Str(ReqCall(vm, r, 4, vm.NewStr("x"))));
+        Assert.Equal(Val.Nil, ReqCall(vm, r, 4, vm.NewStr("nope")));
+        var h = Assert.IsType<T3TableObj>(vm.Get(ReqCall(vm, r, 5)));
+        Assert.StartsWith("POST /webui/inputLine", vm.Str(h.Map[Val.Int(1)].Val));
+        Assert.Equal("8", vm.Str(h.Map["content-length"].Val));
+        Assert.Equal("v2", vm.Str(ReqCall(vm, r, 6, vm.NewStr("c2"))));
+        Assert.Equal(2, Assert.IsType<T3TableObj>(vm.Get(ReqCall(vm, r, 7))).Map.Count);
+        Assert.Equal("look", vm.Str(Assert.IsType<T3TableObj>(vm.Get(ReqCall(vm, r, 8))).Map["txt"].Val));
+        Assert.IsType<T3FileObj>(vm.Get(ReqCall(vm, r, 9)));
+        Assert.Equal("127.0.0.1", vm.Str(vm.Seq(ReqCall(vm, r, 10))![0]));
+        ReqCall(vm, r, 11, vm.NewStr("TADS_client"), vm.NewStr("7"));
+        ReqCall(vm, r, 12, vm.NewStr("<html>ok"), Val.Nil, Val.Int(201));
+        var text = await reply;
+        Assert.StartsWith("HTTP/1.1 201 Created\r\n", text);
+        Assert.Contains("Content-Type: text/html; charset=utf-8\r\n", text);
+        Assert.Contains("Set-Cookie: TADS_client=7\r\n", text);
+        Assert.EndsWith("\r\n\r\n<html>ok", text);
+
+        // chunked reply
+        reply = RawHttp(s.Port, "GET /log HTTP/1.1\r\nHost: h\r\n\r\n");
+        r = Assert.IsType<T3HttpReqObj>(vm.Get(vm.Seq(vm.GetNetEvent(10000))![1]));
+        Assert.Equal(Val.Nil, ReqCall(vm, r, 9));   // no body
+        ReqCall(vm, r, 13, vm.NewStr("text/plain"));
+        ReqCall(vm, r, 14, vm.NewStr("ab"));
+        ReqCall(vm, r, 15);
+        text = await reply;
+        Assert.Contains("Transfer-Encoding: chunked\r\n", text);
+        Assert.EndsWith("\r\n\r\n2\r\nab\r\n0\r\n\r\n", text);
+
+        // larger than maxUploadSize (10): answered 413 by the server itself, never queued
+        text = await RawHttp(s.Port, "POST /up HTTP/1.1\r\nContent-Length: 100\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 413 ", text);
+        Assert.Equal(2, vm.Seq(vm.GetNetEvent(50))![0].N);
+
+        // program over: the port is free again
+        vm.StopNet();
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, s.Port);
+        probe.Start();
+    }
+
+    [Fact]
     public void String_SpecialsTo_StateCarriesAcrossCalls()
     {
         int flags = 0; var tag = "";

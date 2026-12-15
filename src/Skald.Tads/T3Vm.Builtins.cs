@@ -211,13 +211,16 @@ public sealed partial class T3Vm
     /// <summary>rand('template'): each code character becomes a random character (x hex, d/9 digit, a/A/c letters, z letter or
     /// digit, . ASCII, ? Latin-1, b byte), "%c" is c itself, others stay. shortcut: "[a-z]" ranges, groups and repeats of the
     /// full template syntax are not parsed (no game here uses them); '*' (any Unicode) draws from Latin-1.</summary>
-    string RandString(string tpl)
+    string RandString(string tpl) => RandString(tpl, FixedSeed is null ? null : Random);
+
+    /// <param name="fixedRng">null = OS randomness: templates make WebUI session keys, and Skald's web mode serves the LAN,
+    /// so keys must be unguessable unless a fixed seed is wanted.</param>
+    internal static string RandString(string tpl, Random? fixedRng)
     {
         char R(params (char Lo, char Hi)[] ranges)
         {
-            // templates make WebUI session keys, and Skald's web mode serves the LAN: unguessable unless a fixed seed is wanted
             var total = ranges.Sum(r => r.Hi - r.Lo + 1);
-            var k = FixedSeed is null ? System.Security.Cryptography.RandomNumberGenerator.GetInt32(total) : Random.Next(total);
+            var k = fixedRng is null ? System.Security.Cryptography.RandomNumberGenerator.GetInt32(total) : fixedRng.Next(total);
             foreach (var (lo, hi) in ranges) { if (k <= hi - lo) return (char)(lo + k); k -= hi - lo + 1; }
             return ranges[0].Lo;
         }
