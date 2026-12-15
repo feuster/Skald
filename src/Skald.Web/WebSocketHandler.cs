@@ -69,6 +69,10 @@ public sealed class WebSocketHandler
                             mio.SendMessage(new SoundMessage(3000, "data:audio/wav;base64," + Convert.ToBase64String(wav), SoundVolume.Of(8, _opts.SoundVolume), 1, false, "music")).GetAwaiter().GetResult();   // not SendSound: its flush belongs to the game thread
                     });
                 };
+                // title music <story>.mp3 like Magnetic.exe, played once from the start; the game's own music (same layer) replaces it
+                var titleMp3 = Path.ChangeExtension(storyPath, ".mp3");
+                if (File.Exists(titleMp3))
+                    await io.SendMessage(new SoundMessage(3001, "data:audio/mpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(titleMp3, ct)), SoundVolume.Of(8, _opts.SoundVolume), 1, false, "music"), ct);
                 using var mCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var mLoop = Task.Run(() => RunLoop(mm, io, mCts.Token), mCts.Token);
                 var mRecv = ReceiveLoop(ws, io, ct);

@@ -14,6 +14,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - TADS 3 library support: BigNumber, ByteArray, CharacterSet, File (only inside `SAVE`), regular expressions, GrammarProd, catchable run-time errors, special files `LibraryDefaultsFile`/`WebUIPrefsFile`, indexed dictionary lookups. Not yet: MIDI, `<body>` colours, styles in data tables, real-time input timeouts, source locations in stack traces (needs debug builds)
 - Magnetic Scrolls: animations of the Magnetic Windows editions (Wonderland, Corruption, Fish!, Guild of Thieves; 100 ms per step, played once like Magnetic): web in the background, terminal redrawn in place while the game waits for input (a key shows the last step)
 - Magnetic Scrolls: Wonderland music (`.snd`, MIDI) rendered to WAV by a small built-in synth (one timbre, percussion as noise) and played in terminal and browser; TADS MIDI resources play through it in the terminal too
+- Magnetic Scrolls: title music `<story>.mp3` (Magnetic Scrolls Memorial, like Magnetic.exe): terminal plays it while the title picture is shown, web from the start of the game until it ends or the game's own music starts; the web client now stops all sounds when the player leaves a game
+- Terminal: `[MORE]` when a screenful was written since the last input (Z-Machine V3-5/V8 and Magnetic, like Frotz; skipped with the automation port); the room made for a Magnetic picture is cleared in the game background (it showed the translucent terminal default)
 - Animated Skald banner in the README, above the web game carousel and in the web About dialog
 - Settings and About buttons on the web game carousel
 

@@ -192,6 +192,19 @@ public sealed class WebSocketHandlerTests : IDisposable
         Assert.False(Directory.Exists(_saveDir) && Directory.GetFiles(_saveDir).Length > 0);
     }
 
+    [Fact]
+    public async Task Web_Magnetic_TitleMusicPlaysAtTheStart()
+    {
+        // wonder.mp3 next to the story: title music like Magnetic.exe, sent before the first prompt on the music layer
+        if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "MagneticScrolls", "wonderall", "wonder.mp3"))) return;
+        await using var c = await Client.Load(Opts(dir), "MagneticScrolls/wonderall/wonder");
+        var snd = await c.Until("sound");
+        Assert.Equal(3001, snd.GetProperty("number").GetInt32());
+        Assert.Equal("music", snd.GetProperty("layer").GetString());
+        Assert.StartsWith("data:audio/mpeg;base64,", snd.GetProperty("src").GetString());
+        Assert.DoesNotContain("input-request", c.Types);
+    }
+
     [Theory]
     [InlineData("Starcross")]
     [InlineData("MagneticScrolls/pawnall/pawn")]

@@ -530,7 +530,7 @@ function updateFontNote() {
 }
 function startGame(id) {
   if (!id) return;
-  curGame=id; gameEnded=false; clearLiveInput(); selectCard(id); renderUpper([], []); renderPanels({}); $('upper').style.backgroundColor='';   // carousel shows the running game when the player returns
+  curGame=id; gameEnded=false; stopAllSounds(); clearLiveInput(); selectCard(id); renderUpper([], []); renderPanels({}); $('upper').style.backgroundColor='';   // carousel shows the running game when the player returns
   ovSel.style.display='none'; ovBtn.style.display='none'; spinner.style.display=''; $('ov-car').style.display='none';
   clearOut(); sl.textContent=S.loading ? S.loading.replace('{0}',id) : `Loading ${id}\u2026`;
   const proto = location.protocol==='https:' ? 'wss' : 'ws';
@@ -584,6 +584,7 @@ setInterval(() => {
     if (a.stopAt && now - a.stopAt >= a.stopLen * 1000) { a.left = 0; a.pause(); a.stopAt = 0; }
   }
 }, 50);
+function stopAllSounds() { for (const k in sounds) { sounds[k].left = 0; sounds[k].pause(); } }   // game left or another one started
 let animTimer = 0;   // Magnetic Windows animation of the last picture
 function playSound(m) {
   let a = sounds[m.number];
@@ -923,7 +924,7 @@ restoreBtn.addEventListener('click',()=>{
 // Back to the game carousel: ends the running game (unsaved progress is lost, like choosing another game)
 $('library-btn').addEventListener('click',()=>{
   if(ws){ const s=ws; ws=null; s.close(); }   // ws=null first: the old socket's onclose then leaves the page alone
-  curGame=null; setInput(false); gameCtrls.classList.remove('on'); sl.textContent=S.ready||'Ready'; sr.textContent='';
+  curGame=null; stopAllSounds(); setInput(false); gameCtrls.classList.remove('on'); sl.textContent=S.ready||'Ready'; sr.textContent='';
   showOverlay();
 });
 restartBtn.addEventListener('click',()=>{

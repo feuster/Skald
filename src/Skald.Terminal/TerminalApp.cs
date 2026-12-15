@@ -458,6 +458,7 @@ public sealed class TerminalApp
         var io      = new TerminalIO(_config);
         if (MagneticMachine.IsMagneticStory(storyData))
         {
+            io.PageOutput = true;
             await PlayMagneticAsync(storyPath, storyData, io);
             return;
         }
@@ -468,6 +469,7 @@ public sealed class TerminalApp
         }
         var version = storyData[0];
         io.StoryVersion = version;
+        io.PageOutput = version is 3 or 4 or 5 or 8;
         MachinePluginBase machine;
 
         switch (version)
@@ -621,6 +623,10 @@ public sealed class TerminalApp
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(info.Details)}[/]");
         }
         if (Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is not null) return;   // automation scripts cannot press a key here
+        // title music <story>.mp3 (Magnetic Scrolls Memorial), like Magnetic.exe's title dialog: plays while the title is shown
+        var mp3 = Path.ChangeExtension(storyPath, ".mp3");
+        using var music = _config.Sound.Enabled && File.Exists(mp3) ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
+        music?.Play("title", File.ReadAllBytes(mp3), 1, 1.0);
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
         MenuKey();
@@ -717,7 +723,7 @@ public sealed class TerminalApp
                 steps = null;
                 io.PrintLine();   // flushes buffered text, picture starts on its own line
                 var rows = pic.Height * 2 / 16 + 2;   // shortcut: cells at least 16 px high; room is made first, so the picture itself never scrolls and its row is known
-                Console.Out.Write(new string('\n', rows) + $"\u001b[{rows}A");
+                io.MakeRoom(rows);
                 var top = Console.CursorTop;
                 Console.Out.Write(Sixel(pic));
                 Console.Out.WriteLine();
@@ -1171,6 +1177,7 @@ public class TerminalIO : IZMachineIO
     protected virtual void AfterLineBreak()
     {
         LineBreaks++;
+        if (PageOutput && _activeWindow == 0 && ++_pageLines >= PageRows) { _pageLines = 0; if (!Automation) MorePrompt(); }
         if (_marginLeft > 0 && _activeWindow == 0) try { Console.CursorLeft = _marginLeft; } catch { }   // left TADS banner
     }
 
@@ -1540,6 +1547,7 @@ public class TerminalIO : IZMachineIO
         FlushWordBuffer();
         BeforeBlockingRead();
         SetCursorVisible(true);
+        _pageLines = 0;
 
         if (_commandPlayback != null)
         {
@@ -1652,6 +1660,26 @@ public class TerminalIO : IZMachineIO
     /// <summary>Line breaks written in the text so far: tells how far the screen scrolled since a picture.</summary>
     public int LineBreaks { get; private set; }
 
+    /// <summary>[MORE] once a screenful was written since the last input, like Frotz (V3-5/V8 and Magnetic; V6 pages through GraphicMachine).</summary>
+    public bool PageOutput { get; set; }
+    private int _pageLines;
+    private int PageRows => Math.Max(2, ScreenHeight - LowerTop - 1);
+    // automation injects real keys: a [MORE] would swallow the first character of the next command
+    private static bool Automation => Environment.GetEnvironmentVariable("SKALD_AUTOMATION_PORT") is not null;
+
+    /// <summary>
+    /// Room for <paramref name="rows"/> rows below the cursor (inline picture), cleared in the theme background: lines the
+    /// terminal scrolls in keep the current SGR colours, which Spectre markup resets to the (in Windows Terminal translucent) default.
+    /// Pages with [MORE] first if the room would push unread text off the screen; the cursor stays where it was.
+    /// </summary>
+    public void MakeRoom(int rows)
+    {
+        if (PageOutput && _pageLines > 0 && _pageLines + rows >= PageRows) { _pageLines = 0; if (!Automation) MorePrompt(); }
+        if (PageOutput) _pageLines += rows;
+        var (_, bg) = GetEffectiveThemeColors();
+        Console.Out.Write($"\x1b[48;2;{Rgb(bg)}m" + string.Concat(Enumerable.Repeat("\x1b[K\n", rows)) + $"\x1b[K\x1b[{rows}A");
+    }
+
     /// <summary>Called about every 5 ms while waiting for a key (false) and once when one arrived (true), on the reading thread.</summary>
     public Action<bool>? KeyWait { get; set; }
     private readonly Dictionary<string, string> _cellSixels = [];
@@ -1689,6 +1717,7 @@ public class TerminalIO : IZMachineIO
         FlushWordBuffer();
         BeforeBlockingRead();
         SetCursorVisible(false);   // single keys only: no text is typed, so no blinking cursor (shown again by ReadLineAsync / game end)
+        _pageLines = 0;
         char key;
         if (timeoutMs > 0)
         {
