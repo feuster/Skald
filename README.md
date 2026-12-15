@@ -47,6 +47,10 @@ Magnetic Scrolls games in the terminal (room pictures inline as Sixel):
 |---|---|---|
 | ![The Pawn in the terminal](docs/screenshots/terminal-pawn.png) | ![Jinxter in the terminal](docs/screenshots/terminal-jinxter.png) | ![Wonderland in the terminal](docs/screenshots/terminal-wonderland.png) |
 
+TADS 3 in the terminal (According to Cain: status line banner, side banner picture, chapter picture in the text):
+
+![According to Cain in the terminal](docs/screenshots/terminal-cain.png)
+
 Game selection in the browser with the title pictures (`<story>.png` next to the story file):
 
 ![Game carousel in the web interface](docs/screenshots/web-carousel.png)
