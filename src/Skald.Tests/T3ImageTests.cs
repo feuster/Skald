@@ -1149,6 +1149,24 @@ public class T3ImageTests
     }
 
     [Fact]
+    public void String_SpliceUrlHashAndFindAll()
+    {
+        var vm = EmptyVm();
+        string S(Val? v) => vm.Str(v!.Value)!;
+        var s = vm.NewStr("abcdef");
+        Assert.Equal("aXYdef", S(vm.CallIntrinsic("string", 11, s, Val.Int(2), Val.Int(2), vm.NewStr("XY"))));   // splice
+        Assert.Equal("abcd", S(vm.CallIntrinsic("string", 11, s, Val.Int(-2), Val.Int(5))));                      // negative index, length clipped
+        Assert.Equal("ab7cdef", S(vm.CallIntrinsic("string", 11, s, Val.Int(3), Val.Int(0), Val.Int(7))));        // insert converts to text
+        Assert.Equal("a+b%2Fc-_%C3%A4", S(vm.CallIntrinsic("string", 15, vm.NewStr("a b/c-_ä"))));               // urlEncode (UTF-8 bytes)
+        Assert.Equal("a b/c ä%zz", S(vm.CallIntrinsic("string", 16, vm.NewStr("a+b%2Fc%20%C3%A4%zz"))));         // urlDecode, bad %xx kept
+        Assert.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", S(vm.CallIntrinsic("string", 17, vm.NewStr("abc"))));
+        Assert.Equal("900150983cd24fb0d6963f7d28e17f72", S(vm.CallIntrinsic("string", 18, vm.NewStr("abc"))));
+        var all = vm.Lst(vm.CallIntrinsic("string", 26, vm.NewStr("a1b22c333"), vm.NewObj(new T3RexObj("%d+")))!.Value)!;
+        Assert.Equal(["1", "22", "333"], all.Select(v => S(v)));                                                   // findAll with a pattern
+        Assert.Equal(2, vm.Lst(vm.CallIntrinsic("string", 26, vm.NewStr("xaxa"), vm.NewStr("a"))!.Value)!.Count);   // findAll with a string
+    }
+
+    [Fact]
     public void GrammarProd_AddDeleteClearAlts()
     {
         var vm = EmptyVm();

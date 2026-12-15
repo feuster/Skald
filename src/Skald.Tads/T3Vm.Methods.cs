@@ -257,8 +257,55 @@ public sealed partial class T3Vm
                 var i = s.LastIndexOf(f, StringComparison.Ordinal);
                 return i < 0 ? Val.Nil : Val.Int(i + 1);
             }
+            case 11:   // splice(index, deleteLength, insert?): 1-based, negative index from the end; nil insert = none
+            {
+                var st = IntOf(NArg(0)); st = Math.Clamp(st < 0 ? st + s.Length : st - 1, 0, s.Length);
+                var del = Math.Clamp(IntOf(NArg(1)), 0, s.Length - st);
+                var ins = argc > 2 && NArg(2).T != T3Type.Nil ? ToText(NArg(2)) : "";
+                return NewStr(s[..st] + ins + s[(st + del)..]);
+            }
+            case 15: return NewStr(UrlEncode(s));
+            case 16: return NewStr(UrlDecode(s));
+            case 17: return NewStr(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(s))));   // sha256
+            case 18: return NewStr(Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(s))));      // digestMD5
+            case 26:   // findAll(target, func?): every match, or func(match, index) of each.
+            {          // shortcut: the callback gets no group arguments; pass them if a game's callback needs them
+                var rx = Str(NArg(0)) is { } lit ? new Regex(Regex.Escape(lit)) : Rex(NArg(0));
+                var fn = argc > 1 && NArg(1).T != T3Type.Nil ? NArg(1) : (Val?)null;
+                var all = new List<Val>();
+                foreach (Match m in rx.Matches(s))
+                {
+                    if (m.Length == 0) continue;   // like the reference: an empty match ends nothing but adds nothing
+                    all.Add(fn is { } f ? CallFn(f, NewStr(m.Value), Val.Int(m.Index + 1)) : NewStr(m.Value));
+                }
+                return NewList(all);
+            }
             default: return null;
         }
+    }
+
+    /// <summary>String.urlEncode: UTF-8 bytes; letters, digits, '-' and '_' stay, space becomes '+', the rest %xx.</summary>
+    internal static string UrlEncode(string s)
+    {
+        var o = new StringBuilder();
+        foreach (var b in Encoding.UTF8.GetBytes(s))
+            if (b == ' ') o.Append('+');
+            else if (char.IsAsciiLetterOrDigit((char)b) || b is (byte)'-' or (byte)'_') o.Append((char)b);
+            else o.Append('%').Append(b.ToString("X2"));
+        return o.ToString();
+    }
+
+    /// <summary>String.urlDecode: '+' is a space, %xx a byte; the bytes are read as UTF-8.</summary>
+    internal static string UrlDecode(string s)
+    {
+        var src = Encoding.UTF8.GetBytes(s);
+        var o = new List<byte>(src.Length);
+        for (var i = 0; i < src.Length; i++)
+            if (src[i] == '+') o.Add((byte)' ');
+            else if (src[i] == '%' && i + 2 < src.Length && char.IsAsciiHexDigit((char)src[i + 1]) && char.IsAsciiHexDigit((char)src[i + 2]))
+            { o.Add(Convert.ToByte(Encoding.ASCII.GetString(src, i + 1, 2), 16)); i += 2; }
+            else o.Add(src[i]);
+        return Encoding.UTF8.GetString([.. o]);
     }
 
     /// <summary>String.htmlify(flags): &amp; &lt; &gt; as entities; flag 1 = a space after whitespace becomes &amp;nbsp;,

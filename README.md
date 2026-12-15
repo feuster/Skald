@@ -9,7 +9,25 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows) and TADS 3 (experimental).
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows) and TADS 3.
+
+## Contents
+- [About](#about)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Supported game formats](#supported-game-formats)
+  - [Z-Machine (Infocom, Inform)](#z-machine-infocom-inform)
+  - [Magnetic Scrolls](#magnetic-scrolls)
+  - [TADS 3](#tads-3)
+- [Installation](#installation)
+- [Folders](#folders)
+  - [Providing games](#providing-games)
+- [Terminal](#terminal)
+- [Web interface](#web-interface)
+- [Usage](#usage)
+- [Third-party licenses](#third-party-licenses)
+- [License](#license)
+- [Note on the use of AI (voluntary)](#note-on-the-use-of-ai-voluntary)
 
 ## About
 In the Viking Age, a skald was a court poet and storyteller who kept sagas, heroic deeds, and history alive through oral
@@ -21,7 +39,7 @@ deserve to be heard again.
 - Plays Infocom games and modern Inform games for the Z-Machine
 - Plays the Magnetic Scrolls adventures (The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth,
   Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
-- Plays TADS 3 games (experimental) with status line banners, pictures, links and layered music
+- Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
 - Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
   (or coloured half-blocks on request), in the browser on a canvas
@@ -65,6 +83,10 @@ Text games with different colour themes (`--theme <name>` or `"theme"` in `confi
 
 ## Supported game formats
 
+### Z-Machine (Infocom, Inform)
+
+Infocom's games and modern Inform games, played by Skald's own Z-Machine (Standard 1.1).
+
 | Z-Machine version | File extension | Examples | Notes |
 |---|---|---|---|
 | 3 | `.z3` | Zork I-III, Hitchhiker's Guide | |
@@ -90,7 +112,7 @@ interpreter (GPL-licensed, see *License*).
 | `<name>.mag` | story file (required) |
 | `<name>.gfx` | pictures (optional) |
 | `<name>.hnt` | hints of the Magnetic Windows editions (optional) |
-| `<name>.snd` | music (optional; not played yet) |
+| `<name>.snd` | music (optional; only Wonderland, played by a small built-in synthesizer) |
 
 Supported: The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth, Wonderland and the Magnetic Windows
 editions.
@@ -102,9 +124,9 @@ editions.
 - **Undo:** the game's `undo` command.
 - **Game info:** title, version and original system are read from the story file and shown with the title
   picture.
-- **Not yet:** animations (Magnetic Windows) and music.
+- **Animations and music:** animated pictures of the Magnetic Windows editions play in place; Wonderland's music and the title music (`<name>.mp3` next to the story file) play in terminal and browser.
 
-### TADS 3 (experimental)
+### TADS 3
 
 Games written with TADS 3 (`.t3`), played by Skald's own T3 virtual machine (written from the published
 T3 specification, MIT). TADS 2 games (`.gam`) are not supported.
@@ -114,7 +136,7 @@ T3 specification, MIT). TADS 2 games (`.gam`) are not supported.
 | `<name>.t3` | story file with its pictures and sounds (required) |
 | `<name>.3r0` … `.3r9` | external resource bundles (only if the game comes with them) |
 
-Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elysium Enigma, Get Corn, Space Shooter.
+Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elysium Enigma, Gun Mute, Under the Cognomen of Edgar Allan Poe, The Devil in the Details, Blighted Isle, Prince Quisborne, Get Corn, Space Shooter (games written with both the adv3 and the adv3Lite library).
 - **Screen:** banners (status line with room and exits, side pictures, text grids) and the HTML subset of the
   games: bold/italic, colours, tables, pictures (`<img>`) and links (clickable in the browser).
 - **Sound:** Ogg Vorbis, WAV and MP3 in layers (music, ambience, effects) with the game's queueing, fades
@@ -123,7 +145,7 @@ Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elys
   (Skald's own format, not compatible with other TADS interpreters). UNDO and RESTART are the game's own;
   the web restart button types RESTART.
 - WebUI games (e.g. the WebUI edition of The Elysium Enigma) run their own small web server: the terminal opens them in your browser, the web version in a new tab (keep the Skald page open).
-- **Not yet:** MIDI music, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
+- **Not yet:** MIDI music in the browser (the terminal renders it with the built-in synthesizer), network requests from games, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
