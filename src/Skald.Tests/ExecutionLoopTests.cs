@@ -849,4 +849,18 @@ public sealed class ExecutionLoopTests
         Assert.True(loop.Step().IsOk);
         for (var i = 0; i < 8; i += 2) Assert.Equal(0, mem.ReadWord(0x0270 + i).Value);
     }
+
+    [Theory]
+    [InlineData("$", "╲")]                                // Beyond Zork map: diagonal exit
+    [InlineData("D8A", "▗▄▖")]                  // room drawn as quarter/half blocks (was "D8A" on screen)
+    [InlineData(":6=-", "▐█▌┤")]
+    [InlineData("?7B", "▝▀▘")]
+    [InlineData("/'0", "┌─┐")]                  // Journey frame stays as before
+    [InlineData("OSW", " ▌█")]                       // Beyond Zork attribute bars stay as before
+    [InlineData("ab", "ab")]                                   // runes stay letters
+    public void GraphicsFont_BeyondZorkMapAndJourneyFrame_MapToUnicode(string font3, string expected)
+    {
+        var map = typeof(ExecutionLoop).GetMethod("MapGraphicsFont", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Assert.Equal(expected, (string)map.Invoke(null, [font3])!);
+    }
 }

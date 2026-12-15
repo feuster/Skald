@@ -1628,19 +1628,23 @@ public sealed class ExecutionLoop
 
     private bool _graphicsFont;
 
-    // V6 font 3 glyphs (WinFrotz GfxFont.bmp) -> Unicode box drawing; unlisted chars stay unchanged
+    // Font 3 glyphs 32..95 (WinFrotz GfxFont.bmp) -> Unicode: lines, T-pieces and corners as box drawing, Beyond Zork's map
+    // rooms as half/quarter blocks; corners with a diagonal exit (50-53, 67-70) and one-pixel dots (71-74) approximated.
+    // O..W = attribute bars of 0..8 eighths, X/Y = bar ends. 96..122 are runes and stay letters; 123..126 = inverse arrows.
+    private const string Font3 =
+        " \u2190\u2192\u2571\u2572 \u2500\u2500\u2502\u2502\u2534\u252C\u251C\u2524\u2514\u250C" +   // 32-47  sp ! " # $ % & ' ( ) * + , - . /
+        "\u2510\u2518\u2514\u250C\u2510\u2518\u2588\u2580\u2584\u258C\u2590\u2584\u2580\u258C\u2590\u259D" +   // 48-63  0-9 : ; < = > ?
+        "\u2597\u2596\u2598\u259D\u2597\u2596\u2598    \u2594\u2581\u258F\u2595 " +                    // 64-79  @ A-O
+        "\u258F\u258E\u258D\u258C\u258B\u258A\u2589\u2588\u2595\u258F\u2573\u253C\u2191\u2193\u2195\u25A1";       // 80-95  P-Z [ \ ] ^ _
+
     private static string MapGraphicsFont(string s)
     {
         var sb = new System.Text.StringBuilder(s.Length);
         foreach (var c in s)
             sb.Append(c switch
             {
-                '/' => '\u250C', '0' => '\u2510', '.' => '\u2514', '1' => '\u2518',
-                '\'' or '&' => '\u2500', ')' or '(' => '\u2502', '9' => '\u258C',
-                // Beyond Zork: cursor-key arrows in its help texts, attribute bars (O..W = 0..8 eighths filled, X/Y = ends)
-                '!' => '\u2190', '"' => '\u2192', '\\' => '\u2191', ']' => '\u2193',
-                >= 'O' and <= 'W' => " \u258F\u258E\u258D\u258C\u258B\u258A\u2589\u2588"[c - 'O'],
-                'X' => '\u2595', 'Y' => '\u258F',
+                >= ' ' and <= '_' => Font3[c - ' '],
+                '{' => '\u2191', '|' => '\u2193', '}' => '\u2195',
                 _ => c
             });
         return sb.ToString();

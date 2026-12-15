@@ -190,6 +190,7 @@ if (webMode)
             LangSystem:    loc.T("Settings.LangSystem"),
             Scaler:        loc.T("Settings.ColScaler"),
             ScalerDefault: loc.T("Settings.ScalerDefault"),
+            CenterPictures: loc.T("Settings.ColCenterPictures"),
             FontRestart:   loc.T("Settings.FontRestart"),
             SlotName:      loc.T("Dialog.SlotName"),
             ExistingSlots: loc.T("Dialog.SaveChooseSlot"),

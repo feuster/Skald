@@ -67,7 +67,7 @@ public static class ClientHtml
   /* ── Output — the ONLY visible text area ── */
   #out img.inline-pic { display:block; width:min(100%, 640px); image-rendering:pixelated; margin:.4em 0; }
   #out img.inline-pic.natural { width:auto; max-width:100%; max-height:50vh; image-rendering:auto; }   /* like the terminal: at most half the page, text still fits below */
-  #out img.inline-pic.center { margin-left:auto; margin-right:auto; }
+  #out img.inline-pic.center, #out.pic-center img.inline-pic { margin-left:auto; margin-right:auto; }   /* <center> of the game, or the "centre pictures" setting */
   #upper { margin: 0; padding: 6px 14px; font-family: monospace; line-height: var(--lh); white-space: pre;
     overflow-x: auto; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
   #upper .rv { background: var(--fg); color: var(--bg); }
@@ -354,6 +354,10 @@ public static class ClientHtml
         <span class="sval" id="s-lh-v">1.5</span>
       </div>
       <div class="srow">
+        <span class="slbl" id="lbl-center">Center pictures</span>
+        <input type="checkbox" id="s-center">
+      </div>
+      <div class="srow">
         <span class="slbl" id="lbl-scaler">Picture scaler</span>
         <select id="s-scaler">
           <option value="">(server default)</option>
@@ -438,7 +442,9 @@ function loadSettings() {
   applySetting('theme',S.theme); $('s-theme').value=S.theme;
   $('s-lang').value=S.lang;
   $('s-scaler').value=S.scaler;
+  $('s-center').checked = localStorage.getItem('sk_center') === '1'; out.classList.toggle('pic-center', $('s-center').checked);
 }
+$('s-center').addEventListener('change', e => { localStorage.setItem('sk_center', e.target.checked ? '1' : '0'); out.classList.toggle('pic-center', e.target.checked); });   // pictures already shown move too
 $('s-sz').addEventListener('input', e => { applySetting('sz',e.target.value); $('s-sz-v').textContent=e.target.value+'px'; localStorage.setItem('sk_sz',e.target.value); updateFontNote(); });
 $('s-ff').addEventListener('change', e => { applySetting('ff',e.target.value); localStorage.setItem('sk_ff',e.target.value); });
 $('s-theme').addEventListener('change', e => { applySetting('theme',e.target.value); localStorage.setItem('sk_theme',e.target.value); });
@@ -1018,6 +1024,7 @@ function applyStrings(s) {
   const llh = $('lbl-line-height'); if (llh && s.lineHeight) llh.textContent = s.lineHeight;
   if (s.fontRestart) fontRestartText = s.fontRestart;
   const lsc = $('lbl-scaler');      if (lsc && s.scaler)     lsc.textContent = s.scaler;
+  const lce = $('lbl-center');      if (lce && s.centerPictures) lce.textContent = s.centerPictures;
   const scDef = $('s-scaler').querySelector('option[value=""]'); if (scDef && s.scalerDefault) scDef.textContent = s.scalerDefault;
   const lsn = $('lbl-slot-name');  if (lsn && s.slotName)   lsn.textContent = s.slotName.replace(':','');
   // Status bar default text

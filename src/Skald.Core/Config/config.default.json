@@ -21,6 +21,7 @@
     "mode": "auto",
     "sixelColorLevels": 6,
     "scaler": "off",
-    "frameOverlay": true
+    "frameOverlay": true,
+    "centerPictures": false
   }
 }

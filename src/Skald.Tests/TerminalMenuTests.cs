@@ -17,7 +17,7 @@ public sealed class TerminalMenuCollection;
 [Collection(nameof(TerminalMenuTests))]
 public sealed class TerminalMenuTests : IDisposable
 {
-    private const int SettingsItems = 10;   // toggle sound, volume, undo, colours, scaler, frame, theme, error level, language, back
+    private const int SettingsItems = 11;   // toggle sound, volume, undo, colours, scaler, frame, centre pictures, theme, error level, language, back
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "skald menu-" + Guid.NewGuid().ToString("N"));   // space: like C:\Program Files\Skald
     private readonly IAnsiConsole _saved = AnsiConsole.Console;
     private readonly TestConsole _con = new();
@@ -109,19 +109,21 @@ public sealed class TerminalMenuTests : IDisposable
     public void Settings_TogglesThemeScalerErrorLevelLanguage()
     {
         var (app, cfg, _) = App("en");
-        var sound = cfg.Sound.Enabled; var colours = cfg.AllowGameColors; var frame = cfg.Graphics.FrameOverlay;
+        var sound = cfg.Sound.Enabled; var colours = cfg.AllowGameColors; var frame = cfg.Graphics.FrameOverlay; var center = cfg.Graphics.CenterPictures;
         Choose(0);                     // toggle sound
         Choose(3);                     // toggle game colours
         Choose(5);                     // toggle frame overlay
-        Choose(6); Choose(2);          // theme -> "infocom"
+        Choose(6);                     // toggle centred pictures
+        Choose(7); Choose(2);          // theme -> "infocom"
         Choose(4); Choose(1);          // scaler -> first scaler family
-        Choose(7); Choose(2);          // error level -> All
-        Choose(8); Choose(1);          // language -> de (the menu is German from now on)
+        Choose(8); Choose(2);          // error level -> All
+        Choose(9); Choose(1);          // language -> de (the menu is German from now on)
         Choose(SettingsItems - 1);
         app.ShowSettings();
         Assert.Equal(!sound, cfg.Sound.Enabled);
         Assert.Equal(!colours, cfg.AllowGameColors);
         Assert.Equal(!frame, cfg.Graphics.FrameOverlay);
+        Assert.Equal(!center, cfg.Graphics.CenterPictures);
         Assert.Equal("infocom", cfg.Theme);
         Assert.NotEqual(Skald.Sound.PictureScaler.Off, cfg.Graphics.Scaler);
         Assert.Equal(ErrorLevel.All, cfg.ErrorLevel);

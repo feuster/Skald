@@ -138,3 +138,6 @@ graphify-out/
 
 # Fertige Setups nicht versionieren (~50 MB je Datei, jeder Build blaeht die Historie auf)
 release/
+
+# Lokaler Arbeitsordner (Screenshots u.ae.), nie versionieren
+Temp/

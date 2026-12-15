@@ -1241,6 +1241,8 @@ internal sealed class TerminalGraphicIO : TerminalIO, IGraphicIO
         if (_activeWindow == 1 && _window1TextHistory.RemoveAll(e => e.Row == row && e.Col < col + count && e.Col + e.Text.Length > col) > 0) _bar1Rows.Remove(row);
     }
 
+    protected override bool OpaqueBackground => false;   // V6 paints its background itself (PaintWindow0Rows, FillOutsideGameArea)
+
     public override void EraseWindow(int window)
     {
         if (IoTrace.Enabled) IoTrace.Log($"EraseWindow {window}");

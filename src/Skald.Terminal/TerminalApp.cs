@@ -144,6 +144,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColGameColors"), _config.AllowGameColors ? on : off);
             table.AddRow(_loc.T("Settings.ColScaler"),     _config.Graphics.Scaler == Skald.Sound.PictureScaler.Off ? off : $"[green]{Skald.Sound.PictureScaler.DisplayName(_config.Graphics.Scaler)}[/]");
             table.AddRow(_loc.T("Settings.ColFrameOverlay"), _config.Graphics.FrameOverlay ? on : off);
+            table.AddRow(_loc.T("Settings.ColCenterPictures"), _config.Graphics.CenterPictures ? on : off);
             table.AddRow(_loc.T("Settings.ColTheme"),      Markup.Escape(_config.Theme));   // config.json is user-editable
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
             table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
@@ -156,6 +157,7 @@ public sealed class TerminalApp
             var toggleColors = _loc.T("Settings.ToggleColors");
             var setScaler    = _loc.T("Settings.SetScaler");
             var toggleFrame  = _loc.T("Settings.ToggleFrameOverlay");
+            var toggleCenter = _loc.T("Settings.ToggleCenterPictures");
             var setTheme     = _loc.T("Settings.SetTheme");
             var setError     = _loc.T("Settings.SetErrorLevel");
             var setLang      = _loc.T("Settings.SetLanguage");
@@ -166,7 +168,7 @@ public sealed class TerminalApp
                     .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
                     .HighlightStyle(new Style(Color.Cyan1))
                     .AddChoices(toggleSound, setVolume, setUndo,
-                                toggleColors, setScaler, toggleFrame, setTheme, setError, setLang, back));
+                                toggleColors, setScaler, toggleFrame, toggleCenter, setTheme, setError, setLang, back));
 
             if (action == back) break;
 
@@ -209,6 +211,10 @@ public sealed class TerminalApp
             else if (action == toggleFrame)
             {
                 _config.Graphics.FrameOverlay = !_config.Graphics.FrameOverlay;   // persisted; applies at next game start (Journey frame overlay)
+            }
+            else if (action == toggleCenter)
+            {
+                _config.Graphics.CenterPictures = !_config.Graphics.CenterPictures;   // persisted; applies to the next picture drawn
             }
             else if (action == setTheme)
             {
@@ -615,6 +621,7 @@ public sealed class TerminalApp
         // shortcut: cell size assumed 10x20 px (Windows Terminal); the whole picture fits above the title, details and key prompt
         img = Skald.Sound.ImageDecoder.Fit(img, Math.Max(10, Console.WindowWidth - 1) * 10, Math.Max(4, Console.WindowHeight - 6) * 20);
         AnsiConsole.Clear();
+        if (PictureIndent(img.Width) is > 0 and var indent) Console.Out.Write($"\u001b[{indent}C");
         Console.Out.Write(SixelEncoder.Encode(img));
         Console.Out.WriteLine();
         if (GameInfo(storyPath, storyData) is { } info)   // title and edition read from the story file
@@ -631,6 +638,11 @@ public sealed class TerminalApp
         AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
         MenuKey();
     }
+
+    /// <summary>Columns to move right so a picture of <paramref name="widthPx"/> pixels is centred (graphics.centerPictures); 0 = left-aligned.</summary>
+    // shortcut: cell width assumed 10 px (Windows Terminal), like the other Sixel layout here
+    private int PictureIndent(int widthPx) =>
+        _config.Graphics.CenterPictures ? Math.Max(0, (Math.Max(10, Console.WindowWidth) * 10 - widthPx) / 20) : 0;
 
     /// <summary>Title and details shown with the title picture: Magnetic from its header table, Z-Machine as file name + release/serial/version.</summary>
     public static MagneticGameInfo? GameInfo(string storyPath, byte[] data)
@@ -714,7 +726,7 @@ public sealed class TerminalApp
         if (sixel && !Console.IsOutputRedirected)
         {
             static string Sixel(MagneticPicture p) => SixelEncoder.Encode(new PngDecoder.PngImage(p.Width * 2, p.Height * 2, p.ToRgba(2)));
-            (int Top, int RowAfter, int Breaks) at = default;
+            (int Top, int RowAfter, int Breaks, int Col) at = default;
             IReadOnlyList<MagneticPicture>? steps = null;
             int next = 0;
             long due = 0;
@@ -725,9 +737,11 @@ public sealed class TerminalApp
                 var rows = pic.Height * 2 / 16 + 2;   // shortcut: cells at least 16 px high; room is made first, so the picture itself never scrolls and its row is known
                 io.MakeRoom(rows);
                 var top = Console.CursorTop;
+                var col = PictureIndent(pic.Width * 2);
+                if (col > 0) Console.Out.Write($"\u001b[{col}C");
                 Console.Out.Write(Sixel(pic));
                 Console.Out.WriteLine();
-                at = (top, Console.CursorTop, io.LineBreaks);
+                at = (top, Console.CursorTop, io.LineBreaks, col);
             };
             // the animation runs while the game waits for input, redrawn in place; a key ends it on its last step
             mm.OnAnimation = s => { steps = s; next = 0; due = Environment.TickCount64; };
@@ -742,7 +756,7 @@ public sealed class TerminalApp
                     due += 100;
                     if (key || next >= s.Count) steps = null;
                     var (col, row) = (Console.CursorLeft, Console.CursorTop);
-                    Console.SetCursorPosition(0, top);
+                    Console.SetCursorPosition(at.Col, top);
                     Console.Out.Write(Sixel(p));
                     Console.SetCursorPosition(col, row);
                 }
@@ -780,7 +794,7 @@ public sealed class TerminalApp
                 // shortcut: cell size assumed 10x20 px; at most the text width (from the cursor, which sits at the left margin) and half the screen height
                 var cols = Math.Max(10, io.ScreenWidth - Console.CursorLeft - 2);
                 img = ImageDecoder.Fit(img, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
-                var indent = center ? (cols * 10 - img.Width) / 20 : 0;
+                var indent = center || _config.Graphics.CenterPictures ? (cols * 10 - img.Width) / 20 : 0;
                 if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
                 Console.Out.Write(SixelEncoder.Encode(img));
                 Console.Out.WriteLine();
@@ -1274,6 +1288,7 @@ public class TerminalIO : IZMachineIO
         try
         {
             AnsiConsole.Markup($"{markup}{Markup.Escape(text)}[/]");
+            if (OpaqueBackground) Console.Write(BgSgr());   // Spectre ends with SGR 0: lines scrolled in next would be translucent
         }
         catch (Exception)
         {
@@ -1371,13 +1386,33 @@ public class TerminalIO : IZMachineIO
     /// <summary>v6 hook: erase only window 0's own rectangle (it may be a small strip, e.g. Shogun menu at the bottom) instead of everything below the upper window. Return true if handled.</summary>
     protected virtual bool EraseWindow0Region() => false;
 
+    /// <summary>
+    /// Windows Terminal draws cells in the default background translucent (Console.Clear and lines scrolled in after Spectre's
+    /// SGR reset): cleared and scrolled-in cells get the text background as explicit SGR. V6 paints its own background.
+    /// </summary>
+    protected virtual bool OpaqueBackground => !Console.IsOutputRedirected;
+
+    /// <summary>SGR for the current background: the game's colour if it set one, else the theme's.</summary>
+    private string BgSgr()
+    {
+        var (_, defaultBg) = GetEffectiveThemeColors();
+        var bg = (_currentBg.Index > 1 || _currentBg.Hex != null) && !IsDefaultBackground(_currentBg) ? _currentBg.ToCss() : defaultBg;
+        return $"\x1b[48;2;{Rgb(bg)}m";
+    }
+
+    private void ClearScreen()
+    {
+        if (OpaqueBackground) Console.Write(BgSgr() + "\x1b[2J\x1b[H"); else Console.Clear();
+    }
+
     public virtual void EraseWindow(int window)
     {
         FlushWordBuffer();
+        if (window is 0 or 1 && OpaqueBackground) Console.Write(BgSgr());   // the spaces below are written in it
         switch (window)
         {
-            case -1: Console.Clear(); _upperLines = 0; _column = 0; _lowerSavedRow = -1; ApplyScrollRegion(); break;
-            case -2: Console.Clear(); _column = 0; _lowerSavedRow = -1; break;
+            case -1: ClearScreen(); _upperLines = 0; _column = 0; _lowerSavedRow = -1; ApplyScrollRegion(); break;
+            case -2: ClearScreen(); _column = 0; _lowerSavedRow = -1; break;
             case 0:
                 if (EraseWindow0Region()) break;
                 try
@@ -1676,8 +1711,7 @@ public class TerminalIO : IZMachineIO
     {
         if (PageOutput && _pageLines > 0 && _pageLines + rows >= PageRows) { _pageLines = 0; if (!Automation) MorePrompt(); }
         if (PageOutput) _pageLines += rows;
-        var (_, bg) = GetEffectiveThemeColors();
-        Console.Out.Write($"\x1b[48;2;{Rgb(bg)}m" + string.Concat(Enumerable.Repeat("\x1b[K\n", rows)) + $"\x1b[K\x1b[{rows}A");
+        Console.Out.Write(BgSgr() + string.Concat(Enumerable.Repeat("\x1b[K\n", rows)) + $"\x1b[K\x1b[{rows}A");
     }
 
     /// <summary>Called about every 5 ms while waiting for a key (false) and once when one arrived (true), on the reading thread.</summary>

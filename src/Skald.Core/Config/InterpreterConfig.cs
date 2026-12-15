@@ -85,6 +85,10 @@ public sealed class GraphicsConfig
     /// <summary>Journey: Rahmenlinien, Spaltenbalken und Menue-Auswahl als Sixel-Overlay statt Textglyphen (nur mit Sixel-Ausgabe). Default an.</summary>
     [JsonPropertyName("frameOverlay")]
     public bool FrameOverlay { get; set; } = true;
+
+    /// <summary>Pictures in the text (Magnetic, TADS) and the title picture centred instead of left-aligned (terminal; the web client has its own setting). Not V6: there the game places them.</summary>
+    [JsonPropertyName("centerPictures")]
+    public bool CenterPictures { get; set; }
 }
 
 public sealed class FontConfig
