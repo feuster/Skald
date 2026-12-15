@@ -53,6 +53,10 @@ public interface IZMachineIO
     /// False = not supported (default); the caller then draws only the rows above the lower window.</summary>
     bool SetTextMargins(int left, int right, int bottom) => false;
 
+    /// <summary>True when text already in the lower window keeps its place when <see cref="SetTextMargins"/> changes (a terminal):
+    /// the caller then erases the window and writes that text again inside the new margins. False when the host re-lays it out (web).</summary>
+    bool MarginsKeepWrittenText => false;
+
     /// <summary>Draws a picture (JPEG/PNG bytes) into the cells kept free by <see cref="SetTextMargins"/>, shrunk to the height of
     /// <paramref name="rows"/> and cut off at the width of <paramref name="cols"/> cells at the 1-based position; called before <see cref="DrawScreenRows"/>.</summary>
     void DrawCellPicture(int row, int col, int cols, int rows, byte[] data, string name) { }

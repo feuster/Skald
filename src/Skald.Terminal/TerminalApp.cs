@@ -1650,6 +1650,7 @@ public class TerminalIO : IZMachineIO
 
     // Cells kept free beside/below the lower window (TADS banners): it wraps between them and scrolls above the bottom ones.
     private int _marginLeft, _marginRight, _marginBottom;
+    public bool MarginsKeepWrittenText => true;
 
     public bool SetTextMargins(int left, int right, int bottom)
     {

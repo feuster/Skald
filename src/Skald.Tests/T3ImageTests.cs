@@ -810,6 +810,37 @@ public class T3ImageTests
     }
 
     [Fact]
+    public void HtmlText_ReplayWritesTheMainWindowAgainAfterErasing()
+    {
+        var sb = new StringBuilder();
+        var io = new Moq.Mock<Skald.IO.IZMachineIO>();
+        io.Setup(x => x.Print(Moq.It.IsAny<string>())).Callback<string>(s => sb.Append(s));
+        io.Setup(x => x.PrintLine()).Callback(() => sb.Append('\n'));
+        io.Setup(x => x.EraseWindow(0)).Callback(() => sb.Append("[erase]"));
+        io.Setup(x => x.ScreenHeight).Returns(10);
+        var html = new TadsMachine.HtmlText(io.Object, new TadsMachine(io.Object, "x.t3", Path.GetTempPath()));
+        html.Write("Intro<br><b>Room</b><br>&gt; ");
+        html.Flush();
+        html.LogInput("look");   // the terminal echoed it
+        html.Write("Text.<br>&gt; ");
+        html.Flush();
+        sb.Clear();
+        html.Replay();
+        Assert.Equal("[erase]Intro\nRoom\n> look\nText.\n> ", sb.ToString());
+
+        for (var i = 0; i < 30; i++) html.Write($"Line {i}<br>");   // only about two screens are kept
+        sb.Clear();
+        html.Replay();
+        Assert.StartsWith("[erase]Line 10\n", sb.ToString());
+        Assert.EndsWith("Line 29\n", sb.ToString());
+
+        html.ClearLog();   // the game cleared the screen: nothing to write again
+        sb.Clear();
+        html.Replay();
+        Assert.Equal("", sb.ToString());
+    }
+
+    [Fact]
     public void Banners_SideBannerLayoutAndAutoVScroll()
     {
         var vm = EmptyVm();
@@ -1192,5 +1223,40 @@ public class T3ImageTests
         Assert.Equal(["take", "pick"], g.Alts.Select(a => a.Toks[0].Lit));
         vm.CallIntrinsic("grammar-production", 4, gram);                // clearAlts
         Assert.Empty(g.Alts);
+    }
+
+    /// <summary>parseTokens returns its readings in the reference's order (adv3 settles equally ranked readings by it, e.g.
+    /// Elysium's "enter xyzzy"): equal readings in the order the alternatives were declared; alternatives with badness only
+    /// when nothing else matches, the lowest badness first and then no worse ones.</summary>
+    [Fact]
+    public void GrammarProd_ParseTokens_ReadingOrderLikeTheReference()
+    {
+        var vm = EmptyVm();
+        var gram = vm.NewObj(new T3GramObj());
+        var symtab = vm.NewObj(new T3TableObj());
+        var procs = new Dictionary<int, string>();
+        void Alt(string rule, string name)
+        {
+            var proc = vm.NewObj(new T3TadsObj { Supers = [] });
+            procs[proc.N] = name;
+            vm.CallIntrinsic("grammar-production", 2, gram, vm.NewStr(rule), proc, Val.Nil, symtab);
+        }
+        Alt("'a' 'b'", "ab");
+        Alt("'a' *", "a*");
+        Alt("'a' 'c' [badness 20]", "ac20");
+        Alt("'a' * [badness 10]", "a*10");
+        Alt("'x' * [badness 30]", "x*30");
+        Alt("'x' 'y' [badness 40]", "xy40");
+
+        List<string> Parse(params string[] words)
+        {
+            var toks = vm.NewList([.. words.Select(w => vm.NewList([vm.NewStr(w)]))]);
+            var res = vm.Seq(vm.CallIntrinsic("grammar-production", 0, gram, toks, Val.Nil)!.Value)!;
+            return [.. res.Select(r => procs[((T3TadsObj)vm.Get(r)!).Supers[0]])];
+        }
+        Assert.Equal(new[] { "ab", "a*" }, Parse("a", "b"));   // both without badness: declared order; the badness ones are never tried
+        Assert.Equal(new[] { "a*" }, Parse("a", "c"));         // "a c" [badness 20] matches too, but a reading without badness exists
+        Assert.Equal(new[] { "x*30" }, Parse("x", "y"));       // only badness readings: badness 30 first, then 40 is no longer tried
+        Assert.Empty(Parse("b"));
     }
 }

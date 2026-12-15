@@ -1,0 +1,642 @@
+# Koustrea's Contentment (TADS 3, adv3), seed 1: built from Contentment_Walkthrough.txt in the game folder; ends with the win (Marble Road).
+n
+n
+x door
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+x grid
+s
+x mural
+x constellation
+w
+w
+n
+s
+w
+look
+e
+e
+nw
+w
+look
+e
+nw
+look
+se
+n
+look
+s
+e
+look
+w
+n
+n
+look
+s
+s
+e
+n
+look
+s
+turn knob
+tilt table
+push table e
+tilt table
+tighten knob
+stand on table
+n
+look
+se
+sw
+look
+s
+look
+d
+look
+z
+z
+z
+z
+x pashvod
+e
+n
+look
+w
+x statue
+push statue n
+look
+push statue n
+s
+w
+n
+take lamp
+turn on lamp
+s
+se
+n
+x basin
+d
+look
+x statue
+push statue e
+look
+x controls
+nw
+look
+x lattice
+break lattice
+break lattice
+look
+w
+search pockets
+x chair
+move bones
+sit in chair
+turn off lamp
+x screen
+x rectangles
+touch white
+x screen
+touch yellow
+x screen
+touch gray
+x screen
+touch orange
+x screen
+touch red
+x screen
+turn on lamp
+stand
+e
+e
+look
+x rack
+push rack sw
+look
+u
+s
+nw
+e
+n
+ask towsimoom about aquarium
+ask towsimoom about floatstones
+show mat to towsimoom
+ask towsimoom about airfish
+s
+w
+n
+n
+press stop
+ask zeolt about airfish
+s
+s
+se
+w
+n
+ask quaichloy about lubandhu
+ask quaichloy about towsimoom
+ask quaichloy about bar
+x binder
+look up quain in book
+look up stauzzlau in book
+s
+e
+nw
+nw
+x shelves
+x dents
+look up first entry in journal
+look up last entry in journal
+look up 5992 in journal
+look up 12736 in journal
+se
+n
+x globe
+x base
+spin globe
+squeeze bracket
+take dagger
+s
+se
+w
+w
+take darts
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+throw darts at dartboard
+e
+n
+take dial-a-down
+x dial-a-down
+s
+order cigarette
+e
+n
+look
+s
+nw
+w
+look
+close door
+hit airfish with dial-a-down
+drop dial-a-down
+w
+search cabinets
+take pot
+drop cigarette
+e
+e
+se
+put pot on stalagmite
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+take pot
+n
+pour pot into basin
+put mat in basin
+drop pot
+s
+e
+n
+push sun panel
+push grappling hook panel
+push face panel
+push can opener panel
+push tin can panel
+push owl panel
+x crevices
+x white geode
+take white crystal
+s
+w
+nw
+n
+n
+press stop
+open dome
+x circuitry
+take violet
+put white in circuitry
+s
+s
+e
+x splatters
+dig in splatters
+dig in splatters
+dig in splatters
+dig in splatters
+dig in splatters
+open chunk
+w
+se
+n
+d
+e
+look
+stand on statue
+x controls
+put red in upper geode
+put violet in lower geode
+push upper button
+out
+w
+u
+s
+nw
+w
+take dial-a-down
+e
+e
+e
+stand on table
+n
+sw
+x dome
+rotate dome
+x dome
+rotate dome
+x dome
+rotate dome
+x dome
+rotate dome
+x dome
+z
+z
+z
+z
+z
+z
+look south
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+z
+d
+look
+give dagger to lubandhu
+tell lubandhu about pashvod
+stand on table
+n
+se
+sw
+s
+look
+z
+look
+d
+throw darts at pashvod
+throw darts at pashvod
+throw darts at pashvod
+look
+s
+QUIT

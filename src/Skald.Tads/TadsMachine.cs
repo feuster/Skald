@@ -81,10 +81,10 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             FileDir = fileDir,
             ResourceDir = Path.GetDirectoryName(Path.GetFullPath(storyPath)),
             Output = _html.Write,
-            Input = () => { _html.Flush(); RenderBanners(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); return r.IsOk ? r.Value : null; },
+            Input = () => { _html.Flush(); RenderBanners(); var r = io.ReadLineAsync(255).GetAwaiter().GetResult(); _html.AfterInput(); if (r.IsOk && r.Value is { } typed) _html.LogInput(typed); return r.IsOk ? r.Value : null; },
             ReadKey = ReadKey,
             OnBannerFlush = () => { _html.Flush(); RenderBanners(); },
-            OnClearScreen = () => { _html.Flush(); io.EraseWindow(0); },
+            OnClearScreen = () => { _html.Flush(); _html.ClearLog(); io.EraseWindow(0); },
             Delay = ms => Thread.Sleep(Math.Clamp(ms, 0, 5000)),
             OnStatus = (l, r) => io.ShowStatusLine(HtmlText.Plain(l), HtmlText.Plain(r)),
             InputFile = PickFile,
@@ -151,7 +151,12 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         int rows = g.GetLength(0), cols = g.GetLength(1), top = f.Y;
         var margins = (f.X, cols - f.X - f.W, rows - f.Y - f.H);
         if (top != _bannerRows) { io.SplitWindow(top); _bannerRows = top; _drawn = null; }
-        if (margins != _margins) { _sideOk = io.SetTextMargins(margins.Item1, margins.Item2, margins.Item3); _margins = margins; }
+        if (margins != _margins)
+        {
+            _sideOk = io.SetTextMargins(margins.Item1, margins.Item2, margins.Item3);
+            _margins = margins;
+            if (_sideOk && io.MarginsKeepWrittenText) _html.Replay();   // text written before the banner appeared would lie under it
+        }
         var draw = new List<ScreenRow>();
         var drawn = new T3Cell[top][];
         // pictures above the main window are drawn every time like those beside it; their cells are left out of the text rows
@@ -239,6 +244,36 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
 
         public void AfterInput() { _atLineStart = true; _space = true; _blank = 1; }
 
+        // What went into the main window since it was last cleared (about two screens), to write it again in new margins.
+        // shortcut: style and colour set before the kept part are lost on replay; keep a style snapshot if that shows.
+        readonly List<(Action<IZMachineIO> Do, bool Line)> _log = [];
+        int _logLines;
+
+        void Out(Action<IZMachineIO> a, bool line = false) { a(io); Log(a, line); }
+
+        void Log(Action<IZMachineIO> a, bool line)
+        {
+            _log.Add((a, line));
+            if (!line || ++_logLines <= 2 * Math.Max(10, io.ScreenHeight)) return;
+            _log.RemoveRange(0, _log.FindIndex(e => e.Line) + 1);   // drop the oldest line
+            _logLines--;
+        }
+
+        /// <summary>The player's input as the terminal echoed it, for <see cref="Replay"/>.</summary>
+        public void LogInput(string s) { Log(x => x.Print(s), false); Log(x => x.PrintLine(), true); }
+
+        public void ClearLog() { _log.Clear(); _logLines = 0; }
+
+        /// <summary>Erases the main window and writes its text again (it then wraps inside the current margins).</summary>
+        public void Replay()
+        {
+            if (_log.Count == 0) return;
+            io.EraseWindow(0);
+            io.SetTextStyle(TextStyle.Roman);
+            io.SetColor(ZColor.Default, ZColor.Default);
+            foreach (var e in _log) e.Do(io);
+        }
+
         public void Write(string s)
         {
             foreach (var c in s)
@@ -292,7 +327,7 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         {
             if (_blank >= 2) return;
             Flush();
-            io.PrintLine();
+            Out(x => x.PrintLine(), true);
             _blank++; _space = true; _atLineStart = true;
         }
 
@@ -301,14 +336,16 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
         public void Flush()
         {
             if (_line.Length == 0) return;
-            if (_href is { } h) io.PrintLink(_line.ToString(), h); else io.Print(_line.ToString());
+            var s = _line.ToString();
+            if (_href is { } h) Out(x => x.PrintLink(s, h)); else Out(x => x.Print(s));
             _line.Clear();
         }
 
         void Style()
         {
             Flush();
-            io.SetTextStyle((_bold > 0 ? TextStyle.Bold : 0) | (_italic > 0 ? TextStyle.Italic : 0) | (_fixed > 0 ? TextStyle.Fixed : 0));
+            var st = (_bold > 0 ? TextStyle.Bold : 0) | (_italic > 0 ? TextStyle.Italic : 0) | (_fixed > 0 ? TextStyle.Fixed : 0);
+            Out(x => x.SetTextStyle(st));
         }
 
         static readonly System.Text.RegularExpressions.RegexOptions Ic = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
@@ -356,7 +393,8 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
                         if (Colour(Attr(tag, "color")) is { } fg) _fg = fg;
                         if (Colour(Attr(tag, "bgcolor")) is { } bg) _bg = bg;
                     }
-                    io.SetColor(_fg, _bg);
+                    var (fc, bc) = (_fg, _bg);
+                    Out(x => x.SetColor(fc, bc));
                     break;
                 case "img" when !end && _skip == 0: Picture(tag); break;
                 case "sound" when !end: Sound(tag); break;
@@ -370,7 +408,8 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             if (owner.OnPicture is not { } show || Attr(tag, "src") is not { } src || owner._vm?.FindResource(src) is not { } data) return;
             Flush();
             if (!_atLineStart) NewLine();
-            show(data.ToArray(), src, _center > 0);
+            var (bytes, center) = (data.ToArray(), _center > 0);
+            Out(_ => show(bytes, src, center));
             _atLineStart = true; _space = true; _blank = 1;
         }
 
@@ -434,8 +473,8 @@ public sealed class TadsMachine(IZMachineIO io, string storyPath, string fileDir
             {
                 var text = string.Join("  ", r.Select((c, i) => i < r.Count - 1 ? c.PadRight(widths[i]) : c)).TrimEnd();
                 if (text.Length == 0) continue;
-                io.Print(text);
-                io.PrintLine();
+                Out(x => x.Print(text));
+                Out(x => x.PrintLine(), true);
             }
             _atLineStart = true; _space = true; _blank = 1;
             Paragraph();

@@ -1,0 +1,224 @@
+# Under the Cognomen of Edgar Allan Poe (TADS 3, adv3Lite), seed 1: after Walkthrough.md in the game folder; single keys "nn" + "y"s; ends with "read book".
+take crutch
+s
+s
+pull sheet
+w
+ask dennings about bombing
+ask dennings about suspects
+tell dennings about travel plans
+take timepiece
+open timepiece
+s
+w
+x poe
+ask moran about poe
+read note
+show note to moran
+ask moran about fourth ward polls
+x handle
+x pledge card
+x clothes
+x hat
+x coat
+x pants
+x shirt
+smell coat
+x stains
+take handle
+take pledge card
+x journal
+z
+z
+e
+n
+d
+read invitation
+show invitation to belyle
+read invitation
+give invitation to belyle
+read contract
+sign contract
+take famous
+s
+s
+look in mirror
+s
+s
+s
+e
+e
+take poster
+x poster
+ring bell
+give ticket to porter
+put handle in keyhole
+open trunk
+read review
+read papers
+read letter
+take letter
+ring bell
+ask porter about poe
+ask porter about bearded man
+show poster to porter
+w
+w
+w
+read sandwich board
+n
+w
+ask barkeep about poe
+e
+s
+e
+ne
+n
+e
+s
+w
+read message
+e
+ask moran about barnum's city hotel
+n
+d
+w
+n
+x writing table
+read poem
+read magazine
+take magazine
+ask maid about poe
+s
+x blanking out
+x dead on arrival
+x under the cognomen of edgar allan poe
+n
+press call button
+enter elevator
+e
+s
+s
+se
+s
+e
+x granite block
+look in hole
+take tunic
+x tobacco leaf
+x shingle
+cross bridge
+knock on door
+knock on door
+w
+w
+u
+sw
+x gibus
+x hatch
+nw
+d
+e
+n
+nw
+w
+w
+n
+n
+ask toper about poe
+show poster to toper
+show letter to toper
+show tobacco leaf to toper
+ask toper about L.
+ask toper about ludwig
+s
+w
+ask barkeep for compass
+decipher letter
+wilmot
+e
+e
+ask for ballot
+n
+give voucher to toper
+s
+s
+e
+e
+se
+s
+w
+u
+sw
+turn lever right
+turn lever right
+turn lever left
+pull lever
+d
+n
+z
+z
+z
+z
+z
+e
+n
+x panel
+open panel
+push lever
+pull lever
+n
+z
+z
+z
+z
+z
+w
+open door
+w
+read message
+x bottle
+take bottle
+e
+u
+nw
+d
+e
+n
+nw
+n
+n
+e
+s
+w
+show bottle to moran
+decipher leaf
+laudanum
+e
+n
+d
+s
+s
+se
+s
+w
+u
+sw
+d
+w
+decipher message
+hludwig
+e
+u
+read newspaper
+n
+take book
+z
+z
+z
+z
+z
+z
+n
+read book
+QUIT

@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - TADS 3 WebUI games (`tads-net`): the game's own HTTP server, opened in the browser from the terminal and in a new tab from the web version; `String.specialsToHtml`, random string templates
 - TADS 3 now also plays Koustrea's Contentment and The Elysium Enigma to the end; parser readings ranked like the reference interpreter (fixes "You see no in xyzzy here."), `String.specialsToText`, unbalanced groups in regular expressions, garbage collection of unreachable objects; `SKALD_RANDOM_SEED` also survives the game's `randomize()`
 - TADS 3 tested with more games (adv3 and adv3Lite): Gun Mute and Under the Cognomen of Edgar Allan Poe played to the end, The Devil in the Details, Blighted Isle and Prince Quisborne start and play; new string methods `splice`, `urlEncode`, `urlDecode`, `sha256`, `digestMD5`, `findAll`
+- TADS 3 terminal: when a side banner appears or changes size, the text already in the main window is written again inside the new margins (before, the banner covered its first columns, e.g. Prince Quisborne's intro); text also comes back after closing an in-game menu
 - Magnetic Scrolls: animations of the Magnetic Windows editions (Wonderland, Corruption, Fish!, Guild of Thieves; 100 ms per step, played once like Magnetic): web in the background, terminal redrawn in place while the game waits for input (a key shows the last step)
 - Magnetic Scrolls: Wonderland music (`.snd`, MIDI) rendered to WAV by a small built-in synth (one timbre, percussion as noise) and played in terminal and browser; TADS MIDI resources play through it in the terminal too
 - Magnetic Scrolls: title music `<story>.mp3` (Magnetic Scrolls Memorial, like Magnetic.exe): terminal plays it while the title picture is shown, web from the start of the game until it ends or the game's own music starts; the web client now stops all sounds when the player leaves a game
@@ -46,6 +47,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Web: closing the browser tab ends the running game session; before, the game thread kept waiting for input forever (one leaked session per closed tab)
 - Setup: the MSI licence dialog shows LICENSING.md as readable text (no Markdown marks, table as a list, paragraphs reflowed)
 - Tests: web protocol end to end (load, input, save/restore dialogs, restart, disconnect), HTTP endpoints, config/theme files, Magnetic pictures; opening walkthroughs for Zork I, The Lurking Horror, Beyond Zork and Jigsaw
+- Tests: TADS 3 games played to their ending (The Elysium Enigma 30/30, Koustrea's Contentment, Gun Mute 20/20, Under the Cognomen of Edgar Allan Poe; skipped without the game files) and the parser's reading order without game files
 - Web: `/saves` lists all saved games (`.qzl` and `.msav`); `/saves/<id>` accepts subfolder ids and lists `.msav` too
 - Web: AltGr keys (German `]` `\` `@` `{` `}`) reach the game; before, AltGr counted as Ctrl+Alt and was dropped (Beyond Zork character setup)
 - Beyond Zork: Infocom graphics font (font 3) shown in V5 too: key hints as arrows ↑↓←→ (were `\ ] ! "`), attribute bars as blocks; notes in `docs/GAMES.md`

@@ -1,0 +1,200 @@
+# Gun Mute (TADS 3, adv3), seed 1: after the solution on plover.net (gunmu08.html); the potion needs a second "drink liquid"; 20 of 20 points.
+about
+credits
+instructions
+x plainswoman
+x spear
+x sticks
+x pot
+drink liquid
+drink liquid
+x me
+x jeans
+x belt
+x shooter
+x bullets
+f
+x town
+x reactor
+f
+x Sue
+x Hank
+x shacks
+x robot
+x trough
+draw
+shoot Sue
+shoot Hank
+reload
+x Sue
+x Hank
+f
+hide behind tractor
+x Gene
+stand
+shoot Gene
+reload
+x Gene
+x shotgun
+x tractor
+f
+x Juanita
+x tables
+x bar
+x beams
+x chandelier
+shoot chandelier
+x Juanita
+x crystal
+take it
+kiss Juanita
+reload
+f
+x Fiona
+hide
+x turret
+x hoses
+x tank
+stand
+shoot hoses
+hide
+x signs
+x tower
+x bolts
+stand
+reload
+f
+holster gun
+hide
+draw
+stand
+shoot window
+x Joe
+x pews
+x pulpit
+x windows
+reload
+f
+hide
+x Mickey
+x eye
+x headstones
+stand
+shoot eye
+x Mickey
+reload
+f
+x Earl
+hide
+x panel
+x catwalk
+x bolts
+z
+z
+z
+stand
+shoot bolts
+hide
+x roots
+x canister
+stand
+shoot canister
+hide
+x girder
+x pipeline
+stand
+shoot pipeline
+hide
+stand
+shoot pipeline
+hide
+stand
+shoot pipeline
+reload
+x slime
+f
+x shacks
+x garbage
+listen
+f
+x April
+shoot April
+shoot brain
+shoot brain
+shoot brain
+shoot brain
+x April
+x river
+reload
+f
+x Gertrude
+x window
+x coffins
+x garbs
+x floor
+x suit
+z
+z
+z
+nod
+f
+x Raoul
+x guns
+hide behind stall
+hide behind cart
+hide behind table
+hide behind fence
+hide behind tree
+z
+x shooter
+f
+x sheriff
+x Elias
+x bot
+nod
+x noose
+x lever
+shake head
+x gallows
+x buildings
+x trapdoor
+shoot noose
+shoot lever
+shoot sheriff
+g
+g
+g
+reload
+x sheriff
+f
+x Elias
+kiss him
+x me
+x stetson
+x suit
+x overcoat
+x Elias
+kiss Elias
+point to me
+x Raoul
+x Fiona
+x Gertrude
+x corpses
+x people
+point at Raoul
+point at Fiona
+point at Gertrude
+point at corpses
+point at town
+point at people
+point at shooter
+point at hat
+point at suit
+point at coat
+point at belt
+f
+x bot
+x your glass
+take it
+shake head
+QUIT
