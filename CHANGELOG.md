@@ -5,7 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
-## [1.4.0] — unreleased
+## [1.5.0] — unreleased
+
+### Changed
+- Version number only in the `VERSION` file: the build reads it (assembly and file version), as do `build.ps1`, `installer/build-msi.ps1` and CI
+
+## [1.4.0] — 2026-12-16
 
 ### Added
 - TADS 3: new module `Skald.Tads` (independent T3 VM implementation written from the published T3 specification, MIT); `.t3` games run in terminal and web (tested: Get Corn, According to Cain, Return to Ditch Day, Space Shooter); in-game SAVE/RESTORE (Skald slot dialog, `SAVE/<game>_<slot>.t3sav`), UNDO and RESTART; the web restart button types the game's RESTART

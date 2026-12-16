@@ -8,8 +8,9 @@
 # Requires: WiX 5
 dotnet tool install --global wix
 
+.\installer\build-msi.ps1              # version from the VERSION file
 .\installer\build-msi.ps1 -Version "1.0.0"
-# Output: skald-1.0.0-win-x64.msi
+# Output: release\skald-<version>-<git describe>-win-x64.msi
 ```
 
 ### Linux — AppImage
@@ -41,7 +42,7 @@ dotnet publish src/Skald.Terminal/Skald.Terminal.csproj \
 
 ## Release Process
 
-1. Update `VERSION` file
+1. Update `VERSION` file (the only place: `Skald.Terminal.csproj`, `build.ps1`, `build-msi.ps1` and CI read it)
 2. Update `CHANGELOG.md`
 3. Create GitHub release: `git tag v1.0.0 && git push --tags`
 4. GitHub Actions automatically builds and attaches `.zip`, `.tar.gz`, `.msi`, `.AppImage`

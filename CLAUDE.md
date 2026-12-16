@@ -276,7 +276,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.4.0** (angehoben 2026-12-11, noch kein Git-Tag; letzter Tag `V1.3.0`) — synchron in `VERSION`, `Skald.Terminal.csproj`, `installer\build-msi.ps1`.
+**Version: 1.5.0** (angehoben 2026-12-16, noch kein Git-Tag; letzter Tag `V1.4.0` = Release 1.4.0) — steht nur in `VERSION`, siehe Abschnitt 4.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
@@ -311,8 +311,8 @@ ungetrackten Build-Artefakten in Abschnitt 0.2.
 
 ```
 Skald.sln
-VERSION                              Einzige Versionswahrheit: "1.4.0"
-CHANGELOG.md                         Aenderungen je Version (bis 1.4.0; 1.1.0 dort
+VERSION                              Einzige Versionswahrheit (Build/Skripte lesen sie)
+CHANGELOG.md                         Aenderungen je Version (bis 1.5.0; 1.1.0 dort
                                       nicht einzeln beschrieben)
 src/
   Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
@@ -336,7 +336,7 @@ assets/
                     Spalten FigletText
 installer/
   skald.wxs         WiX 5 MSI-Definition (perMachine, C:\Program Files\Skald\)
-  build-msi.ps1     Lokales Build-Script (Default-Version: 1.4.0)
+  build-msi.ps1     Lokales Build-Script (Default-Version: aus VERSION)
 .github/workflows/
   ci.yml            GitHub Actions (seit 2026-12-10): Build+Test Windows/Linux je Push/PR, MSI+AppImage bei jedem Push/Tag v*/V*/"Run workflow", s. Abschnitt 14
 .config/
@@ -392,12 +392,10 @@ sdk/                 Lokaler SDK-Ordner (Zweck/Ursprung nicht im Detail geklärt
 
 ## 4. Versionsverwaltung
 
-**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root (aktuell `1.4.0`).
-
-Daraus abgeleitet (müssen bei jedem Release synchron gehalten werden):
-- `src/Skald.Terminal/Skald.Terminal.csproj` → `<Version>`, `<FileVersion>`, `<InformationalVersion>`
-- `installer/build-msi.ps1` → `param([string]$Version = "...")`
-- `CLAUDE.md` → "Version: X.Y.Z" in Abschnitt 1
+**Einzige Wahrheitsquelle:** `VERSION`-Datei im Root. Eine Versionsanhebung = NUR `VERSION` aendern (+ CHANGELOG-Abschnitt); seit 2026-12-16 liest alles andere sie selbst:
+- `src/Skald.Terminal/Skald.Terminal.csproj` → `<Version>` per MSBuild `$([System.IO.File]::ReadAllText(...VERSION))`, `<FileVersion>` = `$(Version).0`, `<InformationalVersion>` = `$(Version)`
+- `installer/build-msi.ps1` (Vorgabe von `-Version`), `build.ps1`, `.github/workflows/ci.yml` (MSI + AppImage) lesen `VERSION`
+- `installer/build-appimage.sh` bekommt die Version als Argument (Vorgabe `dev`) von `build.ps1`/CI
 
 Gelesen zur Laufzeit aus `AssemblyInformationalVersionAttribute` (kein hardcoded String im Code,
 identisch in Terminal `TerminalApp.Version` und Web `/about`-Endpoint):
@@ -409,7 +407,7 @@ typeof(TerminalApp).Assembly
     : "1.0.0";
 ```
 
-**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.4.0).
+**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.5.0).
 
 ---
 

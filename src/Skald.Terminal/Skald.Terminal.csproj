@@ -11,9 +11,10 @@
     <Company>Skald Interactive Fiction Interpreter</Company>
     <Description>Z-Machine Interpreter</Description>
     <Copyright>Copyright © 2026 Alexander Feuster, MIT License</Copyright>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
-    <InformationalVersion>1.4.0</InformationalVersion>
+    <!-- Version comes only from the VERSION file in the repository root -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\VERSION').Trim())</Version>
+    <FileVersion>$(Version).0</FileVersion>
+    <InformationalVersion>$(Version)</InformationalVersion>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
