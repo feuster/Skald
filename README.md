@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows) and TADS 3.
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3 and Level 9.
 
 ## Contents
 - [About](#about)
@@ -19,6 +19,7 @@ Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.
   - [Z-Machine (Infocom, Inform)](#z-machine-infocom-inform)
   - [Magnetic Scrolls](#magnetic-scrolls)
   - [TADS 3](#tads-3)
+  - [Level 9](#level-9)
 - [Installation](#installation)
 - [Folders](#folders)
   - [Providing games](#providing-games)
@@ -147,6 +148,21 @@ Tested: According to Cain, Return to Ditch Day, Koustrea's Contentment, The Elys
 - WebUI games (e.g. the WebUI edition of The Elysium Enigma) run their own small web server: the terminal opens them in your browser, the web version in a new tab (keep the Skald page open).
 - **Not yet:** MIDI music in the browser (the terminal renders it with the built-in synthesizer), network requests from games, `<body>` colours, styles inside data tables, real-time input timeouts, TADS 2.
 
+### Level 9
+
+Text adventures by Level 9 Computing (1983-1991, A-code versions 1-4), played by a C# port of the
+[Level9](https://github.com/DavidKinder/Level9) interpreter (GPL-2.0-or-later). The game data has no fixed name,
+so Skald recognises it by the file extension:
+
+| File | Purpose |
+|---|---|
+| `<name>.l9` | game data, renamed (e.g. `gamedata.dat` of the Amiga/ST/PC editions, the BBC/C64 data files) |
+| `<name>.sna` | ZX Spectrum snapshot containing the game |
+
+Tested with the scripts of the Level9 test suite (Colossal Adventure, Adventure Quest, Dungeon Adventure, Lords of Time, Snowball, Return to Eden).
+- **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.l9sav`.
+- **Not yet:** pictures (line drawings and bitmaps), games split over several files.
+
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
   shortcuts for Skald and Skald Web; every user may copy games into its `GAME` folder), or the
@@ -168,7 +184,7 @@ games are therefore in the install folder, saved games and settings per user in 
 | Folder | Content |
 |---|---|
 | `GAME` | Your story files with their companion files, also in subfolders. Skald lists every story found here. |
-| `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`, TADS 3 `<game>_<slot>.t3sav`) and TADS 3 settings (`tads-settings.txt`) |
+| `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`, TADS 3 `<game>_<slot>.t3sav`, Level 9 `<game>_<slot>.l9sav`) and TADS 3 settings (`tads-settings.txt`) |
 | `DATA` | `config.json` and other settings |
 
 Skald does not ship any games. Copy the story files you own into `GAME`.
@@ -259,7 +275,7 @@ Picture scaling uses the [SharpScaler](https://github.com/feuster/SharpScaler) l
 
 Skald's own source code: [MIT](LICENSE), Copyright © 2026 Alexander Feuster.
 
-The Magnetic Scrolls module (`src/Skald.Magnetic`, a port of the [Magnetic](https://github.com/DavidKinder/Magnetic) interpreter) is GPL-2.0-or-later, the xBRZ scaler GPL-3.0. Therefore **Skald binaries and setups are distributed under [GPL-3.0-or-later](COPYING)**; the setups contain the licence files. Details: [LICENSING.md](LICENSING.md).
+The Magnetic Scrolls module (`src/Skald.Magnetic`, a port of the [Magnetic](https://github.com/DavidKinder/Magnetic) interpreter) and the Level 9 module (`src/Skald.Level9`, a port of [Level9](https://github.com/DavidKinder/Level9)) are GPL-2.0-or-later, the xBRZ scaler GPL-3.0. Therefore **Skald binaries and setups are distributed under [GPL-3.0-or-later](COPYING)**; the setups contain the licence files. Details: [LICENSING.md](LICENSING.md).
 
 ## Note on the use of AI (voluntary)
 

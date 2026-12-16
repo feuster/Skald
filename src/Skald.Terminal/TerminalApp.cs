@@ -462,6 +462,12 @@ public sealed class TerminalApp
 
         ShowTitlePicture(storyPath, storyData);
         var io      = new TerminalIO(_config);
+        if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))
+        {
+            io.PageOutput = true;
+            await PlayLevel9Async(storyPath, storyData, io);
+            return;
+        }
         if (MagneticMachine.IsMagneticStory(storyData))
         {
             io.PageOutput = true;
@@ -649,6 +655,7 @@ public sealed class TerminalApp
     public static MagneticGameInfo? GameInfo(string storyPath, byte[] data)
     {
         if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
+        if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Path.GetFileNameWithoutExtension(storyPath), "Level 9");
         if (data.Length < 0x18 || data[0] is < 1 or > 8) return null;
         var serial  = System.Text.Encoding.ASCII.GetString(data, 0x12, 6);
         var release = data[2] << 8 | data[3];
@@ -770,6 +777,23 @@ public sealed class TerminalApp
         AnsiConsole.Clear();
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(mm, io); }
+        catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
+    }
+
+    /// <summary>Level 9 (.l9 game data, .sna snapshots): text only for now; SAVE/RESTORE through the slot dialogs.</summary>
+    private async Task PlayLevel9Async(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        var lm = new Skald.Level9.Level9Machine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.l9sav"));
+        lm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        lm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var boot = lm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        AnsiConsole.Clear();
+        try   { await RunGameLoopAsync(lm, io); }
         catch (Exception ex) { AnsiConsole.MarkupLine($"[red]Fatal: {Markup.Escape(ex.Message)}[/]"); }
         finally { io.FlushTranscript(); }
         ShowGameEnded();

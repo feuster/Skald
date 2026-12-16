@@ -22,6 +22,13 @@ by Niclas Karlsson, David Kinder, Stefan Meier and Paul David Doherty, Copyright
 Licence: GNU General Public License v2 or later (`src/Skald.Magnetic/COPYING`). The solution scripts in
 `src/Skald.Tests/Walkthroughs/Magnetic/*.rec` come from the same project.
 
+## Level9 (Level 9 interpreter)
+
+`src/Skald.Level9` is a C# port of `level9.c` from [Level9](https://github.com/DavidKinder/Level9) 5.3,
+Copyright (c) 1996-2026 Glen Summers and contributors (David Kinder, Alan Staniforth, Simon Baldwin, Dieter Baron,
+Andreas Scherrer). Licence: GNU General Public License v2 or later (`src/Skald.Level9/COPYING`). The test scripts and
+reference transcripts in `src/Skald.Tests/Walkthroughs/Level9/` come from its test suite (L9TestSuite by Andreas Scherrer).
+
 ## StbImageSharp and NVorbis (TADS 3 pictures and sounds)
 
 - [StbImageSharp](https://github.com/StbSharp/StbImageSharp) 2.30.15 decodes JPEG/PNG resources of TADS games

@@ -89,7 +89,7 @@ public sealed class WebSocketHandler
                 return;
             }
 
-            if (storyData[0] == 6)
+            if (storyData[0] == 6 && !Skald.Level9.Level9Machine.IsLevel9File(storyPath))
             {
                 io = gfxIo;
                 var bw = gameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || gameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
@@ -172,6 +172,12 @@ public sealed class WebSocketHandler
     /// </summary>
     private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io, string storyPath)
     {
+        if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))   // Level 9: no magic number, known by the file extension
+            return new Skald.Level9.Level9Machine(io, storyPath, _opts.SaveDirectory)
+            {
+                OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
+                OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+            };
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
         {
             var tm = new Skald.Tads.TadsMachine(io, storyPath, _opts.SaveDirectory)

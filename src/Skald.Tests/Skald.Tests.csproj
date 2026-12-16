@@ -17,6 +17,7 @@
     <ProjectReference Include="..\Skald.Terminal\Skald.Terminal.csproj" />
     <ProjectReference Include="..\Skald.Magnetic\Skald.Magnetic.csproj" />
     <ProjectReference Include="..\Skald.Tads\Skald.Tads.csproj" />
+    <ProjectReference Include="..\Skald.Level9\Skald.Level9.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" Version="2.7.0" />
@@ -32,5 +33,6 @@
     <!-- Walkthrough command scripts (versioned; the story files themselves stay local in GAME\) -->
     <None Include="Walkthroughs\*.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Walkthroughs\Magnetic\*.rec" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Walkthroughs\Level9\scripts\*.txt;Walkthroughs\Level9\ref\*.ref" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

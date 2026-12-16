@@ -264,10 +264,10 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 
-    // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav): [{game, slot, file, saved}], newest first
+    // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav, Level 9 .l9sav): [{game, slot, file, saved}], newest first
     webApp.MapGet("/saves", () => Results.Ok(
         (Directory.Exists(dirs.SavePath) ? new DirectoryInfo(dirs.SavePath).GetFiles() : [])
-            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" && f.Name.Contains('_'))
+            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" or ".l9sav" && f.Name.Contains('_'))
             .OrderByDescending(f => f.LastWriteTimeUtc)
             .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name); var i = stem.IndexOf('_');
                            return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; })));
@@ -282,7 +282,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         var prefix = $"{gameId}_";
         var slots  = Directory
             .GetFiles(dirs.SavePath, $"{gameId}_*.*")
-            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav")
+            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav" or ".l9sav")
             .Select(f =>
             {
                 var stem = Path.GetFileNameWithoutExtension(f);
