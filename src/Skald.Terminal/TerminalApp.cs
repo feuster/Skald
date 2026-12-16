@@ -433,18 +433,19 @@ public sealed class TerminalApp
         else
         {
             // besides the games: open the GAME folder (to put more games there; the list is read again) and back to the menu
-            string openFolder = _loc.T("Game.OpenGameFolder"), back = _loc.T("Settings.Back");   // no story extension: never a file name
+            string openFolder = _loc.T("Game.OpenGameFolder"), extract = _loc.T("Game.ExtractImages"), back = _loc.T("Settings.Back");   // no story extension: never a file name
             while (true)
             {
                 var name = AnsiConsole.Prompt(
                     new SelectionPrompt<string>()
                         .Title(_loc.T("Dialog.SelectStoryFile"))
                         .UseConverter(Markup.Escape)   // file names like "Zork [r88].z5" are not markup
-                        .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f)).Prepend(openFolder).Append(back)));
+                        .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f)).Prepend(extract).Prepend(openFolder).Append(back)));
                 if (name == back) return;
-                if (name == openFolder)
+                if (name == openFolder || name == extract)
                 {
-                    OpenFolder(_dirs.GamePath);
+                    if (name == openFolder) OpenFolder(_dirs.GamePath);
+                    else ExtractImages();
                     storyFiles = GameLibrary.FindStoryFiles(_dirs.GamePath);
                     continue;
                 }
@@ -892,6 +893,16 @@ public sealed class TerminalApp
 
     /// <summary>Starts the file manager; tests replace it so no window opens.</summary>
     internal static Action<System.Diagnostics.ProcessStartInfo> StartProcess = psi => System.Diagnostics.Process.Start(psi)?.Dispose();
+
+    /// <summary>Unpacks the disk images and archives in GAME (<see cref="ImageExtractor"/>) and shows a report per image.</summary>
+    void ExtractImages()
+    {
+        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Extract.Searching", _dirs.GamePath))}[/]");
+        foreach (var (kind, text) in ImageExtractor.ReportLines(ImageExtractor.Run(_dirs.GamePath), _loc, _dirs.GamePath))
+            AnsiConsole.MarkupLine($"[{kind switch { 'h' => "bold", 'e' => "red", 'w' => "yellow", 'g' => "green", 'k' => "grey", _ => "default" }}]{Markup.Escape(text)}[/]");
+        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.PressAnyKey"))}[/]");
+        MenuKey();
+    }
 
     /// <summary>Opens a folder in the system file manager; failures are ignored (headless, no xdg-open).</summary>
     internal static void OpenFolder(string path)

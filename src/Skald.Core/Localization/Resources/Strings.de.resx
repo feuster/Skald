@@ -115,4 +115,14 @@
   <data name="Game.PlaceStories" xml:space="preserve"><value>Story-Dateien (.z3/.z4/.z5/.z6/.z8/.mag/.t3/.l9/.sna) hier ablegen: {0}</value></data>
   <data name="Game.OpenFolderPrompt" xml:space="preserve"><value>O = Ordner &#246;ffnen, beliebige andere Taste = zur&#252;ck</value></data>
   <data name="Game.OpenGameFolder" xml:space="preserve"><value>[GAME-Ordner &#246;ffnen]</value></data>
+  <data name="Game.ExtractImages" xml:space="preserve"><value>[Disk-Images und Archive entpacken]</value></data>
+  <data name="Extract.Searching" xml:space="preserve"><value>Durchsuche {0} nach Disk-Images und Archiven...</value></data>
+  <data name="Extract.NoImages" xml:space="preserve"><value>Keine Disk-Images oder Archive gefunden.</value></data>
+  <data name="Extract.Files" xml:space="preserve"><value>{0}, {1} Dateien</value></data>
+  <data name="Extract.NoGame" xml:space="preserve"><value>keine Spieldaten gefunden</value></data>
+  <data name="Extract.Known" xml:space="preserve"><value>schon vorhanden: {0}</value></data>
+  <data name="Extract.Button" xml:space="preserve"><value>Disk-Images und Archive im GAME-Ordner entpacken</value></data>
+  <data name="Extract.Unsupported" xml:space="preserve"><value>Format nicht unterst&#252;tzt</value></data>
+  <data name="Extract.Failed" xml:space="preserve"><value>nicht lesbar: {0}</value></data>
+  <data name="Extract.Summary" xml:space="preserve"><value>{0} Spiel(e) nach {1} entpackt.</value></data>
 </root>

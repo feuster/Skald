@@ -233,14 +233,16 @@ public sealed class TerminalMenuTests : IDisposable
         try
         {
             Choose(0);                                   // main menu: load game
-            Choose(0);                                   // [GAME-Ordner öffnen], zork1.z3, <- Zurück
-            Choose(2);                                   // list again: back to the main menu
+            Choose(0);                                   // [GAME-Ordner öffnen], [Disk-Images ... entpacken], zork1.z3, <- Zurück
+            Choose(1); _con.Input.PushKey(ConsoleKey.Enter);   // unpack images: none there, any key
+            Choose(3);                                   // list again: back to the main menu
             Choose(3);                                   // quit
             await app.RunAsync();
         }
         finally { TerminalApp.StartProcess = saved; }
         Assert.Single(started);
         Assert.Contains("GAME-Ordner", _con.Output);
+        Assert.Contains("Keine Disk-Images oder Archive gefunden", _con.Output);
         Assert.DoesNotContain("wird geladen", _con.Output);
     }
 
@@ -288,7 +290,7 @@ public sealed class TerminalMenuTests : IDisposable
         var bad = new byte[64]; bad[0] = 7;               // V7: not supported -> message, back to the menu
         File.WriteAllBytes(Path.Combine(dirs.GamePath, "a [r1].z5"), bad);
         File.WriteAllBytes(Path.Combine(dirs.GamePath, "b.z5"), bad);
-        Choose(0); Choose(1);                             // load game, "a [r1].z5" (below "[Open GAME folder]")
+        Choose(0); Choose(2);                             // load game, "a [r1].z5" (below "[Open GAME folder]" and "[Unpack ...]")
         _con.Input.PushCharacter('x');                    // "unsupported version": any key (no title picture without a PNG)
         Choose(3);
         await app.RunAsync();

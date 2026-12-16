@@ -269,10 +269,12 @@ public static class ClientHtml
     <button class="hbtn" id="ov-settings-btn" title="Settings" onclick="$('settings-btn').click()">&#9881;</button>
     <button class="hbtn" id="ov-about-btn"    title="About Skald" onclick="$('about-btn').click()">&#9432;</button>
     <button class="hbtn" id="ov-folder-btn"   title="Open GAME folder">&#128193;</button>
+    <button class="hbtn" id="ov-extract-btn"  title="Unpack disk images and archives in the GAME folder">&#128230;</button>
   </div>
   <img class="banner" src="/banner_animated.png" alt="Skald">
   <small id="ov-ver" style="color:var(--dim)"></small>
   <p id="ov-msg">Select a game to play</p>
+  <pre id="ov-report" style="display:none;max-height:30vh;overflow:auto;text-align:left;font-size:.8em;white-space:pre-wrap"></pre>
   <select id="ov-sel" class="ov-sel"><option value="">Loading&#x2026;</option></select>
   <div class="car" id="ov-car"><button class="car-nav" id="car-prev" aria-label="Previous">&#x2039;</button>
     <div class="car-track" id="car-track" role="listbox"></div>
@@ -954,6 +956,14 @@ $('ov-folder-btn').addEventListener('click', async () => {
   else $('ov-msg').textContent = S.openGameFolderLocalOnly || 'The GAME folder can only be opened on the computer Skald runs on.';
 });
 window.addEventListener('focus', () => { if (gameFolderOpened && !curGame) loadGames(); });
+// unpack disk images and archives in GAME (server machine only): show the report, then read the game list again
+$('ov-extract-btn').addEventListener('click', async () => {
+  const rep = $('ov-report');
+  rep.style.display = ''; rep.textContent = '…';
+  const r = await fetch('/extract-images', {method:'POST'}).catch(() => null);
+  if (r && r.ok) { rep.textContent = await r.text(); loadGames(); }
+  else rep.textContent = S.openGameFolderLocalOnly || 'Only possible from a browser on the computer Skald runs on.';
+});
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
 ovSel.addEventListener('change',()=>selectCard(ovSel.value));
 
@@ -1011,6 +1021,7 @@ function applyStrings(s) {
   if (s.settings) $('settings-btn').title = $('ov-settings-btn').title = s.settings;
   if (s.about)    $('about-btn').title    = $('ov-about-btn').title    = s.about;
   if (s.openGameFolder) $('ov-folder-btn').title = s.openGameFolder;
+  if (s.extractImages) $('ov-extract-btn').title = s.extractImages;
   if (s.save)     { $('save-btn').title = s.save;     $('save-btn').innerHTML = '&#128190; ' + s.save; }
   if (s.load)     { $('restore-btn').title = s.load;  $('restore-btn').innerHTML = '&#128194; ' + s.load; }
   if (s.restart)  $('restart-btn').title           = s.restart;

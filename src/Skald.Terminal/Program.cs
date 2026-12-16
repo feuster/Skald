@@ -205,7 +205,8 @@ if (webMode)
             GameLibrary:   loc.T("Web.GameLibrary"),
             WebUiOpened:   loc.T("Web.WebUiOpened"),
             OpenGameFolder: loc.T("Game.OpenGameFolder").Trim('[', ']'),
-            OpenGameFolderLocalOnly: loc.T("Web.OpenGameFolderLocalOnly"));
+            OpenGameFolderLocalOnly: loc.T("Web.OpenGameFolderLocalOnly"),
+            ExtractImages: loc.T("Extract.Button"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 
@@ -267,6 +268,14 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         if (c.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip)) return Results.StatusCode(403);
         TerminalApp.OpenFolder(dirs.GamePath);
         return Results.Ok();
+    });
+
+    // unpack disk images and archives in GAME (writes there: only from the server machine); the report as plain text
+    webApp.MapPost("/extract-images", (HttpContext c) =>
+    {
+        if (c.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip)) return Results.StatusCode(403);
+        var lines = ImageExtractor.ReportLines(ImageExtractor.Run(dirs.GamePath), localizer, dirs.GamePath);
+        return Results.Text(string.Join('\n', lines.Select(l => l.Text)), "text/plain; charset=utf-8");
     });
 
     webApp.MapGet("/games", () =>

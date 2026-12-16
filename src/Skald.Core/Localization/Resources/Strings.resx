@@ -117,4 +117,14 @@
   <data name="Game.PlaceStories" xml:space="preserve"><value>Place .z3/.z4/.z5/.z6/.z8/.mag/.t3/.l9/.sna story files in: {0}</value></data>
   <data name="Game.OpenFolderPrompt" xml:space="preserve"><value>O = open folder, any other key = back</value></data>
   <data name="Game.OpenGameFolder" xml:space="preserve"><value>[Open GAME folder]</value></data>
+  <data name="Game.ExtractImages" xml:space="preserve"><value>[Unpack disk images and archives]</value></data>
+  <data name="Extract.Searching" xml:space="preserve"><value>Searching {0} for disk images and archives...</value></data>
+  <data name="Extract.NoImages" xml:space="preserve"><value>No disk images or archives found.</value></data>
+  <data name="Extract.Files" xml:space="preserve"><value>{0}, {1} files</value></data>
+  <data name="Extract.NoGame" xml:space="preserve"><value>no game data found</value></data>
+  <data name="Extract.Known" xml:space="preserve"><value>already there: {0}</value></data>
+  <data name="Extract.Button" xml:space="preserve"><value>Unpack disk images and archives in the GAME folder</value></data>
+  <data name="Extract.Unsupported" xml:space="preserve"><value>format not supported</value></data>
+  <data name="Extract.Failed" xml:space="preserve"><value>could not be read: {0}</value></data>
+  <data name="Extract.Summary" xml:space="preserve"><value>{0} game(s) unpacked to {1}.</value></data>
 </root>

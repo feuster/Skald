@@ -315,6 +315,35 @@ public sealed partial class Level9Interpreter
         return result;
     }
 
+    sealed class NoHost : ILevel9Host
+    {
+        public void PrintChar(char c) { }
+        public void Flush() { }
+        public string? Input() => null;
+        public char ReadChar(int millis) => '\0';
+        public bool SaveFile(byte[] data) => false;
+        public byte[]? LoadFile() => null;
+    }
+
+    /// <summary>Level 9 game data somewhere in <paramref name="data"/>, found like the loader does (V1 only for the
+    /// known V1 games): its A-code version 1-4, or null. Used to find games in files taken from disk images.</summary>
+    public static int? FindGame(byte[] data)
+    {
+        if (data.Length < 256) return null;
+        var l9 = new Level9Interpreter(new NoHost()) { M = new byte[FileBase + data.Length + Pad] };
+        data.CopyTo(l9.M, FileBase);
+        bool found = WithBigStack(() =>
+        {
+            l9.L9GameType = GameType.V3;   // Scan sets V3 or V4
+            if (l9.Scan(FileBase, data.Length) >= 0) return true;
+            l9.L9GameType = GameType.V2;
+            if (l9.ScanV2(FileBase, data.Length) >= 0) return true;
+            l9.L9GameType = GameType.V1;
+            return l9.ScanV1(FileBase, data.Length) >= 0 && l9.L9V1Game >= 0;
+        });
+        return found ? (int)l9.L9GameType + 1 : null;
+    }
+
     bool intinitialise(string filename, string? picname)
     {
         pictureFile = null;

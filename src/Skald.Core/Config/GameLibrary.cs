@@ -17,11 +17,20 @@ public static class GameLibrary
         StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant())
         || Path.GetFileName(path).Equals(Level9MultiPart, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>All story files below <paramref name="gameDir"/>, sorted by relative path; empty when the folder is missing.</summary>
+    /// <summary>True when a folder of the relative path is "__MACOSX" (macOS metadata in zips) or starts with '.'
+    /// (hidden folders such as .git); such folders are never searched for games.</summary>
+    public static bool InIgnoredFolder(string relativePath)
+    {
+        var parts = relativePath.Split('/', '\\');
+        return parts[..^1].Any(p => p.StartsWith('.') && p is not ("." or "..") || p.Equals("__MACOSX", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>All story files below <paramref name="gameDir"/> (not in ignored folders), sorted by relative path;
+    /// empty when the folder is missing.</summary>
     public static IReadOnlyList<string> FindStoryFiles(string gameDir) =>
         Directory.Exists(gameDir)
             ? Directory.GetFiles(gameDir, "*.*", SearchOption.AllDirectories)
-                .Where(IsStoryFile)
+                .Where(f => IsStoryFile(f) && !InIgnoredFolder(Path.GetRelativePath(gameDir, f)))
                 .OrderBy(f => Path.GetRelativePath(gameDir, f), StringComparer.OrdinalIgnoreCase)
                 .ToList()
             : [];

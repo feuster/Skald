@@ -194,10 +194,23 @@ games are therefore in the install folder, saved games and settings per user in 
 
 Skald does not ship any games. Copy the story files you own into `GAME`. To open the folder from Skald: in the terminal game selection choose `[Open GAME folder]` (first entry of the list; the last one, `<- Back`, returns to the main menu), in the browser game selection click the folder button at the top right (only from a browser on the computer Skald runs on; new games appear when you return to the browser window).
 
+Disk images and archives can be put into `GAME` as they are: in the terminal game selection choose
+`[Unpack disk images and archives]`, in the browser game selection the box button at the top right (only from a
+browser on the computer Skald runs on). Skald reads ZIP, GZIP, Amiga `.adf`, C64 `.d64`, Amstrad CPC `.dsk`,
+Apple II `.dsk`/`.do`, Atari 8-bit `.atr` (two-sided games: keep `... Side A` and `... Side B` together), BBC Micro
+`.ssd` and raw disks (`.st`, `.img`, Mac `.dsk`), also images inside a ZIP. It writes the files to
+`GAME/_extracted/<image>/` and reports the games it found (Z-Machine, Magnetic Scrolls, TADS 3, Level 9; Infocom
+stories also straight from the disk tracks, without a file system); they then appear in the game list, Level 9
+line-drawn pictures included. A game that is already in `GAME` is not unpacked again: Z-Machine games count as the
+same when version, release, serial number and checksum match (another release or serial is another game), all
+other games when the files are identical. The originals are not changed.
+Not read: tapes (`.cas`, `.tap`, `.tzx`) and other disk formats; copy-protected or packed games (some cracked
+releases) contain no game data Skald can find.
+
 ### Providing games
 
 Put each game into `GAME`, either directly or in any subfolder (Skald searches all subfolders, for
-all supported engines alike). Companion files must sit next to the story file and share its name:
+all supported engines alike; folders named `__MACOSX` or starting with `.` are ignored). Companion files must sit next to the story file and share its name:
 
 | File | Purpose |
 |---|---|

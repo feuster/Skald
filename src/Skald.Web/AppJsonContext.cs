@@ -62,7 +62,8 @@ public sealed record StringsResponse(
     string GameLibrary,
     string WebUiOpened,
     string OpenGameFolder,
-    string OpenGameFolderLocalOnly);
+    string OpenGameFolderLocalOnly,
+    string ExtractImages);
 
 /// <summary>
 /// Source-generated JSON context for HTTP endpoint responses.

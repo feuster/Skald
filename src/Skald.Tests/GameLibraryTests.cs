@@ -17,6 +17,7 @@ public sealed class GameLibraryTests : IDisposable
             "Infocom/ZorkZero.z6", "Infocom/ZorkZero.blb", "Infocom/trinity.Z4",
             "MagneticScrolls/pawnall/pawn.mag", "MagneticScrolls/pawnall/pawn.gfx", "MagneticScrolls/pawnall/pawn.png",
             "Level9/ko/GAMEDAT1.DAT", "Level9/ko/GAMEDAT2.DAT", "Level9/ko/1.PIC",   // Level 9 PC multi-part game: only part 1 is a story
+            "TADS/PQ/__MACOSX/PQ/._PQ.t3", "__MACOSX/a.z5", ".git/b.z5", "Infocom/.cache/c.z3",   // ignored folders
         })
         {
             var p = Path.Combine(_game, f);
