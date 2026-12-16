@@ -94,6 +94,27 @@ public sealed class Level9GraphicsTests
         Assert.True(img.Pixels.Chunk(4).Select(p => (p[0], p[1], p[2])).Distinct().Count() >= 4, "picture has too few colours");
     }
 
+    /// <summary>Multi-part game: Time and Magik loads GAMEDAT2/3.DAT for parts 2 and 3 (texts as in the reference
+    /// Level9.exe, which shows the same pictures: the clock at the selection prompt, then the part's first room).</summary>
+    [Theory]
+    [InlineData("2", "Welcome to Red Moon, the second part of Time and Magik", "wide, flat grassy plain")]
+    [InlineData("3", "Welcome to the Price of Magik, the third part of Time and Magik", "dark and winding drive")]
+    public void MultiPartGame_TimeAndMagik_LoadsLaterParts(string part, string welcome, string room)
+    {
+        if (Level9TestSuiteTests.GameFile("Time-and-Magik-The-Trilogy_DOS_EN/GAMEDAT1.DAT") is not { } path) return;
+        var io = new MockIO();
+        io.EnqueueLine(part);
+        io.EnqueueLine("inventory");
+        var pics = new List<byte[]>();
+        var m = new Level9Machine(io, path, Path.GetTempPath()) { OnPicture = pics.Add };
+        Assert.True(m.Boot([]).IsOk);
+        for (int i = 0; i < 6 && m.Step().Value; i++) { }
+        Assert.Contains(welcome, io.Output);
+        Assert.Contains(room, io.Output);
+        Assert.Contains("You own nothing", io.Output);   // the part plays on after loading
+        Assert.True(pics.Count >= 3, $"{pics.Count} pictures");   // title, clock, first room of the part
+    }
+
     /// <summary>PC (v1) format built by hand: main picture at (0,0), sub-picture drawn into it, EGA colours.</summary>
     [Fact]
     public void Bitmap_Pc1_MainAndSubPicture()
