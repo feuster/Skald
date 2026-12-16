@@ -39,6 +39,10 @@ public sealed class InterpreterConfig
     [JsonPropertyName("allowGameColors")]
     public bool AllowGameColors { get; set; } = true;
 
+    /// <summary>Unpack new disk images and archives in GAME by itself when the game list is shown (off by default).</summary>
+    [JsonPropertyName("autoExtractImages")]
+    public bool AutoExtractImages { get; set; }
+
     [JsonPropertyName("sound")]
     public SoundConfig Sound { get; set; } = new();
 

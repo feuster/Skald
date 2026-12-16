@@ -198,7 +198,8 @@ Disk images and archives can be put into `GAME` as they are: in the terminal gam
 `[Unpack disk images and archives]`, in the browser game selection the box button at the top right (only from a
 browser on the computer Skald runs on). Skald reads ZIP, GZIP, Amiga `.adf`, C64 `.d64`, Amstrad CPC `.dsk`,
 Apple II `.dsk`/`.do`, Atari 8-bit `.atr` (two-sided games: keep `... Side A` and `... Side B` together), BBC Micro
-`.ssd` and raw disks (`.st`, `.img`, Mac `.dsk`), also images inside a ZIP. It writes the files to
+`.ssd` and raw disks (`.st`, `.img`, Mac `.dsk`), also images inside a ZIP. Blorb files with a Z-Machine story
+(`.zblorb`) are split into the story and a `.blb` with its pictures and sounds. It writes the files to
 `GAME/_extracted/<image>/` and reports the games it found (Z-Machine, Magnetic Scrolls, TADS 3, Level 9; Infocom
 stories also straight from the disk tracks, without a file system); they then appear in the game list, Level 9
 line-drawn pictures included. A game that is already in `GAME` is not unpacked again: Z-Machine games count as the
@@ -206,6 +207,10 @@ same when version, release, serial number and checksum match (another release or
 other games when the files are identical. The originals are not changed.
 Not read: tapes (`.cas`, `.tap`, `.tzx`) and other disk formats; copy-protected or packed games (some cracked
 releases) contain no game data Skald can find.
+To do this by itself, turn on "Auto-unpack images" in the terminal settings (`"autoExtractImages": true` in
+`config.json`, off by default): whenever the game list is shown (terminal and browser), Skald then unpacks images
+that are new or changed since the last time (`GAME/_extracted/.done` remembers them; delete `_extracted` to start
+over).
 
 ### Providing games
 

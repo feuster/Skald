@@ -478,13 +478,18 @@ document.querySelectorAll('.backdrop').forEach(m => {
 });
 
 // ── Game list ─────────────────────────────────────────────────────────────
+// spinner + hint while disk images are unpacked, so a long run does not look like a hang
+function extractBusy(on) { spinner.style.display = on ? '' : 'none'; if (on) ovMsg.textContent = S.extractBusy || 'Searching the GAME folder for disk images and archives and unpacking them, please wait...'; }
 async function loadGames() {
+  let shown = false;
+  const t = setTimeout(() => { shown = true; extractBusy(true); }, 300);   // only slow when new images are unpacked (setting)
   try {
     const games = await fetch('/games').then(r=>r.json());
     const opts = games.length ? games.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('') : `<option value="">${esc(S.noGamesFound||'No games found')}</option>`;
     ovSel.innerHTML=opts; gameSel.innerHTML=opts; ovBtn.disabled=!games.length;
+    clearTimeout(t); if (shown) extractBusy(false);
     buildCarousel(games);
-  } catch { ovSel.innerHTML=`<option value="">${esc(S.gamesLoadError||'Error loading games')}</option>`; }
+  } catch { clearTimeout(t); if (shown) extractBusy(false); ovSel.innerHTML=`<option value="">${esc(S.gamesLoadError||'Error loading games')}</option>`; }
 }
 
 // Game carousel: one card per game with title picture (<game>.png, else the Skald icon), title and details like the terminal title screen
@@ -958,11 +963,12 @@ $('ov-folder-btn').addEventListener('click', async () => {
 window.addEventListener('focus', () => { if (gameFolderOpened && !curGame) loadGames(); });
 // unpack disk images and archives in GAME (server machine only): show the report, then read the game list again
 $('ov-extract-btn').addEventListener('click', async () => {
-  const rep = $('ov-report');
-  rep.style.display = ''; rep.textContent = '…';
+  const rep = $('ov-report'), btn = $('ov-extract-btn');
+  rep.style.display = 'none'; btn.disabled = true; extractBusy(true);
   const r = await fetch('/extract-images', {method:'POST'}).catch(() => null);
+  extractBusy(false); btn.disabled = false; rep.style.display = '';
   if (r && r.ok) { rep.textContent = await r.text(); loadGames(); }
-  else rep.textContent = S.openGameFolderLocalOnly || 'Only possible from a browser on the computer Skald runs on.';
+  else { rep.textContent = S.openGameFolderLocalOnly || 'Only possible from a browser on the computer Skald runs on.'; loadGames(); }
 });
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
 ovSel.addEventListener('change',()=>selectCard(ovSel.value));

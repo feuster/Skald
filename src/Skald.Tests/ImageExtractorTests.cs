@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using Skald.Terminal;
 using Xunit;
 using Xunit.Abstractions;
@@ -67,6 +68,65 @@ public sealed class ImageExtractorTests(ITestOutputHelper output) : IDisposable
         var again = Assert.Single(ImageExtractor.Run(_game), r => r.Image == "pack.zip");   // own output is not unpacked again,
         Assert.Empty(again.Games);                                                           // and the game is there already
         Assert.Single(again.Known);
+    }
+
+    /// <summary>IFF Blorb ("FORM" + length + "IFRS") with the given chunks (odd lengths padded).</summary>
+    static byte[] BlorbFile(params (string Type, byte[] Data)[] chunks)
+    {
+        var body = new List<byte>("IFRS"u8.ToArray());
+        foreach (var (type, data) in chunks)
+        {
+            body.AddRange(Encoding.ASCII.GetBytes(type));
+            body.AddRange([(byte)(data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length]);
+            body.AddRange(data);
+            if (data.Length % 2 == 1) body.Add(0);
+        }
+        int n = body.Count;
+        return [.. "FORM"u8.ToArray(), (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n, .. body];
+    }
+
+    [Fact]
+    public void Blorb_StoryUnpackedWithBlbNextToIt_ResourceBlorbLeftAlone()
+    {
+        var pict = new byte[37];   // odd: padded chunk before the story
+        File.WriteAllBytes(Path.Combine(_game, "game.zblorb"), BlorbFile(("Pict", pict), ("ZCOD", ZStory("861010"))));
+        File.WriteAllBytes(Path.Combine(_game, "Arthur.blb"), BlorbFile(("Pict", pict)));   // pictures only (V6 companion)
+        File.WriteAllBytes(Path.Combine(_game, "pack.zip"), Zip(("other.zblorb", BlorbFile(("ZCOD", ZStory("870915")))), ("readme.txt", "x"u8.ToArray())));
+
+        var reports = ImageExtractor.Run(_game);
+        Assert.DoesNotContain(reports, r => r.Image == "Arthur.blb");
+        var loose = Assert.Single(reports, r => r.Image == "game.zblorb");
+        Assert.Equal("Blorb", loose.Format);
+        Assert.Contains("(Z-Machine V5 r12 861010)", Assert.Single(loose.Games));
+        string dir = Path.Combine(_game, ImageExtractor.TargetFolder, "game");
+        Assert.Equal(ZStory("861010"), File.ReadAllBytes(Path.Combine(dir, "game.z5")));
+        Assert.True(File.Exists(Path.Combine(dir, "game.blb")));   // pictures and sounds next to the story
+        Assert.Contains("(Z-Machine V5 r12 870915)", Assert.Single(Assert.Single(reports, r => r.Image == "pack.zip").Games));
+        Assert.True(File.Exists(Path.Combine(_game, ImageExtractor.TargetFolder, "pack", "other.blb")));
+
+        Assert.Single(Assert.Single(ImageExtractor.Run(_game), r => r.Image == "game.zblorb").Known);   // second run: already there
+    }
+
+    [Fact]
+    public void Automatic_OnlyNewOrChangedImages_NoReportForUnsupported()
+    {
+        string zip = Path.Combine(_game, "a.zip");
+        File.WriteAllBytes(zip, Zip(("A.DAT", ZStory("861010"))));
+        File.WriteAllBytes(Path.Combine(_game, "tape.cas"), new byte[100]);
+
+        var first = ImageExtractor.Run(_game, onlyNew: true);
+        Assert.Contains("(Z-Machine V5 r12 861010)", Assert.Single(first).Games.Single());   // no line for tape.cas
+        Assert.Empty(ImageExtractor.Run(_game, onlyNew: true));                              // nothing new: nothing read
+
+        File.WriteAllBytes(Path.Combine(_game, "b.zip"), Zip(("B.DAT", ZStory("870915"))));
+        Assert.Equal("b.zip", Assert.Single(ImageExtractor.Run(_game, onlyNew: true)).Image);
+
+        File.SetLastWriteTimeUtc(zip, DateTime.UtcNow.AddMinutes(1));                       // changed image: read again
+        var again = Assert.Single(ImageExtractor.Run(_game, onlyNew: true));
+        Assert.Equal("a.zip", again.Image);
+        Assert.Single(again.Known);                                                          // its game is there already
+
+        Assert.Equal(3, ImageExtractor.Run(_game).Count);                                    // by hand: everything, tape.cas included
     }
 
     [Fact]

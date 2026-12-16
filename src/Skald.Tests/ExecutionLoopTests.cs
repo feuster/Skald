@@ -165,6 +165,21 @@ public sealed class ExecutionLoopTests
     }
 
     [Fact]
+    public void Op_Pull_V8_IsTheV5Form_NoStoreByte()
+    {
+        // V8 = V5 with bigger stories: "pull (variable)"; reading a V6 store byte here misaligned Inform 7 .z8 games
+        var (loop, _, mem) = MakeLoopVersioned(8,
+            0xE8, 0x7F, 99,       // push 99
+            0xE9, 0x7F, 0x10,     // pull -> global 0 (no store byte)
+            0xE8, 0x7F, 7,        // push 7: must be decoded as the next instruction
+            0xE9, 0x7F, 0x11,     // pull -> global 1
+            0xBA);
+        for (int i = 0; i < 4; i++) Assert.True(loop.Step().IsOk);
+        Assert.Equal(99, mem.ReadWord(0x0100).OrDefault(0));
+        Assert.Equal(7, mem.ReadWord(0x0102).OrDefault(0));
+    }
+
+    [Fact]
     public void Op_Pull_V6_DefaultStack_ConsumesTrailingStoreByte()
     {
         // Bug #54: v6's "pull stack -> (result)" (Standard 1.1 §15) is a STORE

@@ -17,7 +17,7 @@ public sealed class TerminalMenuCollection;
 [Collection(nameof(TerminalMenuTests))]
 public sealed class TerminalMenuTests : IDisposable
 {
-    private const int SettingsItems = 11;   // toggle sound, volume, undo, colours, scaler, frame, centre pictures, theme, error level, language, back
+    private const int SettingsItems = 12;   // toggle sound, volume, undo, colours, scaler, frame, centre pictures, theme, error level, language, auto-unpack, back
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "skald menu-" + Guid.NewGuid().ToString("N"));   // space: like C:\Program Files\Skald
     private readonly IAnsiConsole _saved = AnsiConsole.Console;
     private readonly TestConsole _con = new();
@@ -118,8 +118,10 @@ public sealed class TerminalMenuTests : IDisposable
         Choose(4); Choose(1);          // scaler -> first scaler family
         Choose(8); Choose(2);          // error level -> All
         Choose(9); Choose(1);          // language -> de (the menu is German from now on)
+        Choose(10);                    // toggle unpacking disk images automatically
         Choose(SettingsItems - 1);
         app.ShowSettings();
+        Assert.True(cfg.AutoExtractImages);   // off by default
         Assert.Equal(!sound, cfg.Sound.Enabled);
         Assert.Equal(!colours, cfg.AllowGameColors);
         Assert.Equal(!frame, cfg.Graphics.FrameOverlay);

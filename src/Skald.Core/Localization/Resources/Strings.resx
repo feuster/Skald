@@ -89,6 +89,8 @@
   <data name="Settings.ToggleFrameOverlay" xml:space="preserve"><value>Toggle Journey frame overlay</value></data>
   <data name="Settings.ColCenterPictures" xml:space="preserve"><value>Center pictures</value></data>
   <data name="Settings.ToggleCenterPictures" xml:space="preserve"><value>Toggle centered pictures</value></data>
+  <data name="Settings.ColAutoExtract" xml:space="preserve"><value>Auto-unpack images</value></data>
+  <data name="Settings.ToggleAutoExtract" xml:space="preserve"><value>Toggle unpacking disk images automatically</value></data>
   <data name="Settings.ColErrorLevel"  xml:space="preserve"><value>Error level</value></data>
   <data name="Settings.ColLanguage"    xml:space="preserve"><value>Language</value></data>
   <data name="Settings.ColTheme"       xml:space="preserve"><value>Theme</value></data>
@@ -124,6 +126,7 @@
   <data name="Extract.NoGame" xml:space="preserve"><value>no game data found</value></data>
   <data name="Extract.Known" xml:space="preserve"><value>already there: {0}</value></data>
   <data name="Extract.Button" xml:space="preserve"><value>Unpack disk images and archives in the GAME folder</value></data>
+  <data name="Extract.Busy" xml:space="preserve"><value>Searching the GAME folder for disk images and archives and unpacking them, please wait...</value></data>
   <data name="Extract.Unsupported" xml:space="preserve"><value>format not supported</value></data>
   <data name="Extract.Failed" xml:space="preserve"><value>could not be read: {0}</value></data>
   <data name="Extract.Summary" xml:space="preserve"><value>{0} game(s) unpacked to {1}.</value></data>

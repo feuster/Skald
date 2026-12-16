@@ -148,6 +148,7 @@ public sealed class TerminalApp
             table.AddRow(_loc.T("Settings.ColTheme"),      Markup.Escape(_config.Theme));   // config.json is user-editable
             table.AddRow(_loc.T("Settings.ColErrorLevel"), $"{_config.ErrorLevel}");
             table.AddRow(_loc.T("Settings.ColLanguage"),   _config.Language ?? _loc.T("Settings.System"));
+            table.AddRow(_loc.T("Settings.ColAutoExtract"), _config.AutoExtractImages ? on : off);
             AnsiConsole.Write(table);
             AnsiConsole.WriteLine();
 
@@ -161,6 +162,7 @@ public sealed class TerminalApp
             var setTheme     = _loc.T("Settings.SetTheme");
             var setError     = _loc.T("Settings.SetErrorLevel");
             var setLang      = _loc.T("Settings.SetLanguage");
+            var toggleExtract = _loc.T("Settings.ToggleAutoExtract");
             var back         = _loc.T("Settings.Back");   // "<- Back" / "<- Zuruck" (ASCII, no Unicode arrow)
 
             var action = AnsiConsole.Prompt(
@@ -168,11 +170,15 @@ public sealed class TerminalApp
                     .Title($"[cyan]{_loc.T("Settings.ChangeSetting")}[/]")
                     .HighlightStyle(new Style(Color.Cyan1))
                     .AddChoices(toggleSound, setVolume, setUndo,
-                                toggleColors, setScaler, toggleFrame, toggleCenter, setTheme, setError, setLang, back));
+                                toggleColors, setScaler, toggleFrame, toggleCenter, setTheme, setError, setLang, toggleExtract, back));
 
             if (action == back) break;
 
-            if (action == toggleSound)
+            if (action == toggleExtract)
+            {
+                _config.AutoExtractImages = !_config.AutoExtractImages;   // persisted; applies the next time the game list is shown
+            }
+            else if (action == toggleSound)
             {
                 _config.Sound.Enabled = !_config.Sound.Enabled;
             }
@@ -403,6 +409,11 @@ public sealed class TerminalApp
 
     private async Task LoadAndPlayAsync(string? presetStoryFile = null)
     {
+        if (_config.AutoExtractImages && presetStoryFile is null)   // new disk images and archives first, so their games are in the list
+        {
+            var reports = RunExtractor(onlyNew: true);
+            if (reports.Count > 0) PrintExtractReport(reports);
+        }
         var storyFiles = GameLibrary.FindStoryFiles(_dirs.GamePath);   // also in subfolders (e.g. GAME\Infocom, GAME\MagneticScrolls)
 
         if (storyFiles.Count == 0)
@@ -895,10 +906,16 @@ public sealed class TerminalApp
     internal static Action<System.Diagnostics.ProcessStartInfo> StartProcess = psi => System.Diagnostics.Process.Start(psi)?.Dispose();
 
     /// <summary>Unpacks the disk images and archives in GAME (<see cref="ImageExtractor"/>) and shows a report per image.</summary>
-    void ExtractImages()
+    void ExtractImages() => PrintExtractReport(RunExtractor(onlyNew: false));
+
+    /// <summary>Runs the extractor with a spinner and a hint, so a long run (big images) does not look like a hang.</summary>
+    List<ImageExtractor.Report> RunExtractor(bool onlyNew) =>
+        AnsiConsole.Status().Spinner(Spinner.Known.Dots).SpinnerStyle(new Style(Color.Grey))
+            .Start(Markup.Escape(_loc.T("Extract.Searching", _dirs.GamePath)), _ => ImageExtractor.Run(_dirs.GamePath, onlyNew));
+
+    void PrintExtractReport(List<ImageExtractor.Report> reports)
     {
-        AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Extract.Searching", _dirs.GamePath))}[/]");
-        foreach (var (kind, text) in ImageExtractor.ReportLines(ImageExtractor.Run(_dirs.GamePath), _loc, _dirs.GamePath))
+        foreach (var (kind, text) in ImageExtractor.ReportLines(reports, _loc, _dirs.GamePath))
             AnsiConsole.MarkupLine($"[{kind switch { 'h' => "bold", 'e' => "red", 'w' => "yellow", 'g' => "green", 'k' => "grey", _ => "default" }}]{Markup.Escape(text)}[/]");
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.PressAnyKey"))}[/]");
         MenuKey();

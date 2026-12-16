@@ -717,7 +717,8 @@ public sealed class ExecutionLoop
         // branches immediately before it were verified byte-for-byte to
         // legitimately fall through here given the actual argument value in
         // play, so this is real, reachable game code, not decoder drift.
-        if (_mem.Header.Version >= 6)
+        // only V6: V7/V8 are V5 with bigger stories ("pull (variable)", no store byte); ">= 6" broke Inform 7 .z8 games
+        if (_mem.Header.Version == 6)
         {
             var stackAddr = ops.Length > 0 ? (int)ops[0] : 0;
             var value = stackAddr == 0

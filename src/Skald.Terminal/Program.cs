@@ -206,7 +206,8 @@ if (webMode)
             WebUiOpened:   loc.T("Web.WebUiOpened"),
             OpenGameFolder: loc.T("Game.OpenGameFolder").Trim('[', ']'),
             OpenGameFolderLocalOnly: loc.T("Web.OpenGameFolderLocalOnly"),
-            ExtractImages: loc.T("Extract.Button"));
+            ExtractImages: loc.T("Extract.Button"),
+            ExtractBusy:   loc.T("Extract.Busy"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 
@@ -280,6 +281,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
 
     webApp.MapGet("/games", () =>
     {
+        if (config.AutoExtractImages) ImageExtractor.Run(dirs.GamePath, onlyNew: true);   // new disk images first (setting, off by default)
         return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 

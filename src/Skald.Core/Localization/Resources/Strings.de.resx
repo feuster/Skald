@@ -87,6 +87,8 @@
   <data name="Settings.ToggleFrameOverlay" xml:space="preserve"><value>Journey-Rahmen-Overlay umschalten</value></data>
   <data name="Settings.ColCenterPictures" xml:space="preserve"><value>Bilder zentrieren</value></data>
   <data name="Settings.ToggleCenterPictures" xml:space="preserve"><value>Bilder zentrieren umschalten</value></data>
+  <data name="Settings.ColAutoExtract" xml:space="preserve"><value>Images autom. entpacken</value></data>
+  <data name="Settings.ToggleAutoExtract" xml:space="preserve"><value>Disk-Images automatisch entpacken umschalten</value></data>
   <data name="Settings.ColErrorLevel"   xml:space="preserve"><value>Fehlerbehandlung</value></data>
   <data name="Settings.ColLanguage"     xml:space="preserve"><value>Sprache</value></data>
   <data name="Settings.ColTheme"        xml:space="preserve"><value>Erscheinungsbild</value></data>
@@ -122,6 +124,7 @@
   <data name="Extract.NoGame" xml:space="preserve"><value>keine Spieldaten gefunden</value></data>
   <data name="Extract.Known" xml:space="preserve"><value>schon vorhanden: {0}</value></data>
   <data name="Extract.Button" xml:space="preserve"><value>Disk-Images und Archive im GAME-Ordner entpacken</value></data>
+  <data name="Extract.Busy" xml:space="preserve"><value>Durchsuche den GAME-Ordner nach Disk-Images und Archiven und entpacke sie, bitte warten ...</value></data>
   <data name="Extract.Unsupported" xml:space="preserve"><value>Format nicht unterst&#252;tzt</value></data>
   <data name="Extract.Failed" xml:space="preserve"><value>nicht lesbar: {0}</value></data>
   <data name="Extract.Summary" xml:space="preserve"><value>{0} Spiel(e) nach {1} entpackt.</value></data>

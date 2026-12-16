@@ -56,11 +56,43 @@ internal static class ImageExtractor
         return lines;
     }
 
-    /// <summary>Unpacks every image below <paramref name="gameDir"/> (except the target folder) and reports each one.</summary>
-    public static List<Report> Run(string gameDir)
+    /// <summary>File in the target folder that lists the images already unpacked (path, size, time of change).</summary>
+    public const string DoneFile = ".done";
+
+    static readonly object Busy = new();   // terminal and web server must not unpack at the same time
+
+    /// <summary>Unpacks every image below <paramref name="gameDir"/> (except the target folder) and reports each one.
+    /// <paramref name="onlyNew"/> (automatic mode): only images not unpacked before or changed since (see
+    /// <see cref="DoneFile"/>), no report for unsupported formats; with nothing new nothing is read.</summary>
+    public static List<Report> Run(string gameDir, bool onlyNew = false)
+    {
+        lock (Busy) return RunLocked(gameDir, onlyNew);
+    }
+
+    static List<Report> RunLocked(string gameDir, bool onlyNew)
     {
         var reports = new List<Report>();
-        string target = Path.Combine(gameDir, TargetFolder);
+        if (!Directory.Exists(gameDir)) return reports;
+        string target = Path.Combine(gameDir, TargetFolder), donePath = Path.Combine(target, DoneFile);
+        var done = File.Exists(donePath) ? File.ReadAllLines(donePath).ToHashSet() : [];
+        static string Mark(string rel, FileInfo f) => $"{rel.Replace('\\', '/')}\t{f.Length}\t{f.LastWriteTimeUtc.Ticks}";
+
+        var images = new List<(string Path, string Rel, string Format, long Len)>();
+        foreach (var path in Directory.EnumerateFiles(gameDir, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            string rel = Path.GetRelativePath(gameDir, path);
+            if (rel.StartsWith(TargetFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || GameLibrary.InIgnoredFolder(rel)) continue;
+            if (GameLibrary.IsStoryFile(path)) continue;
+            var info = new FileInfo(path);
+            if (onlyNew && done.Contains(Mark(rel, info))) continue;
+            string ext = Path.GetExtension(path);
+            byte[] head = new byte[16];
+            using (var fs = File.OpenRead(path)) fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            if (Detect(head, info.Length, ext) is { } format) images.Add((path, rel, format, info.Length));
+            else if (Unsupported.Contains(ext) && !onlyNew) reports.Add(new Report(rel, null, 0, [], [], null));
+        }
+        if (images.Count == 0) return reports;
+
         var known = new Dictionary<string, string>();   // game key -> path relative to GAME
         foreach (var story in GameLibrary.FindStoryFiles(gameDir))
             if (new FileInfo(story).Length <= MaxFile)
@@ -69,21 +101,9 @@ internal static class ImageExtractor
                 known.TryAdd(GameKind(story, d)?.Key ?? Sha(d), Path.GetRelativePath(gameDir, story));
             }
         var partOf = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // second sides read with their first side
-        foreach (var path in Directory.EnumerateFiles(gameDir, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var (path, rel, format, len) in images)
         {
-            string rel = Path.GetRelativePath(gameDir, path);
-            if (rel.StartsWith(TargetFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || GameLibrary.InIgnoredFolder(rel)) continue;
-            if (GameLibrary.IsStoryFile(path) || partOf.Contains(path)) continue;
-            long len = new FileInfo(path).Length;
-            string ext = Path.GetExtension(path);
-            byte[] head = new byte[16];
-            using (var fs = File.OpenRead(path)) fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
-            string? format = Detect(head, len, ext);
-            if (format is null)
-            {
-                if (Unsupported.Contains(ext)) reports.Add(new Report(rel, null, 0, [], [], null));
-                continue;
-            }
+            if (partOf.Contains(path)) continue;
             try
             {
                 if (len > MaxFile) throw new InvalidDataException("file too large");
@@ -96,7 +116,9 @@ internal static class ImageExtractor
                     return File.ReadAllBytes(p);
                 }
                 string name = Path.GetFileName(path);
-                var files = Expand(Unpack(format, File.ReadAllBytes(path), name, Sibling), 0);
+                byte[] data = File.ReadAllBytes(path);
+                var files = format == "Blorb" ? Expand([(name, data)], 0) : Expand(Unpack(format, data, name, Sibling), 0);
+                if (format == "Blorb" && files.Count == 1) continue;   // pictures and sounds of a game (e.g. Arthur.blb): nothing to unpack
                 var (games, dups) = Store(files, Path.Combine(target, Safe(Path.GetFileNameWithoutExtension(path))), gameDir, known);
                 reports.Add(new Report(rel, format, files.Count, games, dups, null));
             }
@@ -105,6 +127,11 @@ internal static class ImageExtractor
                 reports.Add(new Report(rel, format, 0, [], [], e.Message));
             }
         }
+        // remember what was read (also images without games and second sides), so automatic mode does not read them again
+        foreach (var p in images.Select(i => i.Path).Concat(partOf))
+            done.Add(Mark(Path.GetRelativePath(gameDir, p), new FileInfo(p)));
+        Directory.CreateDirectory(target);
+        File.WriteAllLines(donePath, done.Order(StringComparer.Ordinal));
         return reports;
     }
 
@@ -113,6 +140,7 @@ internal static class ImageExtractor
     {
         bool Ext(params string[] e) => e.Any(x => ext.Equals(x, StringComparison.OrdinalIgnoreCase));
         if (head.StartsWith("PK\x03\x04"u8)) return "ZIP";
+        if (head.StartsWith("FORM"u8) && head[8..].StartsWith("IFRS"u8)) return "Blorb";
         if (head.StartsWith((ReadOnlySpan<byte>)[0x1F, 0x8B])) return "GZIP";
         if (len is 901120 or 1802240 && head.StartsWith("DOS"u8)) return "Amiga ADF";
         if (head.StartsWith("MV - CPC"u8) || head.StartsWith("EXTENDED"u8)) return "Amstrad CPC DSK";
@@ -152,6 +180,22 @@ internal static class ImageExtractor
         return files;
     }
 
+    /// <summary>A Blorb with a Z-Machine story (ZCOD chunk, e.g. .zblorb): the story as "&lt;stem&gt;.z&lt;v&gt;" and the Blorb
+    /// as "&lt;stem&gt;.blb" next to it (pictures and sounds); a Blorb without a story yields nothing.
+    /// shortcut: Glulx (GLUL) and other executables are skipped, Skald cannot run them.</summary>
+    internal static List<(string Name, byte[] Data)> Blorb(byte[] d, string stem)
+    {
+        for (int o = 12; o + 8 <= d.Length;)
+        {
+            int len = d[o + 4] << 24 | d[o + 5] << 16 | d[o + 6] << 8 | d[o + 7];
+            if (len < 0 || o + 8 + len > d.Length) break;
+            if (d.AsSpan(o, 4).SequenceEqual("ZCOD"u8) && d[(o + 8)..(o + 8 + len)] is var story && ZVersion(story) is int v)
+                return [(stem + ".z" + v, story), (stem + ".blb", d)];
+            o += 8 + len + (len & 1);
+        }
+        return [];
+    }
+
     /// <summary>The second side of a two-sided image ("side A" -> "side B", "disk 1" -> "disk 2"), or null.</summary>
     internal static string? SiblingName(string name)
     {
@@ -174,6 +218,13 @@ internal static class ImageExtractor
             if (total > MaxTotal) throw new InvalidDataException("unpacked data too large");
             string? inner = depth < MaxDepth ? Detect(data.AsSpan(0, Math.Min(16, data.Length)), data.Length, Path.GetExtension(name)) : null;
             if (inner is null) { result.Add((name, data)); continue; }
+            if (inner == "Blorb")   // story + the Blorb itself next to it, never unpacked again; without a story it stays as it is
+            {
+                var parts = Blorb(data, Path.GetFileNameWithoutExtension(name));
+                if (parts.Count == 0) result.Add((name, data));
+                foreach (var (n, d) in parts) result.Add((Path.Combine(Path.GetDirectoryName(name) ?? "", n), d));
+                continue;
+            }
             byte[]? Sibling(string n)
             {
                 string? other = SiblingName(n) is { } s ? Path.Combine(Path.GetDirectoryName(name) ?? "", s) : null;
