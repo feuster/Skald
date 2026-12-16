@@ -356,7 +356,7 @@ public sealed partial class Level9Interpreter
                     }
                 }
             }
-            else a2 += getmdlength(ref a2);
+            else { int len = getmdlength(ref a2); a2 += len; }   // C: a2 advanced over the length bytes first
         } while (true);
     }
 
@@ -1049,9 +1049,10 @@ public sealed partial class Level9Interpreter
             code = M[codeptr++];
             executeinstruction();
         }
-        catch (IndexOutOfRangeException)
+        catch (IndexOutOfRangeException e)
         {
             error("\rLevel 9 interpreter error: access outside the game data\r");
+            if (Environment.GetEnvironmentVariable("SKALD_L9_DEBUG") == "1") error(e.StackTrace?.Replace('\n', '\r') + "\r");
             Running = false;
         }
         return Running;

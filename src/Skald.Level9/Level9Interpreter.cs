@@ -346,7 +346,7 @@ public sealed partial class Level9Interpreter
     void displaywordV2(int ptr, int msg)
     {
         if (msg == 0) return;
-        while (--msg != 0) ptr += msglenV2(ref ptr);
+        while (--msg != 0) { int len = msglenV2(ref ptr); ptr += len; }   // C: ptr advanced over the 0 bytes first
         int n = msglenV2(ref ptr);
         while (--n > 0)
         {
@@ -380,7 +380,7 @@ public sealed partial class Level9Interpreter
     bool amessageV2(int ptr, int msg, ref long w, ref long c)
     {
         if (msg == 0) return false;
-        while (--msg != 0) ptr += msglenV2(ref ptr);
+        while (--msg != 0) { int len = msglenV2(ref ptr); ptr += len; }   // C: ptr advanced over the 0 bytes first
         if (ptr >= startdata + fileSize) return false;
         int n = msglenV2(ref ptr);
         while (--n > 0)

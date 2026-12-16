@@ -103,8 +103,53 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
         _out.Clear();
     }
 
+    // ── line-drawn pictures: drawn into the canvas, shown when the game waits for input ──
+    LineCanvas? _canvas;
+    bool _picDirty;
+
+    /// <summary>Finished picture as PNG (each pixel enlarged to about 640 px picture width). Unset: no pictures.</summary>
+    public Action<byte[]>? OnPicture { get; set; }
+
+    public void Graphics(int mode)
+    {
+        if (mode != 1 || OnPicture is null) { _canvas = null; return; }   // 2 = bitmaps: not yet
+        var (w, h) = _l9.PictureSize;
+        if (_canvas is null || _canvas.Width != w || _canvas.Height != h) _canvas = new LineCanvas(w, h);
+    }
+
+    public void ClearGraphics() => _canvas?.Clear();
+    public void SetColour(int colour, int index) => _canvas?.SetColour(colour, index);
+
+    public void DrawLine(int x1, int y1, int x2, int y2, int colour1, int colour2)
+    {
+        if (_canvas is null) return;
+        _canvas.DrawLine(x1, y1, x2, y2, colour1, colour2);
+        _picDirty = true;
+    }
+
+    public void Fill(int x, int y, int colour1, int colour2)
+    {
+        if (_canvas is null) return;
+        _canvas.Fill(x, y, colour1, colour2);
+        _picDirty = true;
+    }
+
+    /// <summary>Runs the drawing of the current picture to its end and shows it once (porting.txt: input routines call RunGraphics).</summary>
+    void ShowPicture()
+    {
+        if (_canvas is null) return;
+        for (int i = 0; i < 1_000_000 && _l9.RunGraphics(); i++) { }   // a broken picture must not hang the game
+        if (!_picDirty) return;
+        _picDirty = false;
+        var prompt = _out.ToString();   // the unfinished line (the prompt) follows the picture
+        _out.Clear();
+        OnPicture?.Invoke(_canvas.ToPng(Math.Max(1, 640 / _canvas.Width)));
+        _out.Append(prompt);
+    }
+
     public string? Input()
     {
+        ShowPicture();
         Flush();
         var r = _io.ReadLineAsync(255).GetAwaiter().GetResult();
         if (!r.IsOk) { _l9.StopGame(); return null; }
@@ -115,6 +160,7 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
 
     public char ReadChar(int millis)
     {
+        ShowPicture();
         Flush();
         var r = _io.ReadCharAsync(millis).GetAwaiter().GetResult();
         if (!r.IsOk) { _l9.StopGame(); return '\0'; }

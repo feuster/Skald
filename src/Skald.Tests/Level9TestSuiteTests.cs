@@ -148,6 +148,24 @@ public sealed class Level9TestSuiteTests
         }
     }
 
+    /// <summary>Diagnosis: LEVEL9_INFO = files separated by ';', LEVEL9_OUT = report (A-code version, line pictures, first text).</summary>
+    [Fact]
+    public void Level9_Info()
+    {
+        var files = Environment.GetEnvironmentVariable("LEVEL9_INFO");
+        var outFile = Environment.GetEnvironmentVariable("LEVEL9_OUT");
+        if (string.IsNullOrEmpty(files) || string.IsNullOrEmpty(outFile)) return;
+        var sb = new StringBuilder();
+        foreach (var f in files.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var host = new SuiteHost("");
+            var l9 = new Level9Interpreter(host);
+            var ok = l9.LoadGame(f);
+            sb.AppendLine($"{f}: ok={ok} v{l9.Version} lineGfx={l9.HasLineGraphics} size={l9.PictureSize} text={host.Text.ToString().Replace('\n', '|')}");
+        }
+        File.WriteAllText(outFile, sb.ToString());
+    }
+
     [Fact]
     public void Level9_Dump()
     {

@@ -782,7 +782,7 @@ public sealed class TerminalApp
         ShowGameEnded();
     }
 
-    /// <summary>Level 9 (.l9 game data, .sna snapshots): text only for now; SAVE/RESTORE through the slot dialogs.</summary>
+    /// <summary>Level 9 (.l9 game data, .sna snapshots): text and line-drawn pictures (Sixel); SAVE/RESTORE through the slot dialogs.</summary>
     private async Task PlayLevel9Async(string storyPath, byte[] storyData, TerminalIO io)
     {
         var lm = new Skald.Level9.Level9Machine(io, storyPath, _dirs.SavePath);
@@ -790,6 +790,19 @@ public sealed class TerminalApp
         DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.l9sav"));
         lm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
         lm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
+        if (sixel && !Console.IsOutputRedirected)
+            lm.OnPicture = png =>
+            {
+                if (ImageDecoder.Decode(png) is not { } img) return;   // comes at the start of a line, before the prompt
+                var cols = Math.Max(10, io.ScreenWidth - 2);   // shortcut: cell size assumed 10x20 px, as for TADS pictures
+                img = ImageDecoder.Fit(img, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+                io.MakeRoom(img.Height / 20 + 1);   // room first: the picture itself never scrolls
+                var indent = _config.Graphics.CenterPictures ? (cols * 10 - img.Width) / 20 : 0;
+                if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
+                Console.Out.Write(SixelEncoder.Encode(img));
+                Console.Out.WriteLine();
+            };
         var boot = lm.Boot(storyData);
         if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
         AnsiConsole.Clear();

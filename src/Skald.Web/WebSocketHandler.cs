@@ -177,6 +177,7 @@ public sealed class WebSocketHandler
             {
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+                OnPicture       = png => io.SendMessage(new PictureMessage("data:image/png;base64," + Convert.ToBase64String(png))).GetAwaiter().GetResult(),
             };
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
         {

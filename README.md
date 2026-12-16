@@ -161,7 +161,8 @@ so Skald recognises it by the file extension:
 
 Tested with the scripts of the Level9 test suite (Colossal Adventure, Adventure Quest, Dungeon Adventure, Lords of Time, Snowball, Return to Eden).
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.l9sav`.
-- **Not yet:** pictures (line drawings and bitmaps), games split over several files.
+- **Pictures:** line drawings (picture file next to the game data as `<name>.pic`, e.g. `picture.dat` of the Amiga editions), in the terminal via Sixel, in the browser as images. Tested with Jewels of Darkness (Amiga) and Silicon Dreams (Amstrad CPC), whose files were taken from the disk images.
+- **Not yet:** bitmap pictures (Knight Orc and later), games split over several files, disk/tape images directly (`.adf`, `.dsk`, `.d64`, `.cas`: extract the files first).
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop

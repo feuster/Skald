@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 ## [1.5.0] — unreleased
 
 ### Added
-- Level 9 games (A-code v1-v4: game data `.l9`, Spectrum snapshots `.sna`), text only for now: terminal and web, SAVE/RESTORE through the slot dialogs (`SAVE/<game>_<slot>.l9sav`); new GPL-2.0-or-later module `Skald.Level9` (port of the Level9 5.3 interpreter); tests play the scripts of the Level9 test suite against its reference transcripts
+- Level 9 games (A-code v1-v4: game data `.l9`, Spectrum snapshots `.sna`) with line-drawn pictures (`<name>.pic`; terminal Sixel, browser image), bitmap pictures not yet: terminal and web, SAVE/RESTORE through the slot dialogs (`SAVE/<game>_<slot>.l9sav`); new GPL-2.0-or-later module `Skald.Level9` (port of the Level9 5.3 interpreter); tests play the scripts of the Level9 test suite against its reference transcripts
 
 ### Changed
 - Version number only in the `VERSION` file: the build reads it (assembly and file version), as do `build.ps1`, `installer/build-msi.ps1` and CI
