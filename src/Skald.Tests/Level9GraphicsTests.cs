@@ -65,10 +65,13 @@ public sealed class Level9GraphicsTests
     }
 
     /// <summary>V4 game with bitmap pictures (n.PIC next to the game data): title and room pictures at the prompt.</summary>
-    [Fact]
-    public void BitmapGame_KnightOrcDos_ShowsPictures()
+    [Theory]
+    [InlineData("Knight-Orc_DOS_EN/knight-orc/GAMEDAT1.DAT", "KnightOrc", Level9Bitmap.Kind.Pc1, 2)]          // title + room
+    [InlineData("Gnome-Ranger_DOS_EN/GAMEDAT1.DAT", "GnomeRanger", Level9Bitmap.Kind.Pc1, 1)]                  // no title (reference too)
+    [InlineData("Time-and-Magik-The-Trilogy_DOS_EN/GAMEDAT1.DAT", "TimeAndMagik", Level9Bitmap.Kind.Pc2, 2)]   // title + room
+    public void BitmapGame_PcDos_ShowsPictures(string game, string name, Level9Bitmap.Kind kind, int minPictures)
     {
-        if (Level9TestSuiteTests.GameFile("Knight-Orc_DOS_EN/knight-orc/GAMEDAT1.DAT") is not { } path) return;
+        if (Level9TestSuiteTests.GameFile(game) is not { } path) return;
         var io = new MockIO();
         foreach (var c in (Environment.GetEnvironmentVariable("LEVEL9_CMDS") ?? "look;n;s").Split(';')) io.EnqueueLine(c);
         var pics = new List<byte[]>();
@@ -80,14 +83,14 @@ public sealed class Level9GraphicsTests
         if (Environment.GetEnvironmentVariable("LEVEL9_PICDIR") is { Length: > 0 } dir)
         {
             Directory.CreateDirectory(dir);
-            for (int i = 0; i < pics.Count; i++) File.WriteAllBytes(Path.Combine(dir, $"KnightOrc_{i}.png"), pics[i]);
-            File.WriteAllText(Path.Combine(dir, "KnightOrc.txt"), io.Output);
+            for (int i = 0; i < pics.Count; i++) File.WriteAllBytes(Path.Combine(dir, $"{name}_{i}.png"), pics[i]);
+            File.WriteAllText(Path.Combine(dir, $"{name}.txt"), io.Output);
         }
-        Assert.Equal(Level9Bitmap.Kind.Pc1, new Level9Bitmap(Path.GetDirectoryName(path)!).Type);
-        Assert.True(pics.Count >= 2, "title and room picture");
+        Assert.Equal(kind, new Level9Bitmap(Path.GetDirectoryName(path)!).Type);
+        Assert.True(pics.Count >= minPictures, $"{pics.Count} pictures");
         Assert.Equal(pics.Count, pics.Select(Convert.ToBase64String).Distinct().Count());   // a redrawn picture is not sent again
         var img = ImageDecoder.Decode(pics[0])!;
-        Assert.Equal((640, 400), (img.Width, img.Height));                                  // title picture 320x200
+        Assert.InRange(img.Width, 600, 640);                                                 // ~320 px wide, doubled
         Assert.True(img.Pixels.Chunk(4).Select(p => (p[0], p[1], p[2])).Distinct().Count() >= 4, "picture has too few colours");
     }
 

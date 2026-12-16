@@ -68,6 +68,12 @@ Magnetic Scrolls games in the terminal (room pictures inline as Sixel):
 |---|---|---|
 | ![The Pawn in the terminal](docs/screenshots/terminal-pawn.png) | ![Jinxter in the terminal](docs/screenshots/terminal-jinxter.png) | ![Wonderland in the terminal](docs/screenshots/terminal-wonderland.png) |
 
+Level 9 games in the terminal (bitmap pictures of the PC editions, line drawings of the 8-bit editions):
+
+| Gnome Ranger (PC) | Time and Magik (PC) | Red Moon (Spectrum) |
+|---|---|---|
+| ![Gnome Ranger in the terminal](docs/screenshots/terminal-gnomeranger.png) | ![Time and Magik in the terminal](docs/screenshots/terminal-timeandmagik.png) | ![Red Moon in the terminal](docs/screenshots/terminal-redmoon.png) |
+
 TADS 3 in the terminal (According to Cain: status line banner, side banner picture, chapter picture in the text):
 
 ![According to Cain in the terminal](docs/screenshots/terminal-cain.png)
