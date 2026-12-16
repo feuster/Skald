@@ -268,6 +268,7 @@ public static class ClientHtml
   <div id="ov-tools">
     <button class="hbtn" id="ov-settings-btn" title="Settings" onclick="$('settings-btn').click()">&#9881;</button>
     <button class="hbtn" id="ov-about-btn"    title="About Skald" onclick="$('about-btn').click()">&#9432;</button>
+    <button class="hbtn" id="ov-folder-btn"   title="Open GAME folder">&#128193;</button>
   </div>
   <img class="banner" src="/banner_animated.png" alt="Skald">
   <small id="ov-ver" style="color:var(--dim)"></small>
@@ -944,6 +945,15 @@ restartBtn.addEventListener('click',()=>{
   send({type:'command',action:'restart'});
 });
 settingsBtn.addEventListener('click',()=>showModal('settings-modal'));
+// GAME folder in the file manager of the server machine (refused for other machines); new games show up
+// when this window gets the focus back from the file manager
+let gameFolderOpened = false;
+$('ov-folder-btn').addEventListener('click', async () => {
+  const r = await fetch('/open-game-folder', {method:'POST'}).catch(() => null);
+  if (r && r.ok) gameFolderOpened = true;
+  else $('ov-msg').textContent = S.openGameFolderLocalOnly || 'The GAME folder can only be opened on the computer Skald runs on.';
+});
+window.addEventListener('focus', () => { if (gameFolderOpened && !curGame) loadGames(); });
 ovBtn.addEventListener('click',()=>startGame(ovSel.value));
 ovSel.addEventListener('change',()=>selectCard(ovSel.value));
 
@@ -1000,6 +1010,7 @@ function applyStrings(s) {
   if (s.play)     $('play-btn').textContent      = '\u25B6 ' + s.play;
   if (s.settings) $('settings-btn').title = $('ov-settings-btn').title = s.settings;
   if (s.about)    $('about-btn').title    = $('ov-about-btn').title    = s.about;
+  if (s.openGameFolder) $('ov-folder-btn').title = s.openGameFolder;
   if (s.save)     { $('save-btn').title = s.save;     $('save-btn').innerHTML = '&#128190; ' + s.save; }
   if (s.load)     { $('restore-btn').title = s.load;  $('restore-btn').innerHTML = '&#128194; ' + s.load; }
   if (s.restart)  $('restart-btn').title           = s.restart;

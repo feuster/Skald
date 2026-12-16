@@ -26,6 +26,14 @@ terminal's own settings affect how Skald looks:
 - **Saved games** are Skald's own format (`SAVE/<game>_<slot>.t3sav`) and cannot be loaded in other
   TADS interpreters.
 
+## Level 9 games
+
+- **Knight Orc and later (PC editions):** start the game from `gamedat1.dat`; keep `gamedat2.dat`, `gamedat3.dat`
+  and the picture files (`1.pic`, `2.pic`, ...) in the same folder. The game list shows the folder name.
+- **Pictures** appear in the text before the prompt; a picture the game draws again unchanged is not shown twice.
+  The whole title picture is shown, including the lettering that the Windows Level9 interpreter cuts off.
+- **Disk and tape images** (`.adf`, `.dsk`, `.d64`, `.cas`) are not read directly: copy the game files out first.
+
 ## Beyond Zork (Infocom, V5)
 
 - **Keys in menus and the character setup:** the game names its keys with arrow symbols

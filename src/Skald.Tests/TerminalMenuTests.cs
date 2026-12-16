@@ -221,6 +221,29 @@ public sealed class TerminalMenuTests : IDisposable
         else Assert.Equal([path], psi.ArgumentList);
     }
 
+    [Fact]
+    public async Task MainMenu_LoadGame_SelectionOpensGameFolderAndGoesBack()
+    {
+        var (app, _, dirs) = App("de");
+        Directory.CreateDirectory(dirs.GamePath);
+        File.WriteAllBytes(Path.Combine(dirs.GamePath, "zork1.z3"), new byte[64]);   // one game: the list is shown all the same
+        var started = new List<System.Diagnostics.ProcessStartInfo>();
+        var saved = TerminalApp.StartProcess;
+        TerminalApp.StartProcess = started.Add;          // no file manager window in tests
+        try
+        {
+            Choose(0);                                   // main menu: load game
+            Choose(0);                                   // [GAME-Ordner öffnen], zork1.z3, <- Zurück
+            Choose(2);                                   // list again: back to the main menu
+            Choose(3);                                   // quit
+            await app.RunAsync();
+        }
+        finally { TerminalApp.StartProcess = saved; }
+        Assert.Single(started);
+        Assert.Contains("GAME-Ordner", _con.Output);
+        Assert.DoesNotContain("wird geladen", _con.Output);
+    }
+
     [Theory]
     [InlineData(GraphicsMode.HalfBlock)]
     [InlineData(GraphicsMode.Sixel)]   // redirected output (test host, pipes): never Sixel bytes, ASCII logo instead
@@ -265,7 +288,7 @@ public sealed class TerminalMenuTests : IDisposable
         var bad = new byte[64]; bad[0] = 7;               // V7: not supported -> message, back to the menu
         File.WriteAllBytes(Path.Combine(dirs.GamePath, "a [r1].z5"), bad);
         File.WriteAllBytes(Path.Combine(dirs.GamePath, "b.z5"), bad);
-        Choose(0); Choose(0);                             // load game, "a [r1].z5"
+        Choose(0); Choose(1);                             // load game, "a [r1].z5" (below "[Open GAME folder]")
         _con.Input.PushCharacter('x');                    // "unsupported version": any key (no title picture without a PNG)
         Choose(3);
         await app.RunAsync();

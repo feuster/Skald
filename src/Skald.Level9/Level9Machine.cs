@@ -33,11 +33,22 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
         _io = io;
         _storyPath = storyPath;
         _savePath = savePath;
-        _gameId = Path.GetFileNameWithoutExtension(storyPath);
+        _gameId = GameName(storyPath);
         _l9 = new Level9Interpreter(this);
     }
 
-    public static bool IsLevel9File(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+    /// <summary>First part of the multi-part PC releases of the V4 games (gamedat1.dat, gamedat2.dat, ...).</summary>
+    public const string MultiPartFirstFile = "gamedat1.dat";
+
+    public static bool IsLevel9File(string path) =>
+        Extensions.Contains(Path.GetExtension(path).ToLowerInvariant())
+        || Path.GetFileName(path).Equals(MultiPartFirstFile, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Game name for titles and save slots: the folder name for gamedat1.dat (every such game has that file name).</summary>
+    public static string GameName(string path) =>
+        Path.GetFileName(path).Equals(MultiPartFirstFile, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(path))) ?? "gamedat"
+            : Path.GetFileNameWithoutExtension(path);
 
     public override byte Version => (byte)_l9.Version;
 
@@ -65,7 +76,7 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
     public override Result<bool> Step()
     {
         for (int i = 0; i < 20000 && !_lineRead; i++)
-            if (!_l9.RunGame()) { Flush(); return Result<bool>.Ok(false); }
+            if (!_l9.RunGame()) { FlushText(); return Result<bool>.Ok(false); }
         _lineRead = false;
         return Result<bool>.Ok(true);
     }
@@ -76,6 +87,7 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
     public override Result Restart()
     {
         _out.Clear();
+        _lastBitmap = null;   // the title picture shows again
         return _l9.LoadGame(_storyPath, PictureFile()) ? Result.Ok() : Result.Fail("restart failed");
     }
 
@@ -88,15 +100,22 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
         if (c == '\r')
         {
             if (afterInput) return;   // the host already ended the input line
-            Flush();
+            FlushText();
             _io.PrintLine();
             return;
         }
         _out.Append(c);
-        if (_out.Length >= 200) Flush();
+        if (_out.Length >= 200) FlushText();
     }
 
+    /// <summary>The interpreter flushes before it waits for input: the finished picture comes before the prompt.</summary>
     public void Flush()
+    {
+        ShowPicture();
+        FlushText();
+    }
+
+    void FlushText()
     {
         if (_out.Length == 0) return;
         _io.Print(_out.ToString());
@@ -112,7 +131,8 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
 
     public void Graphics(int mode)
     {
-        if (mode != 1 || OnPicture is null) { _canvas = null; return; }   // 2 = bitmaps: not yet
+        _bitmapMode = mode == 2 && OnPicture is not null;
+        if (mode != 1 || OnPicture is null) { _canvas = null; return; }
         var (w, h) = _l9.PictureSize;
         if (_canvas is null || _canvas.Width != w || _canvas.Height != h) _canvas = new LineCanvas(w, h);
     }
@@ -134,16 +154,40 @@ public sealed class Level9Machine : MachinePluginBase, ILevel9Host
         _picDirty = true;
     }
 
+    // ── bitmap pictures (V4 games): picture files next to the game data ──
+    Level9Bitmap? _bitmap;
+    bool _bitmapMode, _bitmapDirty;
+    byte[]? _lastBitmap;
+
+    public void ShowBitmap(int pic, int x, int y)
+    {
+        if (!_bitmapMode) return;
+        _bitmap ??= new Level9Bitmap(Path.GetDirectoryName(Path.GetFullPath(_storyPath)) ?? ".");
+        if (_bitmap.Decode(pic, x, y)) _bitmapDirty = true;
+    }
+
     /// <summary>Runs the drawing of the current picture to its end and shows it once (porting.txt: input routines call RunGraphics).</summary>
     void ShowPicture()
     {
-        if (_canvas is null) return;
-        for (int i = 0; i < 1_000_000 && _l9.RunGraphics(); i++) { }   // a broken picture must not hang the game
-        if (!_picDirty) return;
-        _picDirty = false;
+        byte[] png;
+        if (_bitmapDirty && _bitmap is { } b)
+        {
+            _bitmapDirty = false;
+            png = LineCanvas.Png(b.Pixels, b.Width, b.Height, b.Palette, Math.Max(1, 640 / b.Width));
+            if (_lastBitmap is not null && png.AsSpan().SequenceEqual(_lastBitmap)) return;   // V4 games redraw it every move
+            _lastBitmap = png;
+        }
+        else
+        {
+            if (_canvas is null) return;
+            for (int i = 0; i < 1_000_000 && _l9.RunGraphics(); i++) { }   // a broken picture must not hang the game
+            if (!_picDirty) return;
+            _picDirty = false;
+            png = _canvas.ToPng(Math.Max(1, 640 / _canvas.Width));
+        }
         var prompt = _out.ToString();   // the unfinished line (the prompt) follows the picture
         _out.Clear();
-        OnPicture?.Invoke(_canvas.ToPng(Math.Max(1, 640 / _canvas.Width)));
+        OnPicture?.Invoke(png);
         _out.Append(prompt);
     }
 

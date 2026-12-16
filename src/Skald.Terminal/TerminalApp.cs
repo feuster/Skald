@@ -430,18 +430,27 @@ public sealed class TerminalApp
                 return;
             }
         }
-        else if (storyFiles.Count == 1)
-        {
-            storyPath = storyFiles[0];
-        }
         else
         {
-            var name = AnsiConsole.Prompt(
-                new SelectionPrompt<string>()
-                    .Title(_loc.T("Dialog.SelectStoryFile"))
-                    .UseConverter(Markup.Escape)   // file names like "Zork [r88].z5" are not markup
-                    .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f))));
-            storyPath = Path.Combine(_dirs.GamePath, name);
+            // besides the games: open the GAME folder (to put more games there; the list is read again) and back to the menu
+            string openFolder = _loc.T("Game.OpenGameFolder"), back = _loc.T("Settings.Back");   // no story extension: never a file name
+            while (true)
+            {
+                var name = AnsiConsole.Prompt(
+                    new SelectionPrompt<string>()
+                        .Title(_loc.T("Dialog.SelectStoryFile"))
+                        .UseConverter(Markup.Escape)   // file names like "Zork [r88].z5" are not markup
+                        .AddChoices(storyFiles.Select(f => Path.GetRelativePath(_dirs.GamePath, f)).Prepend(openFolder).Append(back)));
+                if (name == back) return;
+                if (name == openFolder)
+                {
+                    OpenFolder(_dirs.GamePath);
+                    storyFiles = GameLibrary.FindStoryFiles(_dirs.GamePath);
+                    continue;
+                }
+                storyPath = Path.Combine(_dirs.GamePath, name);
+                break;
+            }
         }
 
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.Loading", Path.GetFileName(storyPath)))}[/]");
@@ -655,7 +664,7 @@ public sealed class TerminalApp
     public static MagneticGameInfo? GameInfo(string storyPath, byte[] data)
     {
         if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
-        if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Path.GetFileNameWithoutExtension(storyPath), "Level 9");
+        if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Skald.Level9.Level9Machine.GameName(storyPath), "Level 9");
         if (data.Length < 0x18 || data[0] is < 1 or > 8) return null;
         var serial  = System.Text.Encoding.ASCII.GetString(data, 0x12, 6);
         var release = data[2] << 8 | data[3];
@@ -885,7 +894,7 @@ public sealed class TerminalApp
     internal static Action<System.Diagnostics.ProcessStartInfo> StartProcess = psi => System.Diagnostics.Process.Start(psi)?.Dispose();
 
     /// <summary>Opens a folder in the system file manager; failures are ignored (headless, no xdg-open).</summary>
-    private static void OpenFolder(string path)
+    internal static void OpenFolder(string path)
     {
         try
         {

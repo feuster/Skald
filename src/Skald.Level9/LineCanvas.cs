@@ -71,16 +71,19 @@ public sealed class LineCanvas(int width, int height)
     }
 
     /// <summary>The picture as an 8-bit palette PNG, every pixel enlarged to scale x scale.</summary>
-    public byte[] ToPng(int scale)
+    public byte[] ToPng(int scale) => Png(Pixels, Width, Height, Palette.Select(i => Colours[i]).ToArray(), scale);
+
+    /// <summary>Palette pixels (index into <paramref name="palette"/>, at most 256 colours) as an 8-bit PNG, enlarged scale x scale.</summary>
+    public static byte[] Png(byte[] pixels, int width, int height, (byte R, byte G, byte B)[] palette, int scale)
     {
-        int w = Width * scale, h = Height * scale;
+        int w = width * scale, h = height * scale;
         var raw = new byte[(w + 1) * h];   // filter byte 0 before each row
         for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) raw[y * (w + 1) + 1 + x] = Pixels[(y / scale) * Width + x / scale];
+            for (int x = 0; x < w; x++) raw[y * (w + 1) + 1 + x] = pixels[(y / scale) * width + x / scale];
         var z = new MemoryStream();
         using (var zs = new ZLibStream(z, CompressionLevel.Fastest, true)) zs.Write(raw);
-        var plte = new byte[12];
-        for (int i = 0; i < 4; i++) (plte[i * 3], plte[i * 3 + 1], plte[i * 3 + 2]) = Colours[Palette[i]];
+        var plte = new byte[palette.Length * 3];
+        for (int i = 0; i < palette.Length; i++) (plte[i * 3], plte[i * 3 + 1], plte[i * 3 + 2]) = palette[i];
         var ihdr = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(ihdr, w);
         BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), h);

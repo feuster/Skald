@@ -16,6 +16,7 @@ public sealed class GameLibraryTests : IDisposable
             "zork1.z3", "zork1.z1", "notes.txt", "Starcross_Map.gif",
             "Infocom/ZorkZero.z6", "Infocom/ZorkZero.blb", "Infocom/trinity.Z4",
             "MagneticScrolls/pawnall/pawn.mag", "MagneticScrolls/pawnall/pawn.gfx", "MagneticScrolls/pawnall/pawn.png",
+            "Level9/ko/GAMEDAT1.DAT", "Level9/ko/GAMEDAT2.DAT", "Level9/ko/1.PIC",   // Level 9 PC multi-part game: only part 1 is a story
         })
         {
             var p = Path.Combine(_game, f);
@@ -31,7 +32,7 @@ public sealed class GameLibraryTests : IDisposable
     public void FindStoryFiles_SearchesSubfolders_IgnoresOtherFiles()
     {
         var rel = GameLibrary.FindStoryFiles(_game).Select(f => Path.GetRelativePath(_game, f).Replace('\\', '/')).ToList();
-        Assert.Equal(["Infocom/trinity.Z4", "Infocom/ZorkZero.z6", "MagneticScrolls/pawnall/pawn.mag", "zork1.z1", "zork1.z3"], rel);
+        Assert.Equal(["Infocom/trinity.Z4", "Infocom/ZorkZero.z6", "Level9/ko/GAMEDAT1.DAT", "MagneticScrolls/pawnall/pawn.mag", "zork1.z1", "zork1.z3"], rel);
     }
 
     [Fact]
@@ -42,18 +43,20 @@ public sealed class GameLibraryTests : IDisposable
     public void FindGameIds_RelativePathWithoutExtension_Distinct()
     {
         var ids = GameLibrary.FindGameIds(_game);
-        Assert.Equal(["Infocom/trinity", "Infocom/ZorkZero", "MagneticScrolls/pawnall/pawn", "zork1"], ids);
+        Assert.Equal(["Infocom/trinity", "Infocom/ZorkZero", "Level9/ko/GAMEDAT1", "MagneticScrolls/pawnall/pawn", "zork1"], ids);
     }
 
     [Theory]
     [InlineData("zork1", "zork1.z3")]                                  // z3 preferred over z1
     [InlineData("Infocom/ZorkZero", "Infocom/ZorkZero.z6")]
     [InlineData("MagneticScrolls/pawnall/pawn", "MagneticScrolls/pawnall/pawn.mag")]
+    [InlineData("Level9/ko/GAMEDAT1", "Level9/ko/GAMEDAT1.DAT")]
     public void ResolveStory_FindsFile(string id, string expected) =>
         Assert.Equal(Path.GetFullPath(Path.Combine(_game, expected)), GameLibrary.ResolveStory(_game, id));
 
     [Theory]
     [InlineData("missing")]
+    [InlineData("Level9/ko/GAMEDAT2")]                                 // later part of a multi-part game
     [InlineData("../secret")]                                          // path traversal
     [InlineData("Infocom/../../secret")]
     public void ResolveStory_MissingOrOutside_IsNull(string id) =>

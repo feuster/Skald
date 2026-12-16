@@ -10,8 +10,12 @@ public static class GameLibrary
     /// <summary>Story extensions, preferred first when several files share a base name (zork1.z1 + zork1.z3 -> z3).</summary>
     public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1", ".l9", ".sna"];
 
+    /// <summary>Story file without a story extension: first part of the Level 9 PC releases (same as Level9Machine.MultiPartFirstFile).</summary>
+    const string Level9MultiPart = "gamedat1.dat";
+
     public static bool IsStoryFile(string path) =>
-        StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+        StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant())
+        || Path.GetFileName(path).Equals(Level9MultiPart, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>All story files below <paramref name="gameDir"/>, sorted by relative path; empty when the folder is missing.</summary>
     public static IReadOnlyList<string> FindStoryFiles(string gameDir) =>
@@ -35,7 +39,10 @@ public static class GameLibrary
     {
         foreach (var ext in StoryExtensions)
             if (InsideGameDir(gameDir, gameId + ext) is { } p && File.Exists(p)) return p;
-        return null;
+        // gamedat1.dat: real file name, in any case (PC disks have GAMEDAT1.DAT)
+        return InsideGameDir(gameDir, gameId + ".dat") is { } d && Path.GetDirectoryName(d) is { } dir && Directory.Exists(dir)
+            ? Directory.EnumerateFiles(dir).FirstOrDefault(f => IsStoryFile(f) && string.Equals(f, d, StringComparison.OrdinalIgnoreCase))
+            : null;
     }
 
     /// <summary>Companion file (e.g. ".png" title picture) for a game id, or null when missing or outside GAME.</summary>

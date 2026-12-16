@@ -203,7 +203,9 @@ if (webMode)
             WsError:       loc.T("Web.WsError"),
             GamesLoadError: loc.T("Web.GamesLoadError"),
             GameLibrary:   loc.T("Web.GameLibrary"),
-            WebUiOpened:   loc.T("Web.WebUiOpened"));
+            WebUiOpened:   loc.T("Web.WebUiOpened"),
+            OpenGameFolder: loc.T("Game.OpenGameFolder").Trim('[', ']'),
+            OpenGameFolderLocalOnly: loc.T("Web.OpenGameFolderLocalOnly"));
         return Results.Json(s, AppJsonContext.Default.StringsResponse);
     });
 
@@ -257,6 +259,14 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         var story = GameLibrary.ResolveStory(dirs.GamePath, game);
         var info  = story is null ? null : TerminalApp.GameInfo(story, File.ReadAllBytes(story));
         return info is null ? Results.NotFound() : Results.Ok(new { title = info.Title, details = info.Details });
+    });
+
+    // Opens GAME in the file manager of the machine the server runs on: only for a browser on that machine
+    webApp.MapPost("/open-game-folder", (HttpContext c) =>
+    {
+        if (c.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip)) return Results.StatusCode(403);
+        TerminalApp.OpenFolder(dirs.GamePath);
+        return Results.Ok();
     });
 
     webApp.MapGet("/games", () =>

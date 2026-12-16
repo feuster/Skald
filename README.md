@@ -41,6 +41,8 @@ deserve to be heard again.
 - Plays the Magnetic Scrolls adventures (The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth,
   Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
 - Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
+- Plays Level 9 adventures (A-code v1-v4, from Colossal Adventure to Knight Orc and later) with their line-drawn
+  and bitmap pictures
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
 - Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
   (or coloured half-blocks on request), in the browser on a canvas
@@ -158,11 +160,13 @@ so Skald recognises it by the file extension:
 |---|---|
 | `<name>.l9` | game data, renamed (e.g. `gamedata.dat` of the Amiga/ST/PC editions, the BBC/C64 data files) |
 | `<name>.sna` | ZX Spectrum snapshot containing the game |
+| `gamedat1.dat` | first part of the PC editions of the V4 games (Knight Orc and later; the folder name is the game name) |
 
 Tested with the scripts of the Level9 test suite (Colossal Adventure, Adventure Quest, Dungeon Adventure, Lords of Time, Snowball, Return to Eden).
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.l9sav`.
 - **Pictures:** line drawings (picture file next to the game data as `<name>.pic`, e.g. `picture.dat` of the Amiga editions), in the terminal via Sixel, in the browser as images. Tested with Jewels of Darkness (Amiga) and Silicon Dreams (Amstrad CPC), whose files were taken from the disk images.
-- **Not yet:** bitmap pictures (Knight Orc and later), games split over several files, disk/tape images directly (`.adf`, `.dsk`, `.d64`, `.cas`: extract the files first).
+- **Bitmap pictures** of the V4 games (Knight Orc and later): picture files next to the game data as on the disks (PC `1.pic`, `2.pic` ..., Amiga/ST/Mac files without extension, C64/BBC `picN`, CPC `allpics.pic`, ST `N.squ`); a picture the game draws again unchanged is not shown twice. Tested with Knight Orc (PC); the other formats are ported from Level9 but untested.
+- **Not yet:** switching to the next part of a game split over several files is untested, disk/tape images directly (`.adf`, `.dsk`, `.d64`, `.cas`: extract the files first).
 
 ## Installation
 - **Windows:** MSI installer (installs to `C:\Program Files\Skald\`, with Start menu and desktop
@@ -188,20 +192,20 @@ games are therefore in the install folder, saved games and settings per user in 
 | `SAVE` | Saved games (`<game>_<slot>.qzl`, Magnetic Scrolls `<game>_<name>.msav`, TADS 3 `<game>_<slot>.t3sav`, Level 9 `<game>_<slot>.l9sav`) and TADS 3 settings (`tads-settings.txt`) |
 | `DATA` | `config.json` and other settings |
 
-Skald does not ship any games. Copy the story files you own into `GAME`.
+Skald does not ship any games. Copy the story files you own into `GAME`. To open the folder from Skald: in the terminal game selection choose `[Open GAME folder]` (first entry of the list; the last one, `<- Back`, returns to the main menu), in the browser game selection click the folder button at the top right (only from a browser on the computer Skald runs on; new games appear when you return to the browser window).
 
 ### Providing games
 
 Put each game into `GAME`, either directly or in any subfolder (Skald searches all subfolders, for
-Infocom/Inform and Magnetic Scrolls games alike). Companion files must sit next to the story file
-and share its name:
+all supported engines alike). Companion files must sit next to the story file and share its name:
 
 | File | Purpose |
 |---|---|
-| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3` | the story file (required) |
+| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3`, `<name>.l9`, `<name>.sna`, `gamedat1.dat` | the story file (required; Level 9 details: [Level 9](#level-9)) |
 | `<name>.blb` | Z-Machine pictures and sounds (V6 games need it for pictures) |
 | `<name>.gfx`, `.hnt`, `.snd` | Magnetic Scrolls pictures, hints, music |
 | `<name>.3r0` … `.3r9` | TADS 3 external resources (only if the game has them) |
+| `<name>.pic`, `1.pic` … | Level 9 line-drawn pictures (same name) or bitmap pictures of the V4 games (file names as on the disks) |
 | `<name>.png` | optional title picture (PNG only; other formats such as `.jpg` or `.gif` are ignored): shown before the game starts in the terminal (Sixel) and in the web game selection, together with the game title and release |
 
 Example layout:

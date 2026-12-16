@@ -8,9 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 ## [1.5.0] — unreleased
 
 ### Added
-- Level 9 games (A-code v1-v4: game data `.l9`, Spectrum snapshots `.sna`) with line-drawn pictures (`<name>.pic`; terminal Sixel, browser image), bitmap pictures not yet: terminal and web, SAVE/RESTORE through the slot dialogs (`SAVE/<game>_<slot>.l9sav`); new GPL-2.0-or-later module `Skald.Level9` (port of the Level9 5.3 interpreter); tests play the scripts of the Level9 test suite against its reference transcripts
+- Level 9 games (A-code v1-v4: game data `.l9`, Spectrum snapshots `.sna`) with line-drawn pictures (`<name>.pic`; terminal Sixel, browser image) and the bitmap pictures of the V4 games (port of Level9 `bitmap.c`, all formats; PC editions start from `gamedat1.dat`): terminal and web, SAVE/RESTORE through the slot dialogs (`SAVE/<game>_<slot>.l9sav`); new GPL-2.0-or-later module `Skald.Level9` (port of the Level9 5.3 interpreter); tests play the scripts of the Level9 test suite against its reference transcripts
+- Open the GAME folder from the game selection: terminal entry `[Open GAME folder]`, browser folder button (only for a browser on the server machine); the terminal game selection also has `<- Back` to the main menu and is shown even for a single game
+
+### Fixed
+- Level 9 pictures in the browser came after the prompt instead of before it
 
 ### Changed
+- Header line of the terminal menu, the `--web` start output and the web status line lists all engines (Z-Machine, Magnetic Scrolls, TADS 3, Level 9)
 - Version number only in the `VERSION` file: the build reads it (assembly and file version), as do `build.ps1`, `installer/build-msi.ps1` and CI
 
 ## [1.4.0] — 2026-12-16
