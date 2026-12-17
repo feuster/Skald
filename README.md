@@ -12,23 +12,25 @@
 Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3 and Level 9.
 
 ## Contents
-- [About](#about)
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Supported game formats](#supported-game-formats)
-  - [Z-Machine (Infocom, Inform)](#z-machine-infocom-inform)
-  - [Magnetic Scrolls](#magnetic-scrolls)
-  - [TADS 3](#tads-3)
-  - [Level 9](#level-9)
-- [Installation](#installation)
-- [Folders](#folders)
-  - [Providing games](#providing-games)
-- [Terminal](#terminal)
-- [Web interface](#web-interface)
-- [Usage](#usage)
-- [Third-party licenses](#third-party-licenses)
-- [License](#license)
-- [Note on the use of AI (voluntary)](#note-on-the-use-of-ai-voluntary)
+- [Skald](#skald)
+  - [Contents](#contents)
+  - [About](#about)
+  - [Features](#features)
+  - [Screenshots](#screenshots)
+  - [Supported game formats](#supported-game-formats)
+    - [Z-Machine (Infocom, Inform)](#z-machine-infocom-inform)
+    - [Magnetic Scrolls](#magnetic-scrolls)
+    - [TADS 3](#tads-3)
+    - [Level 9](#level-9)
+  - [Installation](#installation)
+  - [Folders](#folders)
+    - [Providing games](#providing-games)
+  - [Terminal](#terminal)
+  - [Web interface](#web-interface)
+  - [Usage](#usage)
+  - [Third-party licenses](#third-party-licenses)
+  - [License](#license)
+  - [Note on the use of AI (voluntary)](#note-on-the-use-of-ai-voluntary)
 
 ## About
 In the Viking Age, a skald was a court poet and storyteller who kept sagas, heroic deeds, and history alive through oral
@@ -47,7 +49,7 @@ deserve to be heard again.
 - Graphical V6 games (Zork Zero, Arthur, Shogun, Journey) with pictures: in the terminal via Sixel
   (or coloured half-blocks on request), in the browser on a canvas
 - Sound effects from Blorb resource files (e.g. The Lurking Horror)
-- Save/restore in the standard Quetzal format, compatible with Frotz; undo
+- Save/restore in the standard Quetzal format for Infocom/Inform games, compatible with Frotz; undo
 - Pixel-art picture scalers, colour themes, English and German UI
 
 ## Screenshots
