@@ -124,6 +124,8 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     public void OpenWebUi(int port, string path) => SendMessage(new WebUiMessage(port, path)).GetAwaiter().GetResult();
 
     /// <summary>TADS link: text the client makes clickable; a click sends <paramref name="href"/> as input.</summary>
+    public bool LinksClickable => true;
+
     public virtual void PrintLink(string text, string href)
     {
         if (_window == 1 && _upperRows > 0) { UpperPut(text); return; }

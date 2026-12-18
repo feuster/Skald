@@ -27,7 +27,11 @@ public sealed class MockIO : IGraphicIO
     public void EnqueueLine(string line) => _inputLines.Enqueue(line);
     public void EnqueueChar(char c)      => _inputChars.Enqueue(c);
 
-    public void Print(string text)                     => PrintedLines.Add(text);
+    public bool LinksClickable { get; set; }
+    public List<(string Text, string Href)> Links { get; } = new();
+    public void PrintLink(string text, string href) { Links.Add((text, href)); Print(text); }
+    public List<(string Text, ZColor Fg, ZColor Bg)> ColouredRuns { get; } = new();
+    public void Print(string text)                     { PrintedLines.Add(text); ColouredRuns.Add((text, LastFg, LastBg)); }
     public void PrintLine()                            => PrintedLines.Add("\n");
     public void SetTextStyle(TextStyle style)          { }
     public ZColor LastFg { get; private set; } = ZColor.Default;

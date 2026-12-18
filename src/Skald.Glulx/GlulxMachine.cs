@@ -1,5 +1,6 @@
 using Skald.CPU;
 using Skald.IO;
+using Skald.Sound;
 
 namespace Skald.Glulx;
 
@@ -17,6 +18,13 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
     /// <summary>Restore dialog: existing slot names in, chosen name out (null = cancel). Unset: the game's prompt as a text line.</summary>
     public Func<IReadOnlyList<string>, string?>? OnRestorePrompt { get; set; }
 
+    /// <summary>A picture to show in the text flow: PNG or JPEG bytes (pictures of the game's Blorb drawn in the text window, and the
+    /// current contents of a graphics window as PNG). Unset: the game is told that it has no graphics.</summary>
+    public Action<byte[]>? OnPicture { get; set; }
+
+    /// <summary>Called with every Glk selector and its arguments (diagnostics).</summary>
+    public Action<uint, uint[]>? Trace { get; set; }
+
     public override byte Version => 3;   // screen model of a V3 story: status line on top, text below
 
     /// <summary>Saved-game slot names of this game (SAVE\&lt;game&gt;_&lt;slot&gt;.glksav), newest first.</summary>
@@ -26,12 +34,43 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
                 .Select(f => Path.GetFileNameWithoutExtension(f.Name)[(_gameId.Length + 1)..]).ToList()
             : [];
 
+    /// <summary>A sound of the game's Blorb to play on a Glk sound channel (<see cref="GlkSoundCommand.Data"/> null = stop). Unset: the game is told that it has no sound.</summary>
+    public Action<GlkSoundCommand>? OnSound { get; set; }
+
+    /// <summary>Length in seconds of a sound resource (for the end-of-sound notification event); null = unknown.</summary>
+    public Func<byte[], double?>? SoundLength { get; set; }
+
+    // the stored resource keeps its 8-byte chunk header, except AIFF (a FORM chunk is the file itself)
+    byte[]? SoundData(uint number) =>
+        _blorb?.TryGetSound((int)number) is { IsOk: true } r ? r.Value![0] == (byte)'F' && r.Value[1] == (byte)'O' ? r.Value : r.Value![8..] : null;
+
+    readonly Dictionary<uint, GlkImage?> _images = [];
+
+    GlkImage? LoadImage(uint number)
+    {
+        if (_images.TryGetValue(number, out var cached)) return cached;
+        GlkImage? img = null;
+        if (_blorb?.TryGetPicture((int)number) is { IsOk: true } p && p.Value![8..] is var data && ImageDecoder.Decode(data) is { } px)
+            img = new GlkImage(data, px.Width, px.Height, px.Pixels);   // the stored resource keeps its 8-byte chunk header
+        return _images[number] = img;
+    }
+
+    BlorbResourceMap? _blorb;
+
     public override Result Boot(byte[] storyData)
     {
+        if (Skald.Config.GameLibrary.IsBlorbStory(storyPath) && BlorbResourceMap.Load(storyPath) is { IsOk: true } map) _blorb = map.Value;
         if (!GlulxVm.IsAcceptedImage(storyData)) return Result.Fail("not a Glulx game image (or a Glulx version this interpreter does not run)");
         Directory.CreateDirectory(fileDir);
         _host = new GlkHost(io, fileDir)
         {
+            Trace = Trace,
+            SoundSource = OnSound is not null && _blorb is not null ? SoundData : null,
+            OnSound = OnSound,
+            SoundLength = SoundLength,
+            ImageSource = OnPicture is not null && _blorb is not null ? LoadImage : null,
+            OnImage = data => OnPicture?.Invoke(data),
+            OnCanvas = (rgba, w, h) => OnPicture?.Invoke(Png(rgba, w, h)),
             SaveSlotPath = (restore, prompt) =>
             {
                 var dialog = restore ? OnRestorePrompt : OnSavePrompt;
@@ -55,6 +94,43 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
         _host.Flush();
         _host.CloseAll();
         return Result<bool>.Ok(false);
+    }
+
+    /// <summary>Minimal PNG writer: 8-bit RGBA, no filtering.</summary>
+    internal static byte[] Png(byte[] rgba, int w, int h)
+    {
+        var raw = new byte[h * (w * 4 + 1)];
+        for (var y = 0; y < h; y++) Buffer.BlockCopy(rgba, y * w * 4, raw, y * (w * 4 + 1) + 1, w * 4);
+        using var z = new MemoryStream();
+        using (var d = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.Fastest, true)) d.Write(raw);
+        using var o = new MemoryStream();
+        o.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10]);
+        void Chunk(string type, byte[] data)
+        {
+            var len = new byte[4]; System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(len, data.Length);
+            o.Write(len);
+            var td = System.Text.Encoding.ASCII.GetBytes(type).Concat(data).ToArray();
+            o.Write(td);
+            var crc = new byte[4]; System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(crc, Crc32(td));
+            o.Write(crc);
+        }
+        var ihdr = new byte[13];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr, w);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), h);
+        ihdr[8] = 8; ihdr[9] = 6;
+        Chunk("IHDR", ihdr); Chunk("IDAT", z.ToArray()); Chunk("IEND", []);
+        return o.ToArray();
+    }
+
+    static uint Crc32(byte[] data)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in data)
+        {
+            crc ^= b;
+            for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? crc >> 1 ^ 0xEDB88320u : crc >> 1;
+        }
+        return ~crc;
     }
 
     public override Result<MachineSnapshot> CaptureSnapshot() => Result<MachineSnapshot>.Fail("Glulx: saving goes through the game's own save command");

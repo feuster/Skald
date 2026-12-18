@@ -219,6 +219,20 @@ public sealed class BlorbResourceMap
         catch (IOException) { return null; }
     }
 
+    /// <summary>Title, author, headline and description of the iFiction record (IFmd) of a Blorb file; null when there is none.</summary>
+    public sealed record IfMeta(string? Title, string? Author, string? Headline, string? Description);
+
+    public static IfMeta? ReadMeta(string path)
+    {
+        if (!path.EndsWith("blorb", StringComparison.OrdinalIgnoreCase) || Load(path) is not { IsOk: true } map || map.Value!.Metadata is not { } xml) return null;
+        string? Tag(string name)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(xml, $@"<{name}>(.*?)</{name}>", System.Text.RegularExpressions.RegexOptions.Singleline);
+            return m.Success ? System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, "<[^>]+>", " ")).Trim() : null;
+        }
+        return new IfMeta(Tag("title"), Tag("author"), Tag("headline"), Tag("description"));
+    }
+
     public static Result<BlorbResourceMap> Load(string path)
     {
         if (!File.Exists(path))

@@ -684,6 +684,12 @@ public sealed class TerminalApp
     {
         if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Skald.Level9.Level9Machine.GameName(storyPath), "Level 9");
+        if (BlorbResourceMap.IsGlulx(data))   // Glulx: the iFiction record of the Blorb file
+        {
+            var meta = BlorbResourceMap.ReadMeta(storyPath);
+            var details = string.Join(" · ", new[] { meta?.Author, meta?.Headline ?? meta?.Description, "Glulx" }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            return new(meta?.Title ?? Path.GetFileNameWithoutExtension(storyPath), details);
+        }
         if (data.Length < 0x18 || data[0] is < 1 or > 8) return null;
         var serial  = System.Text.Encoding.ASCII.GetString(data, 0x12, 6);
         var release = data[2] << 8 | data[3];
@@ -841,6 +847,19 @@ public sealed class TerminalApp
     }
 
     /// <summary>TADS 3 (.t3): text through TerminalIO with a status line; the game's own files go to SAVE.</summary>
+    /// <summary>A picture in the text flow as Sixel: at most the text width and half the screen height, then a line break.</summary>
+    private void WriteInlinePicture(TerminalIO io, byte[] data, bool center)
+    {
+        if (ImageDecoder.Decode(data) is not { } img) return;
+        // shortcut: cell size assumed 10x20 px; at most the text width (from the cursor, which sits at the left margin) and half the screen height
+        var cols = Math.Max(10, io.ScreenWidth - Console.CursorLeft - 2);
+        img = ImageDecoder.Fit(img, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+        var indent = center || _config.Graphics.CenterPictures ? (cols * 10 - img.Width) / 20 : 0;
+        if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
+        Console.Out.Write(SixelEncoder.Encode(img));
+        Console.Out.WriteLine();
+    }
+
     private async Task PlayGlulxAsync(string storyPath, byte[] storyData, TerminalIO io)
     {
         io.StoryVersion = 3;
@@ -849,6 +868,18 @@ public sealed class TerminalApp
         DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.glksav"));
         gm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
         gm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
+        if (sixel && !Console.IsOutputRedirected) gm.OnPicture = data => WriteInlinePicture(io, data, false);
+        using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
+        if (sound is not null)
+        {
+            gm.SoundLength = LayeredSoundPlayer.Length;
+            gm.OnSound = c =>
+            {
+                if (c.Data is null) sound.Stop($"glk{c.Channel}", 0);
+                else sound.Play($"glk{c.Channel}", c.Data, c.Repeats, c.Volume);
+            };
+        }
         var boot = gm.Boot(storyData);
         if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
         AnsiConsole.Clear();
@@ -871,17 +902,7 @@ public sealed class TerminalApp
         var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
         io.CellPictures = sixel && !Console.IsOutputRedirected;
         if (io.CellPictures)
-            tm.OnPicture = (data, _, center) =>
-            {
-                if (ImageDecoder.Decode(data) is not { } img) return;
-                // shortcut: cell size assumed 10x20 px; at most the text width (from the cursor, which sits at the left margin) and half the screen height
-                var cols = Math.Max(10, io.ScreenWidth - Console.CursorLeft - 2);
-                img = ImageDecoder.Fit(img, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
-                var indent = center || _config.Graphics.CenterPictures ? (cols * 10 - img.Width) / 20 : 0;
-                if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
-                Console.Out.Write(SixelEncoder.Encode(img));
-                Console.Out.WriteLine();
-            };
+            tm.OnPicture = (data, _, center) => WriteInlinePicture(io, data, center);
         using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
         if (sound is not null)
             tm.OnSound = s =>
@@ -1536,6 +1557,7 @@ public class TerminalIO : IZMachineIO
                     _lowerSavedRow = -1;
                 }
                 catch { }
+                _column = 0;   // the cursor is back at the top left: text after the erase must not wrap at the old column (Blue Lacuna menu)
                 break;
             case 1:
                 try

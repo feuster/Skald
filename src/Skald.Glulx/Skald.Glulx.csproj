@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Independent Glulx VM written from the published Glulx specification (docs/Glulx-Spec.md, version 3.1.3).
+  <!-- Independent Glulx VM written (Skald.Sound only for the Blorb pictures of the GlulxMachine adapter) from the published Glulx specification (docs/Glulx-Spec.md, version 3.1.3).
        Contains no code of other interpreters. MIT like the rest of Skald. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skald.Core\Skald.Core.csproj" />
+    <ProjectReference Include="..\Skald.Sound\Skald.Sound.csproj" />
     <InternalsVisibleTo Include="Skald.Tests" />
   </ItemGroup>
 </Project>

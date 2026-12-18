@@ -283,6 +283,24 @@ public sealed class TerminalMenuTests : IDisposable
         Assert.Equal(2, raw.ToString().Count(c => c == '\n'));   // auto break + the one after "next" (was 3: blank line)
     }
 
+    [Fact]
+    public void EraseWindow0_ResetsTheColumn_SoTheNextTextDoesNotWrapEarly()
+    {
+        var io = new FixedWidthIO();
+        var stdout = Console.Out;
+        using var raw = new StringWriter();
+        Console.SetOut(raw);
+        try
+        {
+            io.Print(new string('x', 30));                     // the last line of the old page has no line break
+            io.EraseWindow(0);
+            io.Print("aaaa bbbb cccc dddd eeee");              // 24 characters fit the 40 columns from column 0
+            io.PrintLine();
+        }
+        finally { Console.SetOut(stdout); }
+        Assert.Equal(1, raw.ToString().Count(c => c == '\n'));   // only the final break (was 2: wrapped at the stale column 30)
+    }
+
     private sealed class FixedWidthIO : TerminalIO { public override int ScreenWidth => 40; }   // test host has no console
 
     [Fact]

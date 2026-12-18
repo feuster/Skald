@@ -23,7 +23,12 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
         return null;
     }
 
-    static async Task<string?> Play(string game, string[] commands, string keys = "")
+    /// <summary>Glk selectors called during the last <see cref="Play"/> with their counts (diagnosis: which Glk features a game uses).</summary>
+    static readonly Dictionary<uint, int> Sels = [];
+    static readonly HashSet<string> Hints = [];
+    static List<string>? Log;
+
+    static async Task<string?> Play(string game, string[] commands, string keys = "", List<byte[]>? pictures = null)
     {
         if (Game(game) is not { } path) return null;
         var io = new MockIO { EndWhenInputEmpty = true };
@@ -31,10 +36,11 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
         foreach (var k in keys) io.EnqueueChar(k);
         var old = Environment.GetEnvironmentVariable("SKALD_RANDOM_SEED");
         Environment.SetEnvironmentVariable("SKALD_RANDOM_SEED", "1");
+        Sels.Clear(); Hints.Clear();
         var dir = Directory.CreateTempSubdirectory("skald-gx");
         try
         {
-            var m = new GlulxMachine(io, path, dir.FullName);
+            var m = new GlulxMachine(io, path, dir.FullName) { Trace = (sel, a) => { Sels[sel] = Sels.GetValueOrDefault(sel) + 1; if (sel == 0xB0) Hints.Add($"{a[0]},{a[1]},{a[2]}={a[3]:X}"); if (Log is not null && sel is 0x23 or 0x24 or 0x25 or 0x26 or 0x2A or 0x2B or 0xD0 or 0xD2 or 0xC0 && Log.Count < 600) Log.Add($"{sel:X}({string.Join(",", a.Select(x => x.ToString("X")))})"); }, OnPicture = pictures is null ? null : pictures.Add };
             Assert.True(m.Boot(BlorbResourceMap.ExtractStory(File.ReadAllBytes(path))!).IsOk);
             var run = Task.Run(m.Step);
             Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromMinutes(4))) == run, "did not come back:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
@@ -70,6 +76,16 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task CounterfeitMonkey_DrawsItsMapInAGraphicsWindow()
+    {
+        List<byte[]> pictures = [];
+        if (await Play("CounterfeitMonkey-11.gblorb", Commands("CounterfeitMonkey_Commands.txt"), " ", pictures) is null) return;
+        Assert.NotEmpty(pictures);
+        Assert.All(pictures, p => Assert.True(p is [0x89, (byte)'P', ..] or [0xFF, 0xD8, ..]));
+        Assert.NotNull(Skald.Sound.ImageDecoder.Decode(pictures[^1]));
+    }
+
+    [Fact]
     public async Task BlueLacuna_PrologueChoicesLeadToChapterOne()
     {
         if (await Play("BlueLacuna.gblorb", Commands("BlueLacuna_Commands.txt"), "n") is not { } t) return;
@@ -83,8 +99,12 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
     {
         if (Environment.GetEnvironmentVariable("GLULX_GAME") is not { } g) return;
         var cmds = Environment.GetEnvironmentVariable("GLULX_CMDS") is { } f ? File.ReadAllLines(f).Where(l => !l.StartsWith('#')).ToArray() : [];
+        if (Environment.GetEnvironmentVariable("GLULX_TRACE") is not null) Log = [];
         var text = await Play(g, cmds, Environment.GetEnvironmentVariable("GLULX_KEYS") ?? "");
         if (Environment.GetEnvironmentVariable("GLULX_OUT") is { } o && text is not null) File.WriteAllText(o, text);
         output.WriteLine(text ?? "(game missing)");
+        if (Log is not null) output.WriteLine("Glk log: " + string.Join(" ", Log));
+        output.WriteLine("Style hints (wintype,style,hint=val): " + string.Join(" ", Hints));
+        output.WriteLine("Glk selectors: " + string.Join(" ", Sels.OrderBy(k => k.Key).Select(k => $"{k.Key:X}x{k.Value}")));
     }
 }

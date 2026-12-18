@@ -145,12 +145,16 @@ Glulx games (`.ulx`, or `.gblorb` Blorb files with a Glulx story, the usual Info
 virtual machine with a Glk layer (Glulx 3.1.3, Glk 0.7.6; written from the published specifications, MIT).
 
 - **Screen:** buffer windows are the text area, the first text grid window (status line, menus) is drawn at the top.
-  The cover picture of a `.gblorb` is shown on the game card and before the start in the terminal.
+  The cover picture of a `.gblorb` is shown on the game card and before the start in the terminal, with title, author and
+  headline from the Blorb's iFiction record. Pictures of the game (graphics windows, e.g. the map of Counterfeit Monkey,
+  and pictures in the text) are shown in the text flow before the prompt: Sixel in the terminal, an image in the web client.
 - **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.glksav`.
   UNDO and RESTART are the game's own; the web restart button types RESTART.
 - **Tested:** Glulxercise (all 62 tests pass), Blue Lacuna, Counterfeit Monkey, Superluminal Vagrant Twin.
-- **Not yet:** graphics and sound windows (pictures and sounds inside the game), hyperlinks, timers during line input,
-  more than one text buffer window.
+- **Colours, sound, links:** text and background colours set by the game (Blue Lacuna) are shown; sound channels play the
+  Blorb sounds (not yet tried with a real game); hyperlinks are clickable in the web client only.
+- **Not yet:** mouse input, text grid windows beside or below the text (they appear as a block at the top), text flowing
+  around pictures; further text buffer windows are shown as plain scrolling text blocks.
 
 ### TADS 3
 

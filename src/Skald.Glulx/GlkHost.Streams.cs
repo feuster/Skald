@@ -55,6 +55,7 @@ public sealed partial class GlkHost
     public void CloseAll()
     {
         foreach (var s in streams.Values) s.File?.Dispose();
+        foreach (var c in channels.Values.ToList()) StopChannel(c);
     }
 
     void SetPosition(GlkStream? s, int pos, uint mode)

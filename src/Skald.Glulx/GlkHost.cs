@@ -126,10 +126,32 @@ public sealed partial class GlkHost : IGlkHost
             case 0xD4: case 0xD5: return 0;                                  // mouse
             case 0xD6: SetTimer(a[0]); return 0;
 
-            case 0xE0: case 0xE1: case 0xE2: case 0xEC: return 0;            // images (not offered)
-            case 0xE8: case 0xE9: case 0xEA: case 0xEB: return 0;            // flow break, erase/fill rect, background colour
-            case >= 0xF0 and <= 0xFF: return 0;                              // sound channels (not offered)
-            case 0x100: case 0x101: case 0x102: case 0x103: return 0;        // hyperlinks (not offered)
+            case 0xE0: return ImageInfo(a[0], a[1], a[2]);
+            case 0xE1: return DrawImage(Win(a[0]), a[1], (int)a[2], (int)a[3], 0, 0);
+            case 0xE2: return DrawImage(Win(a[0]), a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
+            case 0xEC: return DrawImageExt(Win(a[0]), a[1], (int)a[2], (int)a[3], a[4], a[5], a[6], a[7]);
+            case 0xE8: return 0;                                             // flow break: images are not wrapped by text here
+            case 0xE9: if (Win(a[0]) is { Type: 5 } ew5) FillRect(ew5, ew5.Background, (int)a[1], (int)a[2], (int)a[3], (int)a[4]); return 0;
+            case 0xEA: FillRect(Win(a[0]), a[1] & 0xFFFFFF, (int)a[2], (int)a[3], (int)a[4], (int)a[5]); return 0;
+            case 0xEB: SetBackground(Win(a[0]), a[1]); return 0;
+            case 0xF0: return IterateChannel(a[0], a[1]);
+            case 0xF1: return Chan(a[0])?.Rock ?? 0;
+            case 0xF2: return NewChannel(a[0], 0x10000);
+            case 0xF3: DestroyChannel(a[0]); return 0;
+            case 0xF4: return NewChannel(a[0], a[1]);
+            case 0xF7:                                                       // play_multi: channels at a[0], sounds at a[2]
+                { uint ok = 0; for (uint i = 0; i < a[1] && i < a[3]; i++) ok += PlaySound(Chan(vm.ReadWord(a[0] + 4 * i)), vm.ReadWord(a[2] + 4 * i), 1, a[4]); return ok; }
+            case 0xF8: return PlaySound(Chan(a[0]), a[1], 1, 0);
+            case 0xF9: return PlaySound(Chan(a[0]), a[1], a[2], a[3]);
+            case 0xFA: if (Chan(a[0]) is { } sc) StopChannel(sc); return 0;
+            case 0xFB: case 0xFD: SetChannelVolume(Chan(a[0]), a[1]); return 0;
+            case 0xFC: return 0;                                             // sound_load_hint
+            case 0xFE: if (Chan(a[0]) is { } pc) pc.Paused = true; return 0;
+            case 0xFF: if (Chan(a[0]) is { } uc) { uc.Paused = false; if (uc.Sound != 0 && SoundSource?.Invoke(uc.Sound) is { } ud) OnSound?.Invoke(new GlkSoundCommand(uc.Id, uc.Sound, ud, 1, uc.Volume)); } return 0;
+            case 0x100: if (current is { } cur) cur.Link = a[0]; return 0;
+            case 0x101: if (Str(a[0]) is { } ls) ls.Link = a[1]; return 0;
+            case 0x102: if (Win(a[0]) is { Type: 3 } lw) lw.LinkReq = true; return 0;
+            case 0x103: if (Win(a[0]) is { } lc) lc.LinkReq = false; return 0;
 
             case 0x120: return CaseBuffer(a[0], a[1], a[2], 0);
             case 0x121: return CaseBuffer(a[0], a[1], a[2], 1);
@@ -171,10 +193,16 @@ public sealed partial class GlkHost : IGlkHost
                 if (arr != 0 && arr != Max && arrLen > 0) vm.WriteWord(arr, 1);
                 return 0;
             case 5: return 1;                                                 // timer
+            case 6: return Graphics ? 1u : 0;                                 // graphics
+            case 7 or 24: return Graphics && val is 3 or 5 ? 1u : 0;          // images (and scaled images) in text buffer and graphics windows
+            case 14: return Graphics ? 1u : 0;                                // image transparency
+            case 11: return io.LinksClickable ? 1u : 0;                       // hyperlinks (clickable in the web client)
+            case 12: return io.LinksClickable && val == 3 ? 1u : 0;           // hyperlink input in text buffer windows
+            case 8 or 9 or 10 or 13 or 21: return SoundOn ? 1u : 0;           // sound, volume, notify, music (MOD/song), sound2
             case 15: return 1;                                                // unicode
             case 17: return 1;                                                // line input echo
             case 20: return 1;                                                // date and time
-            default: return 0;                                                // mouse, graphics, sound, hyperlinks, ...
+            default: return 0;                                                // mouse, sound, hyperlinks, ...
         }
     }
 
@@ -187,7 +215,7 @@ public sealed partial class GlkHost : IGlkHost
 
     void StyleHint(uint wintype, uint style, uint hint, uint val)
     {
-        if (hint is 4 or 5 or 6 or 9) hints[(wintype, style, hint)] = (int)val;
+        if (hint is 4 or 5 or 6 or 7 or 8 or 9) hints[(wintype, style, hint)] = (int)val;
     }
 
     /// <summary>Glk style number of a window type to the text attributes the host has.</summary>
@@ -209,7 +237,16 @@ public sealed partial class GlkHost : IGlkHost
         return t;
     }
 
-    uint DistinguishStyles(uint wintype, uint s1, uint s2) => Look(wintype, s1) != Look(wintype, s2) ? 1u : 0;
+    /// <summary>Text and background colour hints (TextColor 7, BackColor 8, 0xRRGGBB) of a style; Default when the game set none.</summary>
+    (ZColor Fg, ZColor Bg) Colours(uint wintype, uint style)
+    {
+        static ZColor Rgb(int v) => ZColor.FromHex($"#{v & 0xFFFFFF:x6}");
+        return (hints.TryGetValue((wintype, style, 7), out var fg) ? Rgb(fg) : ZColor.Default,
+                hints.TryGetValue((wintype, style, 8), out var bg) ? Rgb(bg) : ZColor.Default);
+    }
+
+    uint DistinguishStyles(uint wintype, uint s1, uint s2) =>
+        Look(wintype, s1) != Look(wintype, s2) || Colours(wintype, s1) != Colours(wintype, s2) ? 1u : 0;
 
     // ---- character helpers -----------------------------------------------------------------------------------
 

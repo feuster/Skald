@@ -20,7 +20,7 @@ public sealed partial class GlkHost
 
     uint OpenWindow(uint splitId, uint method, uint size, uint type, uint rock)
     {
-        if (type is not (2 or 3 or 4)) return 0;                               // graphics windows are not offered
+        if (type is not (2 or 3 or 4) && !(type == 5 && Graphics)) return 0;
         GlkWindow? split = null;
         if (splitId == 0)
         {
@@ -98,6 +98,7 @@ public sealed partial class GlkHost
     void GetSize(uint id, uint wRef, uint hRef)
     {
         var w = Win(id);
+        if (w is { Type: 5 }) { Ref(wRef, (uint)(w.W * CellW)); Ref(hRef, (uint)(w.H * CellH)); return; }   // graphics windows: pixels
         Ref(wRef, (uint)(w?.W ?? 0));
         Ref(hRef, (uint)(w?.H ?? 0));
     }
@@ -138,9 +139,11 @@ public sealed partial class GlkHost
             gridDirty = true;
         }
         foreach (var g in grids) { g.ResizeGrid(); gridDirty = true; }
+        foreach (var g in windows.Values.Where(w => w.Type == 5)) EnsureCanvas(g);
     }
 
-    List<GlkWindow> Grids() => [.. windows.Values.Where(w => w.Type == 4).OrderBy(w => w.Y).ThenBy(w => w.X)];
+    // the host has one lower window: grid windows and further text buffer windows (kept as a scrolling grid, plain text) share the upper block
+    List<GlkWindow> Grids() => [.. windows.Values.Where(w => w.Type == 4 || w.Type == 3 && w != MainWindow).OrderBy(w => w.Y).ThenBy(w => w.X)];
 
     void Place(GlkWindow w, int x, int y, int ww, int hh)
     {
@@ -149,7 +152,8 @@ public sealed partial class GlkHost
         var dir = w.Method & 0xF;                                              // 0 left, 1 right, 2 above, 3 below
         var horizontal = dir < 2;
         var total = horizontal ? ww : hh;
-        var size = (w.Method & 0xF0) == 0x20 ? (int)Math.Min(total, (long)total * w.SizeArg / 100) : (int)Math.Min((uint)total, w.SizeArg);
+        var fixedSize = w.Key?.Type == 5 ? (int)(w.SizeArg / (horizontal ? CellW : CellH)) : (int)Math.Min(w.SizeArg, int.MaxValue);   // graphics windows are sized in pixels
+        var size = (w.Method & 0xF0) == 0x20 ? (int)Math.Min(total, (long)total * w.SizeArg / 100) : Math.Min(total, fixedSize);
         var keyFirst = w.Key == w.Child1;
         var firstSize = keyFirst ? size : total - size;
         var c1 = w.Child1!;
@@ -162,6 +166,8 @@ public sealed partial class GlkHost
 
     readonly StringBuilder mainText = new();
     TextStyle mainStyle = TextStyle.Roman;
+    (ZColor Fg, ZColor Bg) mainColours = (ZColor.Default, ZColor.Default);
+    uint mainLink;
 
     void Put(GlkStream? s, uint ch)
     {
@@ -180,12 +186,40 @@ public sealed partial class GlkHost
         if (w.Echo is { } echo) Put(echo, ch);
         if (w.Type == 3)
         {
-            if (w != MainWindow) return;
+            if (w != MainWindow) { PutBuffer(w, ch); return; }
             var look = Look(3, s.Style);
-            if (look != mainStyle) { FlushMain(); mainStyle = look; }
+            var colours = Colours(3, s.Style);
+            if (look != mainStyle || colours != mainColours || s.Link != mainLink) { FlushMain(); mainStyle = look; mainColours = colours; mainLink = s.Link; }
             mainText.Append(RuneText(ch));
         }
         else if (w.Type == 4) PutGrid(w, s, ch);
+    }
+
+    /// <summary>A further text buffer window: characters wrap at the width and the window scrolls up when full.</summary>
+    void PutBuffer(GlkWindow w, uint ch)
+    {
+        if (w.Cells.GetLength(0) == 0 || w.Cells.GetLength(1) == 0) return;
+        if (ch != '\n')
+        {
+            if (w.Cx >= w.W) { w.Cx = 0; w.Cy++; }
+            ScrollIfFull(w);
+            w.Cells[w.Cy, w.Cx] = (int)ch;
+            w.CellStyles[w.Cy, w.Cx] = 0;
+            w.Cx++;
+        }
+        else { w.Cx = 0; w.Cy++; ScrollIfFull(w); }
+        gridDirty = true;
+    }
+
+    static void ScrollIfFull(GlkWindow w)
+    {
+        while (w.Cy >= w.H)
+        {
+            for (var r = 1; r < w.H; r++)
+                for (var c = 0; c < w.W; c++) { w.Cells[r - 1, c] = w.Cells[r, c]; w.CellStyles[r - 1, c] = w.CellStyles[r, c]; }
+            for (var c = 0; c < w.W; c++) { w.Cells[w.H - 1, c] = ' '; w.CellStyles[w.H - 1, c] = 0; }
+            w.Cy--;
+        }
     }
 
     void PutGrid(GlkWindow w, GlkStream s, uint ch)
@@ -200,26 +234,43 @@ public sealed partial class GlkHost
         gridDirty = true;
     }
 
-    void FlushMain()
+    void Emit(string text)
+    {
+        if (mainLink != 0 && io.LinksClickable) io.PrintLink(text, "glk-link:" + mainLink);   // the client sends the href back on a click
+        else io.Print(text);
+    }
+
+    /// <summary>Prints the pending text of the main window; with <paramref name="keepLastLine"/> the unfinished last line (the prompt) stays pending.</summary>
+    void FlushMain(bool keepLastLine = false)
     {
         if (mainText.Length == 0) return;
         var text = mainText.ToString();
         mainText.Clear();
+        if (keepLastLine)
+        {
+            var cut = text.LastIndexOf('\n') + 1;
+            mainText.Append(text[cut..]);
+            text = text[..cut];
+            if (text.Length == 0) return;
+        }
         io.SetTextStyle(mainStyle);
+        io.SetColor(mainColours.Fg, mainColours.Bg);
         for (var i = 0; i < text.Length;)
         {
             var nl = text.IndexOf('\n', i);
-            if (nl < 0) { io.Print(text[i..]); break; }
-            if (nl > i) io.Print(text[i..nl]);
+            if (nl < 0) { Emit(text[i..]); break; }
+            if (nl > i) Emit(text[i..nl]);
             io.PrintLine();
             i = nl + 1;
         }
         io.SetTextStyle(TextStyle.Roman);
+        io.SetColor(ZColor.Default, ZColor.Default);
     }
 
     /// <summary>Brings the host screen up to date: pending text of the lower window and the grid windows.</summary>
     public void Flush()
     {
+        if (windows.Values.Any(w => w.Type == 5 && w.CanvasDirty)) { FlushMain(keepLastLine: true); FlushCanvases(); }   // pictures go before the prompt line
         FlushMain();
         if (!gridDirty) return;
         gridDirty = false;
@@ -235,7 +286,7 @@ public sealed partial class GlkHost
                     var st = g.CellStyles[r, c];
                     var sb = new StringBuilder();
                     for (; c < g.W && g.CellStyles[r, c] == st; c++) sb.Append(RuneText((uint)g.Cells[r, c]));
-                    runs.Add(new ScreenRun(sb.ToString(), ZColor.Default, ZColor.Default, Look(4, st)));
+                    runs.Add(new ScreenRun(sb.ToString(), Colours(4, st).Fg, Colours(4, st).Bg, Look(4, st)));
                 }
                 rows.Add(new ScreenRow(top + r + 1, g.X + 1, runs));
             }
@@ -253,7 +304,8 @@ public sealed partial class GlkHost
     {
         if (w is null) return;
         if (w.Type == 3 && w == MainWindow) { FlushMain(); io.EraseWindow(0); }
-        else if (w.Type == 4) { w.ClearGrid(); gridDirty = true; }
+        else if (w.Type == 4 || w.Type == 3) { w.ClearGrid(); gridDirty = true; }
+        else if (w.Type == 5) { EnsureCanvas(w); FillAll(w); w.CanvasDirty = true; }
     }
 
     void MoveCursor(GlkWindow? w, uint x, uint y)
@@ -305,21 +357,29 @@ public sealed partial class GlkHost
     void Select(uint eventRef, bool poll)
     {
         Flush();
-        var timerDue = timerMs > 0 && DateTime.UtcNow >= timerNext;
         if (poll)
         {
-            if (timerDue) { timerNext = DateTime.UtcNow.AddMilliseconds(timerMs); WriteEvent(eventRef, 1, 0, 0, 0); }
-            else WriteEvent(eventRef, 0, 0, 0, 0);
+            if (!DeliverDue(eventRef)) WriteEvent(eventRef, 0, 0, 0, 0);
             return;
         }
         var line = windows.Values.FirstOrDefault(w => w.LineReq);
         var chr = windows.Values.FirstOrDefault(w => w.CharReq);
         if ((line is not null || chr is not null) && io.InputEnded) { EndedByInput = true; vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); return; }
+        var due = NextDue();
+        var wait = due is { } d ? (int)Math.Max(1, (d - DateTime.UtcNow).TotalMilliseconds) : 0;   // 0 = wait for the player without a limit
         if (line is not null)
         {
-            // a timer cannot interrupt a line input of the host
-            var r = io.ReadLineAsync((int)Math.Min(line.LineMax, 1024)).GetAwaiter().GetResult();
+            // when the host read times out (empty result) and something is due, that is the event and the line request stays
+            // (shortcut: text typed so far is lost, the host returns it only on Enter)
+            var r = io.ReadLineAsync((int)Math.Min(line.LineMax, 1024), wait).GetAwaiter().GetResult();
             if (!r.IsOk || r.Value is null) { vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); return; }
+            if (r.Value.StartsWith("glk-link:", StringComparison.Ordinal))      // a click on a link: the hyperlink event, the line request stays
+            {
+                if (windows.Values.FirstOrDefault(w => w.LinkReq) is { } lw && uint.TryParse(r.Value.AsSpan(9), out var lv))
+                { lw.LinkReq = false; WriteEvent(eventRef, 8, lw.Id, lv, 0); return; }
+                Select(eventRef, poll); return;                                 // nobody asked for links: read again
+            }
+            if (due is not null && r.Value.Length == 0 && DeliverDue(eventRef)) return;
             var typed = r.Value;
             line.LineReq = false;
             var n = StoreLine(line, typed);
@@ -329,29 +389,54 @@ public sealed partial class GlkHost
         }
         if (chr is not null)
         {
-            var wait = timerMs > 0 ? (int)Math.Max(1, (timerNext - DateTime.UtcNow).TotalMilliseconds) : 0;
             var r = io.ReadCharAsync(wait).GetAwaiter().GetResult();
             if (!r.IsOk) { vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); return; }
             if (r.Value == '\0')
             {
-                if (timerMs > 0) { timerNext = DateTime.UtcNow.AddMilliseconds(timerMs); WriteEvent(eventRef, 1, 0, 0, 0); }
-                else { vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); }
+                if (!DeliverDue(eventRef)) { vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); }
                 return;
             }
             chr.CharReq = false;
             WriteEvent(eventRef, 2, chr.Id, KeyOf(r.Value), 0);
             return;
         }
-        if (timerMs > 0)
+        if (due is { } at)
         {
-            var left = (int)(timerNext - DateTime.UtcNow).TotalMilliseconds;
-            if (left > 0) Thread.Sleep(left);
-            timerNext = DateTime.UtcNow.AddMilliseconds(timerMs);
-            WriteEvent(eventRef, 1, 0, 0, 0);
-            return;
+            for (var left = (int)Math.Ceiling((at - DateTime.UtcNow).TotalMilliseconds); left > 0; left = (int)Math.Ceiling((at - DateTime.UtcNow).TotalMilliseconds))
+                Thread.Sleep(left);
+            if (DeliverDue(eventRef)) return;
         }
         vm.Halt();                                                              // nothing to wait for: the game would hang forever
         WriteEvent(eventRef, 0, 0, 0, 0);
+    }
+
+    /// <summary>When the next timer or sound notification event is due; null = none pending.</summary>
+    DateTime? NextDue()
+    {
+        DateTime? d = timerMs > 0 ? timerNext : null;
+        foreach (var c in channels.Values)
+            if (c.NotifyAt is { } t && (d is null || t < d)) d = t;
+        return d;
+    }
+
+    /// <summary>Writes the earliest due timer or sound notification event; false when none is due yet.</summary>
+    bool DeliverDue(uint eventRef)
+    {
+        var now = DateTime.UtcNow;
+        var snd = channels.Values.Where(c => c.NotifyAt is { } t && t <= now).MinBy(c => c.NotifyAt);
+        if (snd is not null && (timerMs == 0 || now < timerNext || snd.NotifyAt <= timerNext))
+        {
+            WriteEvent(eventRef, 7, 0, snd.Sound, snd.Notify);                   // evtype_SoundNotify
+            snd.NotifyAt = null;
+            return true;
+        }
+        if (timerMs > 0 && now >= timerNext)
+        {
+            timerNext = now.AddMilliseconds(timerMs);
+            WriteEvent(eventRef, 1, 0, 0, 0);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Host key to Glk character or special key code.</summary>

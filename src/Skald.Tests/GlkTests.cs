@@ -1,3 +1,4 @@
+using Skald.IO;
 using Skald.Glulx;
 using Xunit;
 using static Skald.Tests.GlulxImg;
@@ -22,10 +23,31 @@ public sealed class GlkTests : IDisposable
 
     static byte[] Quit() => Glk(0x01);
 
+    // graphics: a 2x2 picture (red, green / blue, white) as picture 1; canvases and inline pictures are collected here
+    readonly List<(byte[] Pix, int W, int H)> _canvases = [];
+    readonly List<byte[]> _inline = [];
+    bool _graphics;
+    readonly List<GlkSoundCommand> _sounds = [];
+    bool _sound;
+    Action<uint, uint[]>? _trace;
+
     (GlulxVm Vm, GlkHost Host, MockIO Io) Run(GlulxImg img, MockIO? io = null)
     {
         io ??= new MockIO();
-        var host = new GlkHost(io, _dir);
+        var host = new GlkHost(io, _dir) { Trace = _trace };
+        if (_sound)
+        {
+            host.SoundSource = n => n == 3 ? [1, 2, 3] : null;
+            host.OnSound = _sounds.Add;
+            host.SoundLength = _ => 0.01;
+        }
+        if (_graphics)
+        {
+            byte[] rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
+            host.ImageSource = n => n == 1 ? new GlkImage([1, 2, 3], 2, 2, rgba) : null;
+            host.OnCanvas = (p, w, h) => _canvases.Add(((byte[])p.Clone(), w, h));
+            host.OnImage = d => _inline.Add(d);
+        }
         var vm = new GlulxVm(img.Finish(), host);
         vm.Run();
         host.Flush();
@@ -88,6 +110,61 @@ public sealed class GlkTests : IDisposable
         Assert.Equal(0u, Ram(vm, 0));
         Assert.Equal(0u, Ram(vm, 1));      // gestalt graphics
         Assert.Equal(1u, Ram(vm, 2));      // gestalt unicode
+    }
+
+    [Fact]
+    public void Graphics_AreNotOffered_WithoutAnImageSource()
+    {
+        var (vm, _, _) = Run(Prog(Glk(0x04, R(0), C(6), C(0)), Glk(0x04, R(1), C(7), C(5)), Glk(0x23, R(2), C(0), C(0), C(0), C(5), C(0)), Glk(0xE0, R(3), C(1), C((int)Buf), C((int)Buf + 4))));
+        Assert.Equal(new uint[] { 0, 0, 0, 0 }, new[] { Ram(vm, 0), Ram(vm, 1), Ram(vm, 2), Ram(vm, 3) });
+    }
+
+    [Fact]
+    public void GraphicsWindow_FillRectAndImages_AreDrawnOnTheCanvas()
+    {
+        _graphics = true;
+        var img = Prog(
+            Glk(0x04, R(0), C(6), C(0)), Glk(0x04, R(1), C(7), C(5)), Glk(0x04, R(2), C(7), C(3)),
+            Glk(0x23, R(3), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(3)),                  // main text window first
+            Glk(0x23, R(4), R(3), C(0x12), C(40), C(5), C(9)),                                             // graphics window above: 40 pixels = 2 cells high
+            Glk(0x25, GOp.Discard, R(4), C((int)Buf), C((int)Buf + 4)),                                    // size in pixels
+            Glk(0xEB, GOp.Discard, R(4), C(0x0000FF)),                                                     // background blue
+            Glk(0x2A, GOp.Discard, R(4)),                                                                  // clear
+            Glk(0xEA, GOp.Discard, R(4), C(0xFF0000), C(0), C(0), C(10), C(10)),                           // red square
+            Glk(0xE2, R(5), R(4), C(1), C(20), C(0), C(20), C(20)),                                        // picture scaled to 20x20 at x=20
+            Glk(0xE0, R(6), C(1), C((int)Buf + 8), C((int)Buf + 12)),
+            Glk(0xE0, R(7), C(2), C((int)Buf + 16), C((int)Buf + 20)),                                     // no such picture
+            Glk(0xE1, R(8), R(3), C(1), C(0), C(0)),                                                       // picture inline in the text window
+            Glk(0xE1, R(9), R(4), C(2), C(0), C(0)));                                                      // no such picture
+        var (vm, _, _) = Run(img);
+        Assert.Equal(new uint[] { 1, 1, 1 }, new[] { Ram(vm, 0), Ram(vm, 1), Ram(vm, 2) });
+        Assert.Equal(new uint[] { GlkHost.CellW * 80, GlkHost.CellH * 2 }, new[] { Word(vm, Buf), Word(vm, Buf + 4) });   // 80 columns wide, 2 rows
+        Assert.Equal(new uint[] { 1, 0, 1, 0 }, new[] { Ram(vm, 5), Ram(vm, 7), Ram(vm, 8), Ram(vm, 9) });
+        Assert.Equal(new uint[] { 2, 2 }, new[] { Word(vm, Buf + 8), Word(vm, Buf + 12) });
+        Assert.Single(_inline);
+        var (pix, w, h) = _canvases.Last();
+        Assert.Equal((GlkHost.CellW * 80, GlkHost.CellH * 2), (w, h));
+        byte[] At(int x, int y) => pix[((y * w + x) * 4)..((y * w + x) * 4 + 3)];
+        Assert.Equal(new byte[] { 255, 0, 0 }, At(5, 5));        // filled square
+        Assert.Equal(new byte[] { 0, 0, 255 }, At(15, 5));       // background
+        Assert.Equal(new byte[] { 255, 0, 0 }, At(21, 1));       // top-left of the picture: red
+        Assert.Equal(new byte[] { 255, 255, 255 }, At(38, 18));  // bottom-right: white
+    }
+
+    [Fact]
+    public void StyleHints_TextAndBackColour_ReachTheHost()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
+            Glk(0xB0, GOp.Discard, C(3), C(9), C(7), C(0x339933)),        // User1: green text
+            Glk(0xB0, GOp.Discard, C(3), C(9), C(8), C(0x000011)),        // and a dark background
+            Glk(0x80, GOp.Discard, C('a')), Glk(0x86, GOp.Discard, C(9)), Glk(0x80, GOp.Discard, C('b')),
+            Glk(0x86, GOp.Discard, C(0)), Glk(0x80, GOp.Discard, C('c')),
+            Glk(0xB2, R(1), C(3), C(0), C(9)));                           // distinguish_styles(Normal, User1)
+        var (vm, _, io) = Run(img);
+        Assert.Equal(new[] { ("a", ZColor.Default), ("b", ZColor.FromHex("#339933")), ("c", ZColor.Default) }, io.ColouredRuns.Select(r => (r.Text, r.Fg)).ToArray());
+        Assert.Equal(ZColor.FromHex("#000011"), io.ColouredRuns[1].Bg);
+        Assert.Equal(1u, Ram(vm, 1));
     }
 
     [Fact]
@@ -202,6 +279,81 @@ public sealed class GlkTests : IDisposable
         var (vm, _, _) = Run(img);
         Assert.Equal(0u, Word(vm, Buf));                // poll right after setting the timer: nothing yet
         Assert.Equal(1u, Word(vm, Buf + 0x40));         // evtype_Timer
+    }
+
+    [Fact]
+    public void SoundChannels_PlayStopAndNotifyAfterTheLastRepeat()
+    {
+        _sound = true;
+        var img = Prog(
+            Glk(0x04, R(0), C(21), C(0)),                                // gestalt Sound2
+            Glk(0xF2, R(1), C(5)),                                       // channel with rock 5
+            Glk(0xF9, R(2), R(1), C(3), C(2), C(7)),                     // sound 3, two repeats, notify 7
+            Glk(0xC0, GOp.Discard, C((int)Buf)),                         // waits for the notification (2 x 10 ms)
+            Glk(0xF1, R(3), R(1)),
+            Glk(0xF8, R(4), R(1), C(9)),                                 // no such sound
+            Glk(0xF8, R(5), R(1), C(3)),
+            Glk(0xFA, GOp.Discard, R(1)),
+            Glk(0xF3, GOp.Discard, R(1)));
+        var (vm, _, _) = Run(img);
+        Assert.Equal(new uint[] { 1, 1, 5, 0, 1 }, new[] { Ram(vm, 0), Ram(vm, 2), Ram(vm, 3), Ram(vm, 4), Ram(vm, 5) });
+        Assert.Equal(new uint[] { 7, 0, 3, 7 }, new[] { Word(vm, Buf), Word(vm, Buf + 4), Word(vm, Buf + 8), Word(vm, Buf + 12) });   // evtype_SoundNotify, no window, sound 3, notify 7
+        Assert.Equal(new (bool Play, int Repeats)[] { (true, 2), (false, 1), (true, 1), (false, 1) }, _sounds.Select(c => (c.Data is not null, c.Repeats)).ToArray());
+    }
+
+    [Fact]
+    public void SecondTextBufferWindow_IsDrawnInTheUpperBlock_AndScrolls()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),                // main text window
+            Glk(0x23, R(1), R(0), C(0x12), C(2), C(3), C(1)),                                           // a second buffer window, 2 rows above
+            Glk(0x2C, R(2), R(1)), Glk(0x47, GOp.Discard, R(2)),
+            Glk(0x80, GOp.Discard, C('a')), Glk(0x80, GOp.Discard, C('\n')), Glk(0x80, GOp.Discard, C('b')),
+            Glk(0x80, GOp.Discard, C('\n')), Glk(0x80, GOp.Discard, C('c')),                            // a scrolls out of the 2 rows
+            Glk(0x2F, GOp.Discard, R(0)), Glk(0x80, GOp.Discard, C('m')));
+        var (_, _, io) = Run(img);
+        Assert.Contains("b", io.PrintedLines.Select(l => l.Trim()));
+        Assert.Contains("c", io.PrintedLines.Select(l => l.Trim()));
+        Assert.DoesNotContain("a", io.PrintedLines.Select(l => l.Trim()));
+        Assert.Contains("m", io.PrintedLines.Select(l => l.Trim()));
+    }
+
+    [Fact]
+    public void Hyperlinks_AreOfferedOnlyWhenClickable_AndAClickIsAnEventWhileLineInputStays()
+    {
+        var img = Prog(
+            Glk(0x04, R(0), C(11), C(0)),                                // gestalt Hyperlinks
+            Glk(0x23, R(1), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(1)),
+            Glk(0x100, GOp.Discard, C(5)),
+            Glk(0x80, GOp.Discard, C('g')), Glk(0x100, GOp.Discard, C(0)), Glk(0x80, GOp.Discard, C('!')),
+            Glk(0x102, GOp.Discard, R(1)), Glk(0xD0, GOp.Discard, R(1), C((int)Buf + 0x80), C(32), C(0)),
+            Glk(0xC0, GOp.Discard, C((int)Buf)),                         // the click
+            Glk(0xC0, GOp.Discard, C((int)Buf + 0x40)));                 // then the typed line
+        var io = new MockIO { LinksClickable = true };
+        io.EnqueueLine("glk-link:5"); io.EnqueueLine("look");
+        var (vm, _, _) = Run(img, io);
+        Assert.Equal(1u, Ram(vm, 0));
+        Assert.Equal(new uint[] { 8, 1, 5 }, new[] { Word(vm, Buf), Word(vm, Buf + 4), Word(vm, Buf + 8) });     // evtype_Hyperlink, the window, the link value
+        Assert.Equal(3u, Word(vm, Buf + 0x40));                                                                      // evtype_LineInput
+        Assert.Equal(new[] { ("g", "glk-link:5") }, io.Links.ToArray());
+    }
+
+    [Fact]
+    public void Timer_DuringLineInput_FiresAndKeepsTheLineRequest()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
+            Glk(0xD0, GOp.Discard, R(0), C((int)Buf + 0x80), C(32), C(0)),
+            Glk(0xD6, GOp.Discard, C(1)),
+            Glk(0xC0, GOp.Discard, C((int)Buf)),                        // the host read returns empty and the timer is due: timer event
+            Glk(0xD6, GOp.Discard, C(0)),
+            Glk(0xC0, GOp.Discard, C((int)Buf + 0x40)));                // the pending line request is still there: the typed line arrives
+        var io = new MockIO();
+        io.EnqueueLine("");
+        _trace = (sel, _) => { if (sel == 0xC0) Thread.Sleep(10); };   // the 1 ms timer is due when the host read returns
+        var (vm, _, _) = Run(img, io);
+        Assert.Equal(1u, Word(vm, Buf));                                // evtype_Timer
+        Assert.Equal(3u, Word(vm, Buf + 0x40));                         // evtype_LineInput
     }
 
     // ---- streams and files ------------------------------------------------------------------------------------

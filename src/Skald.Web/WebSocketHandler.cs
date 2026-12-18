@@ -180,11 +180,25 @@ public sealed class WebSocketHandler
                 OnPicture       = png => io.SendMessage(new PictureMessage("data:image/png;base64," + Convert.ToBase64String(png))).GetAwaiter().GetResult(),
             };
         if (BlorbResourceMap.IsGlulx(storyData))   // Glulx: text with status line, saves as SAVE\<game>_<slot>.glksav
+        {
+            // the browser plays the sounds itself: each resource goes once as a data URL (number 2000 + n), a channel is a layer
+            Dictionary<uint, int> sent = [];
             return new Skald.Glulx.GlulxMachine(io, storyPath, _opts.SaveDirectory)
             {
+                SoundLength     = LayeredSoundPlayer.Length,
+                OnSound         = c =>
+                {
+                    var layer = $"glk{c.Channel}";
+                    if (c.Data is null) { io.SendSound(new SoundMessage(2000 + (int)c.Sound, null, 0, 0, true, layer)); return; }
+                    var first = sent.TryAdd(c.Sound, 0);
+                    io.SendSound(new SoundMessage(2000 + (int)c.Sound, first ? DataUrl(c.Data, "") : null,
+                        c.Volume * SoundVolume.Of(8, _opts.SoundVolume), c.Repeats == 0 ? 255 : c.Repeats, false, layer));
+                },
+                OnPicture       = data => io.SendMessage(new PictureMessage(DataUrl(data, ""), false, Natural: true)).GetAwaiter().GetResult(),
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
             };
+        }
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
         {
             var tm = new Skald.Tads.TadsMachine(io, storyPath, _opts.SaveDirectory)

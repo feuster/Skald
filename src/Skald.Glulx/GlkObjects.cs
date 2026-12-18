@@ -1,6 +1,6 @@
 namespace Skald.Glulx;
 
-/// <summary>Glk window (wintype 1 pair, 2 blank, 3 text buffer, 4 text grid).</summary>
+/// <summary>Glk window (wintype 1 pair, 2 blank, 3 text buffer, 4 text grid, 5 graphics).</summary>
 sealed class GlkWindow(uint id, uint rock, uint type)
 {
     public readonly uint Id = id, Rock = rock, Type = type;
@@ -12,8 +12,14 @@ sealed class GlkWindow(uint id, uint rock, uint type)
     public int X, Y, W, H;                      // layout rectangle in cells
 
     // input requests
-    public bool LineReq, CharReq, LineUni, CharUni;
+    public bool LineReq, CharReq, LineUni, CharUni, LinkReq;
     public uint LineBuf, LineMax;
+
+    // graphics window: RGBA canvas in virtual pixels (cells times GlkHost.CellW/CellH)
+    public byte[] Pix = [];
+    public int PW, PH;
+    public uint Background = 0xFFFFFF;
+    public bool CanvasDirty;
 
     // text grid: code point and style per cell
     public int Cx, Cy;
@@ -52,6 +58,7 @@ sealed class GlkStream(uint id, uint rock, GlkStreamKind kind, uint mode)
     public readonly GlkStreamKind Kind = kind;
     public GlkWindow? Win;
     public uint Style;
+    public uint Link;                         // hyperlink value of the text written (0 = none)
     public uint Buf, Len, Pos;                // memory stream
     public bool Uni;
     public FileStream? File;                  // file stream

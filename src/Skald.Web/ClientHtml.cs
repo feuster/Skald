@@ -839,6 +839,7 @@ function appendGameOutput(m) {
 function followLink(href) {
   if (/^(https?|mailto):/i.test(href)) { window.open(href, '_blank', 'noopener'); return; }
   if (!inputEnabled || charMode) return;
+  if (href.startsWith('glk-link:')) { if (liveSpan) { liveSpan.remove(); liveSpan = null; } inputBuf = ''; send({type:'input', value:href}); disableInput(); return; }   // Glk hyperlink event: not a typed line
   inputBuf = href; if (liveSpan) liveSpan.textContent = href;
   submitInput(href);
 }

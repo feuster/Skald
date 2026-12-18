@@ -64,6 +64,9 @@ public interface IZMachineIO
     /// <summary>Hyperlinked text (TADS &lt;a href&gt;): a host with clickable text sends <paramref name="href"/> as input on a click.</summary>
     void PrintLink(string text, string href) => Print(text);
 
+    /// <summary>True when a click on <see cref="PrintLink"/> text reaches the game (the web client); the terminal only shows the text.</summary>
+    bool LinksClickable => false;
+
     /// <summary>TADS WebUI games: address their HTTP server listens on. Loopback (default) for a browser on this machine.</summary>
     System.Net.IPAddress WebUiBind => System.Net.IPAddress.Loopback;
 
