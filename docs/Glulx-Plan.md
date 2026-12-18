@@ -59,6 +59,10 @@ Stand: `Skald.Glulx/GlkHost*.cs` (`GlkHost : IGlkHost`, Objekte in `GlkObjects.c
 - Alle drei Inform-7-Spiele mit langen Befehlsfolgen headless (`Walkthroughs\*_Commands.txt`)
 - Vergleich mit einem Referenzinterpreter (Gargoyle/Glulxe) Raum für Raum; README, CHANGELOG, `docs\GAMES.md` ergänzen
 
+## Unit-Test-Spiele von eblong.com (2026-12-18)
+
+Plotkins Glulx-Testspiele (https://www.eblong.com/zarf/glulx/, nur lokal in `GAME\Glulx\UnitTests`, nicht im Repo) pruefen sich selbst und laufen als Test `UnitTestGame_ChecksItself`: `unicasetest` (Gross-/Kleinschreibung nach SpecialCasing, Titelschreibung, Zerlegung/Normalisierung), `resstreamtest` + `startsavetest` (Ressourcen-Streams, Autorestore aus einer Blorb-Ressource), `externalfile` + `extbinaryfile` (Dateien), `discardundotest`, `windowtest` (Fensterbaum). Dabei behoben: Unicode-Spezialfaelle (ss, Ligaturen, griechische Iota-Formen, Digraphen, Ergebnislaenge auch bei zu kleinem Puffer), `buffer_canon_decompose/normalize` (.NET `Normalize`; Rueckfall Identitaet, wenn die Plattform keine Tabellen hat), Ressourcen-Streams (`glk_stream_open_resource(_uni)`, Gestalt 16/22; ein FORM-Chunk wird samt Kopf gelesen), Absturz bei `glk_window_get_stream` auf ein Paarfenster. Fuer die offenen TODOs noch nicht ausgewertet (vorhanden, lokal): `windowtest` (Fenster unten/seitlich: `open right buffer 20` meldet fuer das Hauptfenster "80 by 1"), `imagetest` (Bilder im Textpuffer mit Ausrichtung/Umfluss), `inputeventtest` (Maus/Zeichen/Zeitgeber), `graphwintest`, `datetimetest`, `inputfeaturetest` (Zeilen-Terminatoren), `unicodetest`, `memstreamtest`.
+
 ## Unit-Tests (je Phase, Pflicht vor Abschluss der Phase)
 - Phase 1: `BlorbResourceMapTests` für GLUL/IFmd/Fspc/Loop (synthetische Blorbs), `GameLibraryTests` für `.ulx`/`.gblorb`
 - Phase 2: `GlulxVmTests` mit Image-Builder: jeder Opcode-Block (Mathe, Sprünge, Stack, Arrays, Float/Double, Suche, Heap), Operandenmodi, Call-Stubs, Strings (alle drei Arten, Filter-IO), Fehlerfälle (ungültiger Opcode, Speicher außerhalb), `save`/`restore`/`undo` Rundlauf, feste Zufallszahlen

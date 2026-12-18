@@ -61,7 +61,7 @@ sealed class GlkStream(uint id, uint rock, GlkStreamKind kind, uint mode)
     public uint Link;                         // hyperlink value of the text written (0 = none)
     public uint Buf, Len, Pos;                // memory stream
     public bool Uni;
-    public FileStream? File;                  // file stream
+    public Stream? File;                      // file stream (or the bytes of a resource)
     public bool Text;
     public uint ReadCount, WriteCount;
     public bool Writable => Mode != 2;

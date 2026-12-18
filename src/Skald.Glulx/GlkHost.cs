@@ -69,7 +69,7 @@ public sealed partial class GlkHost : IGlkHost
             case 0x29: return Win(a[0])?.Parent?.Id ?? 0;
             case 0x2A: ClearWindow(Win(a[0])); return 0;
             case 0x2B: MoveCursor(Win(a[0]), a[1], a[2]); return 0;
-            case 0x2C: return Win(a[0])?.Stream.Id ?? 0;
+            case 0x2C: return Win(a[0]) is { Type: not 1 } sw ? sw.Stream.Id : 0;   // a pair window has no stream
             case 0x2D: if (Win(a[0]) is { } ew) ew.Echo = Str(a[1]); return 0;
             case 0x2E: return Win(a[0])?.Echo?.Id ?? 0;
             case 0x2F: current = Win(a[0])?.Stream; return 0;
@@ -84,7 +84,7 @@ public sealed partial class GlkHost : IGlkHost
             case 0x46: return GetPosition(Str(a[0]));
             case 0x47: current = Str(a[0]); return 0;
             case 0x48: return current?.Id ?? 0;
-            case 0x49: return 0;                                             // open_resource
+            case 0x49: return OpenResource(a[0], a[1], false);
 
             case 0x60: return NewFileRef(TempName(), a[0], a[1]);
             case 0x61: return FileRefByName(a[0], a[1], a[2]);
@@ -156,7 +156,8 @@ public sealed partial class GlkHost : IGlkHost
             case 0x120: return CaseBuffer(a[0], a[1], a[2], 0);
             case 0x121: return CaseBuffer(a[0], a[1], a[2], 1);
             case 0x122: return CaseBuffer(a[0], a[1], a[2], a[3] != 0 ? 2u : 3u);
-            case 0x123: case 0x124: return a[2];                             // canonical decomposition/normalisation: identity
+            case 0x123: return NormalizeBuffer(a[0], a[1], a[2], false);
+            case 0x124: return NormalizeBuffer(a[0], a[1], a[2], true);
 
             case 0x128: Put(current, a[0]); return 0;
             case 0x129: PutString(current, a[0]); return 0;
@@ -169,7 +170,7 @@ public sealed partial class GlkHost : IGlkHost
             case 0x132: return GetLine(Str(a[0]), a[1], a[2], true);
             case 0x138: return OpenFileStream(a[0], a[1], a[2], true);
             case 0x139: return OpenMemory(a[0], a[1], a[2], a[3], true);
-            case 0x13A: return 0;
+            case 0x13A: return OpenResource(a[0], a[1], true);
             case 0x140: RequestChar(Win(a[0]), true); return 0;
             case 0x141: RequestLine(Win(a[0]), a[1], a[2], true); return 0;
             case 0x150: case 0x151: return 0;                                // echo / terminators of line input
@@ -200,8 +201,10 @@ public sealed partial class GlkHost : IGlkHost
             case 12: return io.LinksClickable && val == 3 ? 1u : 0;           // hyperlink input in text buffer windows
             case 8 or 9 or 10 or 13 or 21: return SoundOn ? 1u : 0;           // sound, volume, notify, music (MOD/song), sound2
             case 15: return 1;                                                // unicode
+            case 16: return 1;                                                // unicode normalisation (decompose/normalize)
             case 17: return 1;                                                // line input echo
             case 20: return 1;                                                // date and time
+            case 22: return 1;                                                // resource streams
             default: return 0;                                                // mouse, sound, hyperlinks, ...
         }
     }

@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 - Blorb files with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) can be played directly from `GAME` (terminal and browser); the file also supplies pictures and sounds
-- Glulx (Inform 7): `.ulx` and `.gblorb` games run on a new Glulx virtual machine with a Glk layer (`Skald.Glulx`; text, status line, cover picture, slot-based saving in `SAVE/<game>_<slot>.glksav`; in-game pictures and graphics windows such as the Counterfeit Monkey map, text and background colours, sound channels, hyperlinks in the web client, timers during line input); Glulxercise passes completely; Blorb metadata (`IFmd`), cover picture (`Fspc`) and sound loops (`Loop`) are read
+- Glulx (Inform 7): `.ulx` and `.gblorb` games run on a new Glulx virtual machine with a Glk layer (`Skald.Glulx`; text, status line, cover picture, slot-based saving in `SAVE/<game>_<slot>.glksav`; in-game pictures and graphics windows such as the Counterfeit Monkey map, text and background colours, sound channels, hyperlinks in the web client, timers during line input); Glulxercise and most of Plotkin's other Glulx unit-test games pass (Unicode case mapping and normalisation, resource streams); Blorb metadata (`IFmd`), cover picture (`Fspc`) and sound loops (`Loop`) are read
 
 ### Fixed
 - `set_true_colour` (Z-Machine 1.1) was ignored: games now get their 15-bit RGB colours

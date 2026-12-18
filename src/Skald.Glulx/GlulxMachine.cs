@@ -66,6 +66,7 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
         {
             Trace = Trace,
             SoundSource = OnSound is not null && _blorb is not null ? SoundData : null,
+            ResourceSource = _blorb is null ? null : n => _blorb.TryGetData((int)n) is { } d ? (d.Text, d.Bytes) : null,
             OnSound = OnSound,
             SoundLength = SoundLength,
             ImageSource = OnPicture is not null && _blorb is not null ? LoadImage : null,

@@ -17,8 +17,11 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var c = Path.Combine(dir.FullName, "GAME", "Inform7", name);
-            if (File.Exists(c)) return c;
+            foreach (var sub in new[] { "Inform7", "Glulx", Path.Combine("Glulx", "UnitTests") })
+            {
+                var c = Path.Combine(dir.FullName, "GAME", sub, name);
+                if (File.Exists(c)) return c;
+            }
         }
         return null;
     }
@@ -41,7 +44,7 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
         try
         {
             var m = new GlulxMachine(io, path, dir.FullName) { Trace = (sel, a) => { Sels[sel] = Sels.GetValueOrDefault(sel) + 1; if (sel == 0xB0) Hints.Add($"{a[0]},{a[1]},{a[2]}={a[3]:X}"); if (Log is not null && sel is 0x23 or 0x24 or 0x25 or 0x26 or 0x2A or 0x2B or 0xD0 or 0xD2 or 0xC0 && Log.Count < 600) Log.Add($"{sel:X}({string.Join(",", a.Select(x => x.ToString("X")))})"); }, OnPicture = pictures is null ? null : pictures.Add };
-            Assert.True(m.Boot(BlorbResourceMap.ExtractStory(File.ReadAllBytes(path))!).IsOk);
+            Assert.True(m.Boot(BlorbResourceMap.ExtractStory(File.ReadAllBytes(path)) ?? File.ReadAllBytes(path)).IsOk);
             var run = Task.Run(m.Step);
             Assert.True(await Task.WhenAny(run, Task.Delay(TimeSpan.FromMinutes(4))) == run, "did not come back:\n" + io.Output[^Math.Min(1500, io.Output.Length)..]);
             Assert.True((await run).IsOk, (await run).Error);
@@ -75,6 +78,27 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
         Assert.Contains("So far you are without points.", t);
     }
 
+    /// <summary>
+    /// Andrew Plotkin's Glulx unit-test games (https://www.eblong.com/zarf/glulx/, GAME\\Glulx\\UnitTests, not part of the repository) check themselves:
+    /// Unicode case mapping and normalisation, resource streams, an autorestore save read from a resource, external files, discarded undo states.
+    /// </summary>
+    [Theory]
+    [InlineData("unicasetest.ulx", "all|quit", "All tests okay")]
+    [InlineData("resstreamtest.gblorb", "quit", "All tests passed")]
+    [InlineData("startsavetest.gblorb", "quit", "restored successfully")]
+    [InlineData("externalfile.ulx", "quit", "All tests passed")]
+    [InlineData("extbinaryfile.ulx", "quit", "All tests passed")]
+    [InlineData("discardundotest.ulx", "quit", "All tests passed")]
+    [InlineData("windowtest.ulx", "open bottom grid 3|windows|close|quit", "stream: no stream")]   // lists the pair window too: it has no stream
+    public async Task UnitTestGame_ChecksItself(string game, string commands, string expected)
+    {
+        var text = await Play(game, commands.Split('|'));
+        if (text is null) return;
+        Assert.Contains(expected, text);
+        Assert.DoesNotContain("FAILED", text);
+        Assert.DoesNotContain("not support", text);
+    }
+
     [Fact]
     public async Task CounterfeitMonkey_DrawsItsMapInAGraphicsWindow()
     {
@@ -100,7 +124,9 @@ public sealed class GlulxWalkthroughTests(ITestOutputHelper output)
         if (Environment.GetEnvironmentVariable("GLULX_GAME") is not { } g) return;
         var cmds = Environment.GetEnvironmentVariable("GLULX_CMDS") is { } f ? File.ReadAllLines(f).Where(l => !l.StartsWith('#')).ToArray() : [];
         if (Environment.GetEnvironmentVariable("GLULX_TRACE") is not null) Log = [];
-        var text = await Play(g, cmds, Environment.GetEnvironmentVariable("GLULX_KEYS") ?? "");
+        List<byte[]> pics = [];
+        var text = await Play(g, cmds, Environment.GetEnvironmentVariable("GLULX_KEYS") ?? "", pics);
+        output.WriteLine($"Pictures sent: {pics.Count}");
         if (Environment.GetEnvironmentVariable("GLULX_OUT") is { } o && text is not null) File.WriteAllText(o, text);
         output.WriteLine(text ?? "(game missing)");
         if (Log is not null) output.WriteLine("Glk log: " + string.Join(" ", Log));

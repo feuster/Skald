@@ -41,6 +41,17 @@ public sealed partial class GlkHost
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 
+    /// <summary>Blorb Data resource as a read-only stream (null source or missing resource: 0, the game then falls back).</summary>
+    public Func<uint, (bool Text, byte[] Data)?>? ResourceSource { get; set; }
+
+    uint OpenResource(uint number, uint rock, bool uni)
+    {
+        if (ResourceSource?.Invoke(number) is not { } r) return 0;
+        var s = new GlkStream(NewId(), rock, GlkStreamKind.File, 2) { File = new MemoryStream(r.Data, false), Uni = uni, Text = r.Text };
+        streams[s.Id] = s;
+        return s.Id;
+    }
+
     void CloseStream(GlkStream? s, uint result)
     {
         if (s is null || s.Kind == GlkStreamKind.Window) return;                // window streams close with their window
@@ -289,20 +300,96 @@ public sealed partial class GlkHost
         var text = new StringBuilder();
         for (var i = 0u; i < num && i < len; i++) text.Append(RuneText(vm.ReadWord(buf + 4 * i)));
         var s = text.ToString();
-        var mapped = mode switch
+        var sb = new StringBuilder();
+        var first = true;
+        foreach (var r in s.EnumerateRunes())
         {
-            0 => s.ToLowerInvariant(),
-            1 => s.Replace("ß", "SS").ToUpperInvariant(),                            // full case mapping: ß becomes SS
-            _ => s.Length == 0 ? s : (s[0] == 'ß' ? "Ss" : char.ToUpperInvariant(s[0]).ToString()) + (mode == 2 ? s[1..].ToLowerInvariant() : s[1..]),
-        };
+            sb.Append(mode switch
+            {
+                0 => LowerRune(r),
+                1 => UpperRune(r),
+                _ when first => TitleRune(r),
+                2 => LowerRune(r),
+                _ => r.ToString(),
+            });
+            first = false;
+        }
+        return WriteRunes(buf, len, sb.ToString());
+    }
+
+    /// <summary>Writes at most len characters; the result is the full length, even when it did not fit (Glk: the game can retry with a bigger buffer).</summary>
+    uint WriteRunes(uint buf, uint len, string mapped)
+    {
         var n = 0u;
         foreach (var r in mapped.EnumerateRunes())
         {
-            if (n >= len) break;
-            vm.WriteWord(buf + 4 * n++, (uint)r.Value);
+            if (n < len) vm.WriteWord(buf + 4 * n, (uint)r.Value);
+            n++;
         }
         return n;
     }
+
+    uint NormalizeBuffer(uint buf, uint len, uint num, bool compose)
+    {
+        var text = new StringBuilder();
+        for (var i = 0u; i < num && i < len; i++) text.Append(RuneText(vm.ReadWord(buf + 4 * i)));
+        string s;
+        try { s = text.ToString().Normalize(compose ? NormalizationForm.FormC : NormalizationForm.FormD); }
+        catch (Exception e) when (e is ArgumentException or PlatformNotSupportedException) { s = text.ToString(); }   // invariant-globalisation builds: no tables
+        return WriteRunes(buf, len, s);
+    }
+
+    // Unconditional SpecialCasing.txt entries: code point -> (title, upper); the Greek iota-subscript forms are added in the static constructor.
+    static readonly Dictionary<int, (string Title, string Upper)> Special = BuildSpecialCasing();
+
+    static Dictionary<int, (string, string)> BuildSpecialCasing()
+    {
+        var d = new Dictionary<int, (string, string)>
+        {
+            [0xDF] = ("Ss", "SS"), [0x149] = ("\u02BCN", "\u02BCN"), [0x1F0] = ("J\u030C", "J\u030C"),
+            [0x390] = ("\u0399\u0308\u0301", "\u0399\u0308\u0301"), [0x3B0] = ("\u03A5\u0308\u0301", "\u03A5\u0308\u0301"),
+            [0x587] = ("\u0535\u0582", "\u0535\u0552"),
+            [0x1E96] = ("H\u0331", "H\u0331"), [0x1E97] = ("T\u0308", "T\u0308"), [0x1E98] = ("W\u030A", "W\u030A"),
+            [0x1E99] = ("Y\u030A", "Y\u030A"), [0x1E9A] = ("A\u02BE", "A\u02BE"),
+            [0xFB00] = ("Ff", "FF"), [0xFB01] = ("Fi", "FI"), [0xFB02] = ("Fl", "FL"), [0xFB03] = ("Ffi", "FFI"),
+            [0xFB04] = ("Ffl", "FFL"), [0xFB05] = ("St", "ST"), [0xFB06] = ("St", "ST"),
+            [0xFB13] = ("\u0544\u0576", "\u0544\u0546"), [0xFB14] = ("\u0544\u0565", "\u0544\u0535"),
+            [0xFB15] = ("\u0544\u056B", "\u0544\u053B"), [0xFB16] = ("\u054E\u0576", "\u054E\u0546"), [0xFB17] = ("\u0544\u056D", "\u0544\u053D"),
+            [0x1F50] = ("\u03A5\u0313", "\u03A5\u0313"), [0x1F52] = ("\u03A5\u0313\u0300", "\u03A5\u0313\u0300"),
+            [0x1F54] = ("\u03A5\u0313\u0301", "\u03A5\u0313\u0301"), [0x1F56] = ("\u03A5\u0313\u0342", "\u03A5\u0313\u0342"),
+            [0x1FB6] = ("\u0391\u0342", "\u0391\u0342"), [0x1FC6] = ("\u0397\u0342", "\u0397\u0342"),
+            [0x1FD2] = ("\u0399\u0308\u0300", "\u0399\u0308\u0300"), [0x1FD3] = ("\u0399\u0308\u0301", "\u0399\u0308\u0301"),
+            [0x1FD6] = ("\u0399\u0342", "\u0399\u0342"), [0x1FD7] = ("\u0399\u0308\u0342", "\u0399\u0308\u0342"),
+            [0x1FE2] = ("\u03A5\u0308\u0300", "\u03A5\u0308\u0300"), [0x1FE3] = ("\u03A5\u0308\u0301", "\u03A5\u0308\u0301"),
+            [0x1FE4] = ("\u03A1\u0313", "\u03A1\u0313"), [0x1FE6] = ("\u03A5\u0342", "\u03A5\u0342"),
+            [0x1FE7] = ("\u03A5\u0308\u0342", "\u03A5\u0308\u0342"), [0x1FF6] = ("\u03A9\u0342", "\u03A9\u0342"),
+            [0x1FB3] = ("\u1FBC", "\u0391\u0399"), [0x1FBC] = ("\u1FBC", "\u0391\u0399"),
+            [0x1FC3] = ("\u1FCC", "\u0397\u0399"), [0x1FCC] = ("\u1FCC", "\u0397\u0399"),
+            [0x1FF3] = ("\u1FFC", "\u03A9\u0399"), [0x1FFC] = ("\u1FFC", "\u03A9\u0399"),
+            [0x1FB2] = ("\u1FBA\u0345", "\u1FBA\u0399"), [0x1FB4] = ("\u0386\u0345", "\u0386\u0399"),
+            [0x1FC2] = ("\u1FCA\u0345", "\u1FCA\u0399"), [0x1FC4] = ("\u0389\u0345", "\u0389\u0399"),
+            [0x1FF2] = ("\u1FFA\u0345", "\u1FFA\u0399"), [0x1FF4] = ("\u038F\u0345", "\u038F\u0399"),
+            [0x1FB7] = ("\u0391\u0342\u0345", "\u0391\u0342\u0399"), [0x1FC7] = ("\u0397\u0342\u0345", "\u0397\u0342\u0399"),
+            [0x1FF7] = ("\u03A9\u0342\u0345", "\u03A9\u0342\u0399"),
+            // digraphs: title case is the mixed form (the simple upper case would be the capital digraph)
+            [0x1C4] = ("\u01C5", "\u01C4"), [0x1C5] = ("\u01C5", "\u01C4"), [0x1C6] = ("\u01C5", "\u01C4"),
+            [0x1C7] = ("\u01C8", "\u01C7"), [0x1C8] = ("\u01C8", "\u01C7"), [0x1C9] = ("\u01C8", "\u01C7"),
+            [0x1CA] = ("\u01CB", "\u01CA"), [0x1CB] = ("\u01CB", "\u01CA"), [0x1CC] = ("\u01CB", "\u01CA"),
+            [0x1F1] = ("\u01F2", "\u01F1"), [0x1F2] = ("\u01F2", "\u01F1"), [0x1F3] = ("\u01F2", "\u01F1"),
+        };
+        foreach (var (low, up) in new[] { (0x1F80, 0x1F08), (0x1F90, 0x1F28), (0x1FA0, 0x1F68) })
+            for (var i = 0; i < 8; i++)
+            {
+                var upper = char.ConvertFromUtf32(up + i) + "\u0399";
+                d[low + i] = (char.ConvertFromUtf32(low + 8 + i), upper);        // small form: title = the capital-with-iota form
+                d[low + 8 + i] = (char.ConvertFromUtf32(low + 8 + i), upper);
+            }
+        return d;
+    }
+
+    static string UpperRune(Rune r) => Special.TryGetValue(r.Value, out var s) ? s.Upper : Rune.ToUpperInvariant(r).ToString();
+    static string TitleRune(Rune r) => Special.TryGetValue(r.Value, out var s) ? s.Title : Rune.ToUpperInvariant(r).ToString();
+    static string LowerRune(Rune r) => r.Value == 0x130 ? "i\u0307" : Rune.ToLowerInvariant(r).ToString();   // only unconditional special lower case
 
     // ---- time -------------------------------------------------------------------------------------------------
 

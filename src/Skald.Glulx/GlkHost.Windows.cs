@@ -59,7 +59,7 @@ public sealed partial class GlkHost
 
     void CloseWindow(uint id, uint result)
     {
-        if (Win(id) is not { } w) return;
+        if (Win(id) is not { Type: not 1 } w) return;                              // pair windows cannot be closed by the game
         FlushMain();
         RefStruct(result, w.Stream.ReadCount, w.Stream.WriteCount);
         if (w.Parent is { } pair)

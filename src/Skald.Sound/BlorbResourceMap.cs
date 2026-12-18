@@ -40,6 +40,11 @@ public sealed class BlorbResourceMap
             ? Result<byte[]>.Ok(data)
             : Result<byte[]>.Fail($"Sound resource {number} not found in Blorb.");
 
+    readonly Dictionary<int, (bool Text, byte[] Bytes)> _data = [];
+
+    /// <summary>Data resource (Glk resource stream): TEXT chunks are text, everything else is binary; null = not there.</summary>
+    public (bool Text, byte[] Bytes)? TryGetData(int number) => _data.TryGetValue(number, out var d) ? d : null;
+
     public Result<byte[]> TryGetPicture(int number) =>
         _pictures.TryGetValue(number, out var data)
             ? Result<byte[]>.Ok(data)
@@ -328,6 +333,8 @@ public sealed class BlorbResourceMap
                     map._sounds[number] = payload;
                 else if (rtype == "Pict")
                     map._pictures[number] = payload;
+                else if (rtype == "Data")
+                    map._data[number] = (chunkId == "TEXT", chunkId == "FORM" ? payload : payload[8..]);   // a FORM resource is read with its chunk header
             }
 
             return Result<BlorbResourceMap>.Ok(map);

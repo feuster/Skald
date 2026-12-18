@@ -188,7 +188,7 @@ public sealed class GlkTests : IDisposable
             Glk(0x121, R(1), C((int)GlulxImg.RamStart + 0x140), C(2), C(2)),
             Glk(0x120, R(2), C((int)GlulxImg.RamStart + 0x180), C(2), C(2)));
         var (vm, _, _) = Run(img);
-        Assert.Equal(new uint[] { 3, 2, 2 }, new[] { Ram(vm, 0), Ram(vm, 1), Ram(vm, 2) });
+        Assert.Equal(new uint[] { 3, 3, 2 }, new[] { Ram(vm, 0), Ram(vm, 1), Ram(vm, 2) });   // a result that does not fit is clipped, but its true length is returned (Glk spec)
         Assert.Equal(new uint[] { 'S', 'S', 'A' }, Enumerable.Range(0, 3).Select(i => vm.ReadWord(GlulxImg.RamStart + 0x100 + 4 * (uint)i)).ToArray());
         Assert.Equal(new uint[] { 'S', 'S' }, Enumerable.Range(0, 2).Select(i => vm.ReadWord(GlulxImg.RamStart + 0x140 + 4 * (uint)i)).ToArray());
         Assert.Equal(new uint[] { 'a', 'b' }, Enumerable.Range(0, 2).Select(i => vm.ReadWord(GlulxImg.RamStart + 0x180 + 4 * (uint)i)).ToArray());
