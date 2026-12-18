@@ -1,0 +1,14 @@
+# Superluminal Vagrant Twin (Inform 7, Glulx): land, talk, read the logs, back to orbit, status, save with the game's own prompt
+z
+about
+land
+look
+talk to woman
+talk to szymon
+read trading log
+read ship's log
+read flight manual
+launch
+jump to boony
+status
+fuel

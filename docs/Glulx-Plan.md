@@ -4,7 +4,7 @@ Ausgangslage: Z-Machine, Magnetic, TADS 3, Level 9 laufen. Glulx fehlt komplett.
 Testspiele liegen in `GAME\Inform7`: BlueLacuna, CounterfeitMonkey-11, Superluminal_Vagrant_Twin (alle `.gblorb`).
 
 ## Quellen
-- Glulx-Spec 3.1.3: `docs\Glulx-Spec.md` (vorhanden)
+- Glulx-Spec 3.1.3: `docs\specs\Glulx-Spec.md` (im Repo, nur Referenz)
 - Glk-Spec und Blorb-Spec aus `iftechfoundation/ifarchive-if-specs`: vor Phase 2 als Kopie nach `docs\` legen
 - Clean-Room wie bei TADS: Referenzquellen (Glulxe, Glk) nur lesen, nie kopieren; eigene Lizenz MIT
 
@@ -42,7 +42,17 @@ Stand: `Skald.Glulx/GlkHost*.cs` (`GlkHost : IGlkHost`, Objekte in `GlkObjects.c
 - `GlulxMachine` als Adapter (wie `TadsMachine`); Terminal und Web verdrahten; Titelbild `Fspc`
 - Spielstände unter `SAVE\<spiel>_<slot>.glksav`, Web-Slotdialog wie bei TADS
 
-## Phase 5: Abnahme
+## Phase 5: Abnahme -- ERLEDIGT 2026-12-18 (nicht committet; Gargoyle-Abgleich stichprobenartig)
+`GlulxWalkthroughTests` (Seed 1) spielt `Walkthroughs/{Superluminal,CounterfeitMonkey,BlueLacuna}_Commands.txt` (je ca. 10-20 Befehle, Pruefung auf Kernsaetze, kein VM-Fehler); README (Abschnitt Glulx), CHANGELOG, GAMES.md ergaenzt. **Gargoyle-Abgleich (2026-12-18, `ClaudeTools\Gargoyle\gargoyle.exe`, Eingabe per `WScript.Shell` AppActivate + SendKeys mit 80 ms je Zeichen, sonst gehen Zeichen verloren; Fenstertitel = Spieltitel + Autor):** Superluminal (Intro, `land`, `talk to woman`, `status`) und Counterfeit Monkey (`tutorial off`, `look`, `n`: Sigil Street) stimmen in Text und Statuszeile (Credits/Fuel bzw. Raum/Goals/Score) mit Skald ueberein. Unterschiede: Gargoyle zeigt bei Counterfeit Monkey ein Grafikfenster (Stadtkarte) und beim Start einen Dialog mit Titelbild + `IFmd`-Beschreibung, Blaettern per "more"; Skald hat weder Grafikfenster noch Beschreibungsdialog. Blue Lacuna nicht verglichen. **Nicht gemacht:** Raum-fuer-Raum-Vergleich, vollstaendige Durchspiele. Lehre: MockIO mit `EndWhenInputEmpty` beendet erst, wenn auch die Tastenschlange leer ist; ueberzaehlige Tasten lassen das Spiel mit leeren Zeilen endlos weiterlaufen (Counterfeit Monkey: Regex-Tabelle), kein VM-Fehler. VM-Tempo: ca. 5 Mio. Anweisungen/s Debug, ca. 27 Mio./s Release.
+
+### TODO aus dem Gargoyle-Abgleich (Unterschiede zu Gargoyle)
+- Grafikfenster (Glk `winType_Graphics`, `image_draw`/`window_fill_rect`, Blorb-Pict): Counterfeit Monkey zeichnet seine Stadtkarte so; Skald meldet gestalt 0 und zeigt nichts
+- Startdialog wie Gargoyle: Titelbild + Beschreibung aus `IFmd` (Titel, Autor, Zusammenfassung); Skald zeigt nur das Titelbild
+- Blaettern ("more") bei langen Ausgaben im Terminal prüfen (Z-Machine hat `PageOutput`, bei Glulx gesetzt, nicht gegen Gargoyle verglichen)
+- Blue Lacuna und weitere Spiele Raum fuer Raum gegen Gargoyle vergleichen; volle Durchspiele
+- Sound (Blorb-Snd, Glk-Kanaele), Hyperlinks, Zeitgeber waehrend Zeileneingabe, mehrere Pufferfenster, Gitterfenster unten/seitlich
+
+### Ursprünglicher Plan Phase 5
 - Alle drei Inform-7-Spiele mit langen Befehlsfolgen headless (`Walkthroughs\*_Commands.txt`)
 - Vergleich mit einem Referenzinterpreter (Gargoyle/Glulxe) Raum für Raum; README, CHANGELOG, `docs\GAMES.md` ergänzen
 

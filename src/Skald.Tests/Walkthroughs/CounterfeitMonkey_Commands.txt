@@ -1,0 +1,17 @@
+# Counterfeit Monkey (Inform 7, Glulx): the introduction answered, then a walk through Atlantis (one key press for the story pause)
+yes
+yes
+look
+tutorial off
+look
+exits
+x r-remover
+n
+look
+e
+look
+s
+w
+look
+score
+z

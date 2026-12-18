@@ -1,0 +1,12 @@
+# Blue Lacuna (Inform 7, Glulx): the prologue's choices (MAN / WOMAN / ART), then the first moves of chapter one (the game starts with the key N)
+man
+woman
+art
+z
+look
+x me
+i
+z
+look
+get up
+look

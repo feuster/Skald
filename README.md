@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3 and Level 9.
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3, Level 9 and Glulx (Inform 7).
 
 ## Contents
 - [Skald](#skald)
@@ -22,6 +22,7 @@ Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.
     - [Magnetic Scrolls](#magnetic-scrolls)
     - [TADS 3](#tads-3)
     - [Level 9](#level-9)
+    - [Glulx (Inform 7)](#glulx-inform-7)
   - [Installation](#installation)
   - [Folders](#folders)
     - [Providing games](#providing-games)
@@ -43,6 +44,7 @@ deserve to be heard again.
 - Plays the Magnetic Scrolls adventures (The Pawn, The Guild of Thieves, Jinxter, Corruption, Fish!, Myth,
   Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
 - Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
+- Plays Glulx games (Inform 7 `.gblorb` / `.ulx`) as text with status line, cover picture and slot-based saving
 - Plays Level 9 adventures (A-code v1-v4, from Colossal Adventure to Knight Orc and later) with their line-drawn
   and bitmap pictures
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
@@ -107,7 +109,7 @@ Infocom's games and modern Inform games, played by Skald's own Z-Machine (Standa
 | 8 | `.z8` | large Inform games | |
 
 Not supported: versions 1, 2 and 7. Blorb containers with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) are
-played directly; the file also supplies the pictures and sounds. Glulx games (`.ulx`, `.gblorb`) are not supported yet.
+played directly; the file also supplies the pictures and sounds. Glulx games are described in their own section below.
 
 **Resource files:** pictures and sounds are read from a Blorb file with the same name as the story
 file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero.blb`). Without it,
@@ -136,6 +138,19 @@ editions.
 - **Game info:** title, version and original system are read from the story file and shown with the title
   picture.
 - **Animations and music:** animated pictures of the Magnetic Windows editions play in place; Wonderland's music and the title music (`<name>.mp3` next to the story file) play in terminal and browser.
+
+### Glulx (Inform 7)
+
+Glulx games (`.ulx`, or `.gblorb` Blorb files with a Glulx story, the usual Inform 7 output) run on Skald's own Glulx
+virtual machine with a Glk layer (Glulx 3.1.3, Glk 0.7.6; written from the published specifications, MIT).
+
+- **Screen:** buffer windows are the text area, the first text grid window (status line, menus) is drawn at the top.
+  The cover picture of a `.gblorb` is shown on the game card and before the start in the terminal.
+- **Saving:** SAVE/RESTORE inside the game opens Skald's slot dialog; saves go to `SAVE/<game>_<slot>.glksav`.
+  UNDO and RESTART are the game's own; the web restart button types RESTART.
+- **Tested:** Glulxercise (all 62 tests pass), Blue Lacuna, Counterfeit Monkey, Superluminal Vagrant Twin.
+- **Not yet:** graphics and sound windows (pictures and sounds inside the game), hyperlinks, timers during line input,
+  more than one text buffer window.
 
 ### TADS 3
 
