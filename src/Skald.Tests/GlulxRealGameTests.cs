@@ -51,7 +51,7 @@ public sealed class GlulxRealGameTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Glulxercise (Andrew Plotkin's Glulx interpreter test, GAME\Glulx\glulxercise.ulx, not part of the repository) checks itself: every test
+    /// Glulxercise (Andrew Plotkin's Glulx interpreter test, GAME\Glulx\UnitTests\glulxercise.ulx) checks itself: every test
     /// prints "Passed." or "N tests failed.". All of its tests are run one by one; the statistical random test gets a second try.
     /// </summary>
     [Theory]
@@ -70,7 +70,7 @@ public sealed class GlulxRealGameTests(ITestOutputHelper output)
     [Fact]
     public async Task Glulxercise_AllTestsPass()
     {
-        if (Find("Glulx", "glulxercise.ulx") is not { } path) return;
+        if (Find(Path.Combine("Glulx", "UnitTests"), "glulxercise.ulx") is not { } path) return;
         var game = Load(path)!;
         var names = "operand arith bigmul comvar comarith bitwise shift trunc extend aload astore arraybit call callstack jump jumpform compare stack gestalt throw streamnum strings ramstring iosys iosys2 iosys3 filter nullio glk gidispa random nonrandom search mzero mcopy undo multiundo extundo restore verify protect memsize undomemsize undorestart heap undoheap acceleration floatconv floatarith floatmod floatround floatexp floattrig floatatan2 fjumpform fjump fcompare fprint doubleconv doublearith doubleround doubleexp doublemod doubletrig doubleatan2 doublejump doublecomp doublehypot doubleprint safari5".Split(' ');
         var failed = new List<string>();
