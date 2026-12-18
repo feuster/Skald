@@ -207,6 +207,18 @@ public sealed class BlorbResourceMap
 
     // ── Factory ───────────────────────────────────────────────────────────
 
+    /// <summary>The frontispiece (cover, Fspc chunk) of a Blorb file as PNG/JPEG bytes, or null (no Blorb, no cover).</summary>
+    public static byte[]? ReadCover(string path)
+    {
+        try
+        {
+            if (!path.EndsWith("blorb", StringComparison.OrdinalIgnoreCase)) return null;
+            var map = Load(path);
+            return map.IsOk && map.Value!.Frontispiece is { } n && map.Value.TryGetPicture(n) is { IsOk: true } p ? p.Value![8..] : null;   // the stored resource keeps its IFF chunk header
+        }
+        catch (IOException) { return null; }
+    }
+
     public static Result<BlorbResourceMap> Load(string path)
     {
         if (!File.Exists(path))

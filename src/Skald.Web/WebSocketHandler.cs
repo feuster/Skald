@@ -43,7 +43,6 @@ public sealed class WebSocketHandler
 
             var storyData = BlorbResourceMap.ReadStoryFile(storyPath);
             if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
-            if (BlorbResourceMap.IsGlulx(storyData)) { await io.SendError(_opts.Localizer.T("Error.GlulxNotSupported", Path.GetFileName(storyPath)), ct); return; }
 
             if (Skald.Magnetic.MagneticMachine.IsMagneticStory(storyData))
             {
@@ -103,7 +102,7 @@ public sealed class WebSocketHandler
             CurrentIo = io;
             var machine = CreateMachine(storyData, gameId, io, storyPath);
             if (machine is null) { await io.SendError(_opts.Localizer.T("Error.InvalidVersion", storyData[0]), ct); return; }
-            _restartInGame = machine is Skald.Tads.TadsMachine;
+            _restartInGame = machine is Skald.Tads.TadsMachine or Skald.Glulx.GlulxMachine;
 
             var boot = machine.Boot(storyData);
             if (!boot.IsOk) { await io.SendError(_opts.Localizer.T("Error.LoadFailed") + ": " + boot.Error, ct); return; }
@@ -179,6 +178,12 @@ public sealed class WebSocketHandler
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
                 OnPicture       = png => io.SendMessage(new PictureMessage("data:image/png;base64," + Convert.ToBase64String(png))).GetAwaiter().GetResult(),
+            };
+        if (BlorbResourceMap.IsGlulx(storyData))   // Glulx: text with status line, saves as SAVE\<game>_<slot>.glksav
+            return new Skald.Glulx.GlulxMachine(io, storyPath, _opts.SaveDirectory)
+            {
+                OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
+                OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
             };
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))   // TADS 3: text with status line, the game's own files in SAVE
         {

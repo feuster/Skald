@@ -35,7 +35,10 @@ Stand: `Skald.Glulx/GlkHost*.cs` (`GlkHost : IGlkHost`, Objekte in `GlkObjects.c
 - Grafik und Sound über Blorb (`glk_image_draw`, `glk_schannel_*`): Terminal Sixel/LayeredSoundPlayer, Web wie TADS
 - Dispatch-Tabelle (Selektoren) und Glk-Objekt-IDs (Fenster, Stream, Fileref)
 
-## Phase 4: Adapter und Oberflächen
+## Phase 4: Adapter und Oberflächen -- ERLEDIGT 2026-12-18 (nicht committet)
+`GlulxMachine` (Adapter wie `TadsMachine`: Boot/Step, Slot-Dialoge `OnSavePrompt`/`OnRestorePrompt`, Spielstände `SAVE\<spiel>_<slot>.glksav` über `GlkHost.SaveSlotPath`), Terminal `PlayGlulxAsync`, Web `CreateMachine`, Restart-Knopf tippt `restart` (wie TADS), Titelbild aus `Fspc` (`BlorbResourceMap.ReadCover`; Web `/cover`, Terminal-Titelbild), `/saves` listet `.glksav`, `Error.GlulxNotSupported` entfernt. Tests `GlulxMachineTests`. Live im Web geprüft (Superluminal: Statuszeile, look, Speichern-Dialog, Cover 200 image/jpeg); Terminal nicht live geprüft.
+
+### Ursprünglicher Plan Phase 4
 - `GlulxMachine` als Adapter (wie `TadsMachine`); Terminal und Web verdrahten; Titelbild `Fspc`
 - Spielstände unter `SAVE\<spiel>_<slot>.glksav`, Web-Slotdialog wie bei TADS
 

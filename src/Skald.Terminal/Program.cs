@@ -252,7 +252,11 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
     webApp.MapGet("/cover", (string game) =>
     {
         var png = GameLibrary.ResolveCompanion(dirs.GamePath, game, ".png");
-        return png is not null ? Results.File(png, "image/png") : Results.NotFound();
+        if (png is not null) return Results.File(png, "image/png");
+        // Blorb cover (Inform 7 .gblorb/.zblorb carry their title picture in the Fspc chunk)
+        var story = GameLibrary.ResolveStory(dirs.GamePath, game);
+        return story is not null && Skald.Sound.BlorbResourceMap.ReadCover(story) is { } cover
+            ? Results.File(cover, cover[0] == 0x89 ? "image/png" : "image/jpeg") : Results.NotFound();
     });
 
     // Title and details of a game read from its story file (Magnetic: header table, Z-Machine: release/serial); 404 when unknown
@@ -288,7 +292,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
     // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav, Level 9 .l9sav): [{game, slot, file, saved}], newest first
     webApp.MapGet("/saves", () => Results.Ok(
         (Directory.Exists(dirs.SavePath) ? new DirectoryInfo(dirs.SavePath).GetFiles() : [])
-            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" or ".l9sav" && f.Name.Contains('_'))
+            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav" && f.Name.Contains('_'))
             .OrderByDescending(f => f.LastWriteTimeUtc)
             .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name); var i = stem.IndexOf('_');
                            return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; })));
@@ -303,7 +307,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         var prefix = $"{gameId}_";
         var slots  = Directory
             .GetFiles(dirs.SavePath, $"{gameId}_*.*")
-            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav" or ".l9sav")
+            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav")
             .Select(f =>
             {
                 var stem = Path.GetFileNameWithoutExtension(f);

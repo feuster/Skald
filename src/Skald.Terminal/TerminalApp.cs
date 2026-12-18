@@ -481,14 +481,6 @@ public sealed class TerminalApp
             return;
         }
 
-        if (BlorbResourceMap.IsGlulx(storyData))   // Glulx VM: planned, see docs/Glulx-Plan.md
-        {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(_loc.T("Error.GlulxNotSupported", Path.GetFileName(storyPath)))}[/]");
-            AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
-            MenuKey();
-            return;
-        }
-
         ShowTitlePicture(storyPath, storyData);
         var io      = new TerminalIO(_config);
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))
@@ -501,6 +493,12 @@ public sealed class TerminalApp
         {
             io.PageOutput = true;
             await PlayMagneticAsync(storyPath, storyData, io);
+            return;
+        }
+        if (BlorbResourceMap.IsGlulx(storyData))
+        {
+            io.PageOutput = true;
+            await PlayGlulxAsync(storyPath, storyData, io);
             return;
         }
         if (Skald.Tads.TadsMachine.IsT3Story(storyData))
@@ -649,10 +647,11 @@ public sealed class TerminalApp
     private void ShowTitlePicture(string storyPath, byte[] storyData)
     {
         var png = Path.ChangeExtension(storyPath, ".png");
-        if (!File.Exists(png) || Console.IsOutputRedirected) return;
+        var blorbCover = File.Exists(png) ? null : BlorbResourceMap.ReadCover(storyPath);
+        if ((!File.Exists(png) && blorbCover is null) || Console.IsOutputRedirected) return;
         if (!(_config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect()))) return;
         PngDecoder.PngImage? img;
-        try { img = PngDecoder.Decode(File.ReadAllBytes(png)); } catch { return; }
+        try { img = blorbCover is null ? PngDecoder.Decode(File.ReadAllBytes(png)) : ImageDecoder.Decode(blorbCover); } catch { return; }
         if (img is null) return;
         // shortcut: cell size assumed 10x20 px (Windows Terminal); the whole picture fits above the title, details and key prompt
         img = Skald.Sound.ImageDecoder.Fit(img, Math.Max(10, Console.WindowWidth - 1) * 10, Math.Max(4, Console.WindowHeight - 6) * 20);
@@ -842,6 +841,23 @@ public sealed class TerminalApp
     }
 
     /// <summary>TADS 3 (.t3): text through TerminalIO with a status line; the game's own files go to SAVE.</summary>
+    private async Task PlayGlulxAsync(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        io.StoryVersion = 3;
+        var gm = new Skald.Glulx.GlulxMachine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.glksav"));
+        gm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        gm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var boot = gm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        AnsiConsole.Clear();
+        io.PlaceCursorBelowStatus();
+        try   { await RunGameLoopAsync(gm, io); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
+    }
+
     private async Task PlayTadsAsync(string storyPath, byte[] storyData, TerminalIO io)
     {
         io.StoryVersion = 3;

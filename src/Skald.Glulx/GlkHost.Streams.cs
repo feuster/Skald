@@ -219,15 +219,29 @@ public sealed partial class GlkHost
         NewFileRef(PathFor(string.Concat(StringAt(nameAddr).Select(RuneText)), usage), usage, rock);
 
     /// <summary>The host's stand-in for the file dialog: asks for a name on the console; an empty answer cancels.</summary>
+    /// <summary>Slot dialog for saved games (usage 1): (restore, text prompt) in, file path out (null = cancelled). Unset: a text prompt.</summary>
+    public Func<bool, Func<string?>, string?>? SaveSlotPath { get; set; }
+
     uint FileRefByPrompt(uint usage, uint mode, uint rock)
     {
         Flush();
-        io.Print(mode == 2 ? "Enter the name of the file to read: " : "Enter a name for the file: ");
-        var r = io.ReadLineAsync(64).GetAwaiter().GetResult();
-        if (!r.IsOk || string.IsNullOrWhiteSpace(r.Value)) return 0;
-        var path = PathFor(r.Value, usage);
+        if ((usage & 0xFF) == 1 && SaveSlotPath is { } slot)
+        {
+            var p = slot(mode == 2, () => AskName(mode));
+            return p is null || (mode == 2 && !File.Exists(p)) ? 0 : NewFileRef(p, usage, rock);
+        }
+        var name = AskName(mode);
+        if (string.IsNullOrWhiteSpace(name)) return 0;
+        var path = PathFor(name, usage);
         if (mode == 2 && !File.Exists(path)) return 0;
         return NewFileRef(path, usage, rock);
+    }
+
+    string? AskName(uint mode)
+    {
+        io.Print(mode == 2 ? "Enter the name of the file to read: " : "Enter a name for the file: ");
+        var r = io.ReadLineAsync(64).GetAwaiter().GetResult();
+        return r.IsOk ? r.Value : null;
     }
 
     static void TryDelete(string path)

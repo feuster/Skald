@@ -36,7 +36,6 @@
 
   <data name="Error.FileNotFound"     xml:space="preserve"><value>Datei nicht gefunden: {0}</value></data>
   <data name="Error.InvalidVersion"   xml:space="preserve"><value>Nicht unterst&#252;tzte Z-Machine-Version: {0}</value></data>
-  <data name="Error.GlulxNotSupported" xml:space="preserve"><value>Glulx-Spiele (.ulx, .gblorb) werden noch nicht unterst&#252;tzt: {0}</value></data>
   <data name="Error.SaveFailed"       xml:space="preserve"><value>Spielstand konnte nicht gespeichert werden: {0}</value></data>
   <data name="Error.LoadFailed"       xml:space="preserve"><value>Spielstand konnte nicht geladen werden: {0}</value></data>
   <data name="Error.CorruptStoryFile" xml:space="preserve"><value>Die Story-Datei scheint besch&#228;digt zu sein.</value></data>
