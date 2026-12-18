@@ -24,6 +24,14 @@ public sealed class BlorbResourceMap
     /// <summary>Picture numbers listed in the APal chunk (palette-less pictures drawn with the shared screen palette).</summary>
     public IReadOnlySet<int> AdaptivePictures => _adaptive;
 
+    /// <summary>IFmd chunk: the iFiction metadata record (XML text: title, author, ...), or null.</summary>
+    public string? Metadata { get; private set; }
+    /// <summary>Fspc chunk: number of the frontispiece (cover) picture, or null.</summary>
+    public int? Frontispiece { get; private set; }
+    private readonly Dictionary<int, int> _loops = new();
+    /// <summary>Loop chunk: repeat count per sound number (0 = forever).</summary>
+    public IReadOnlyDictionary<int, int> Loops => _loops;
+
     public bool HasSoundResources   => _sounds.Count   > 0;
     public bool HasPictureResources => _pictures.Count > 0;
 
@@ -214,7 +222,7 @@ public sealed class BlorbResourceMap
         }
     }
 
-    /// <summary>The Z-Machine story inside a Blorb (ZCOD chunk, e.g. .zblorb), or null.</summary>
+    /// <summary>The Z-Machine story (ZCOD chunk, .zblorb) or Glulx image (GLUL chunk, .gblorb) inside a Blorb, or null.</summary>
     public static byte[]? ExtractStory(byte[] d)
     {
         if (d.Length < 12 || ReadAscii4(d, 0) != "FORM" || ReadAscii4(d, 8) != "IFRS") return null;
@@ -222,7 +230,7 @@ public sealed class BlorbResourceMap
         {
             int len = ReadBE32(d, o + 4);
             if (len < 0 || o + 8 + len > d.Length) break;
-            if (ReadAscii4(d, o) == "ZCOD") return d[(o + 8)..(o + 8 + len)];
+            if (ReadAscii4(d, o) is "ZCOD" or "GLUL") return d[(o + 8)..(o + 8 + len)];
             o += 8 + len + (len & 1);
         }
         return null;
@@ -232,8 +240,11 @@ public sealed class BlorbResourceMap
     public static byte[] ReadStoryFile(string path)
     {
         var data = File.ReadAllBytes(path);
-        return Path.GetExtension(path).Equals(".zblorb", StringComparison.OrdinalIgnoreCase) ? ExtractStory(data) ?? data : data;
+        return Skald.Config.GameLibrary.IsBlorbStory(path) ? ExtractStory(data) ?? data : data;
     }
+
+    /// <summary>Glulx image: starts with "Glul" (Glulx spec 1.4, header magic number).</summary>
+    public static bool IsGlulx(byte[] d) => d.Length >= 4 && d[0] == (byte)'G' && d[1] == (byte)'l' && d[2] == (byte)'u' && d[3] == (byte)'l';
 
     public static Result<BlorbResourceMap> Load(byte[] data)
     {
@@ -261,6 +272,12 @@ public sealed class BlorbResourceMap
 
                 if (id == "Reso" && size >= 8)
                     map.ParseReso(data, body);
+                if (id == "IFmd" && body + size <= data.Length)
+                    map.Metadata = System.Text.Encoding.UTF8.GetString(data, body, size);
+                if (id == "Fspc" && size >= 4)
+                    map.Frontispiece = ReadBE32(data, body);
+                if (id == "Loop")
+                    for (var q = 0; q + 8 <= size; q += 8) map._loops[ReadBE32(data, body + q)] = ReadBE32(data, body + q + 4);
                 if (id == "APal")
                     for (var q = 0; q + 4 <= size; q += 4) map._adaptive.Add(ReadBE32(data, body + q));
 

@@ -106,6 +106,29 @@ public sealed class BlorbResourceMapTests
         }
         Assert.Equal([5, 6, 7], BlorbResourceMap.ExtractStory(Iff(("Pict", new byte[3]), ("ZCOD", [5, 6, 7]))));
         Assert.Null(BlorbResourceMap.ExtractStory(Iff(("Pict", new byte[4]))));
+        Assert.Equal(System.Text.Encoding.ASCII.GetBytes("Glul"), BlorbResourceMap.ExtractStory(Iff(("GLUL", System.Text.Encoding.ASCII.GetBytes("Glul")))));
+        Assert.True(BlorbResourceMap.IsGlulx("Glul\0\0"u8.ToArray()));
+        Assert.False(BlorbResourceMap.IsGlulx([5, 0, 0, 0]));
+    }
+
+    [Fact]
+    public void Load_ReadsMetadataFrontispieceAndLoops()
+    {
+        static byte[] Chunk(string id, byte[] body) => [.. System.Text.Encoding.ASCII.GetBytes(id), 0, 0, 0, (byte)body.Length, .. body, .. (body.Length % 2 == 1 ? new byte[] { 0 } : [])];
+        var parts = new[]
+        {
+            Chunk("IFmd", "<ifindex>"u8.ToArray()),
+            Chunk("Fspc", [0, 0, 0, 7]),
+            Chunk("Loop", [0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2]),
+        };
+        var body = parts.SelectMany(p => p).ToArray();
+        var n = body.Length + 4;
+        var file = new byte[] { (byte)'F', (byte)'O', (byte)'R', (byte)'M', 0, 0, (byte)(n >> 8), (byte)n, (byte)'I', (byte)'F', (byte)'R', (byte)'S' }.Concat(body).ToArray();
+        var map = BlorbResourceMap.Load(file).Value!;
+        Assert.Equal("<ifindex>", map.Metadata);
+        Assert.Equal(7, map.Frontispiece);
+        Assert.Equal(0, map.Loops[3]);
+        Assert.Equal(2, map.Loops[4]);
     }
 
     [Fact]

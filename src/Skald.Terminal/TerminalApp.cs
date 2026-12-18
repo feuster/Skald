@@ -481,6 +481,14 @@ public sealed class TerminalApp
             return;
         }
 
+        if (BlorbResourceMap.IsGlulx(storyData))   // Glulx VM: planned, see docs/Glulx-Plan.md
+        {
+            AnsiConsole.MarkupLine($"[red]{Markup.Escape(_loc.T("Error.GlulxNotSupported", Path.GetFileName(storyPath)))}[/]");
+            AnsiConsole.MarkupLine($"[grey]{_loc.T("Game.PressAnyKey")}[/]");
+            MenuKey();
+            return;
+        }
+
         ShowTitlePicture(storyPath, storyData);
         var io      = new TerminalIO(_config);
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))

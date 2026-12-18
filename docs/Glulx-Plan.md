@@ -8,7 +8,7 @@ Testspiele liegen in `GAME\Inform7`: BlueLacuna, CounterfeitMonkey-11, Superlumi
 - Glk-Spec und Blorb-Spec aus `iftechfoundation/ifarchive-if-specs`: vor Phase 2 als Kopie nach `docs\` legen
 - Clean-Room wie bei TADS: Referenzquellen (Glulxe, Glk) nur lesen, nie kopieren; eigene Lizenz MIT
 
-## Phase 1: Blorb und Erkennung (klein)
+## Phase 1: Blorb und Erkennung (klein) - erledigt 2026-12-18
 - `.ulx` und `.gblorb` in `GameLibrary.StoryExtensions`; GLUL-Chunk lesen, analog `ExtractStory`
 - Blorb-Chunks ergänzen: `IFmd` (Titel/Autor), `Fspc` (Titelbild), `Loop`, `Plte`
 - Test mit synthetischem Blorb (wie `BlorbResourceMapTests`)

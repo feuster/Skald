@@ -8,7 +8,7 @@ namespace Skald.Config;
 public static class GameLibrary
 {
     /// <summary>Story extensions, preferred first when several files share a base name (zork1.z1 + zork1.z3 -> z3).</summary>
-    public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1", ".l9", ".sna", ".zblorb"];
+    public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1", ".l9", ".sna", ".zblorb", ".ulx", ".gblorb"];
 
     /// <summary>Story file without a story extension: first part of the Level 9 PC releases (same as Level9Machine.MultiPartFirstFile).</summary>
     const string Level9MultiPart = "gamedat1.dat";
@@ -34,16 +34,17 @@ public static class GameLibrary
             .Where(f => IsStoryFile(f) && !InIgnoredFolder(Path.GetRelativePath(gameDir, f)))
             .ToList();
         // a .zblorb next to its own unpacked story (game.z5 + game.blb) is the same game: list it once
-        var plain = all.Where(f => !IsZBlorb(f)).Select(f => Path.ChangeExtension(f, null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return all.Where(f => !IsZBlorb(f) || !plain.Contains(Path.ChangeExtension(f, null)))
+        var plain = all.Where(f => !IsBlorbStory(f)).Select(f => Path.ChangeExtension(f, null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return all.Where(f => !IsBlorbStory(f) || !plain.Contains(Path.ChangeExtension(f, null)))
             .OrderBy(f => Path.GetRelativePath(gameDir, f), StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
-    static bool IsZBlorb(string path) => Path.GetExtension(path).Equals(".zblorb", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Blorb that carries its own story (.zblorb Z-Machine, .gblorb Glulx).</summary>
+    public static bool IsBlorbStory(string path) => Path.GetExtension(path).ToLowerInvariant() is ".zblorb" or ".gblorb";
 
     /// <summary>Resource Blorb of a story: the .zblorb itself, else the ".blb" next to the story file.</summary>
-    public static string BlorbPath(string storyPath) => IsZBlorb(storyPath) ? storyPath : Path.ChangeExtension(storyPath, ".blb");
+    public static string BlorbPath(string storyPath) => IsBlorbStory(storyPath) ? storyPath : Path.ChangeExtension(storyPath, ".blb");
 
     /// <summary>Game id of a story file below <paramref name="gameDir"/>.</summary>
     public static string GameId(string gameDir, string storyPath) =>

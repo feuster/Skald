@@ -46,6 +46,12 @@ public sealed class GameLibraryTests : IDisposable
         Assert.Contains("eden.zblorb", rel);
         Assert.DoesNotContain("both.zblorb", rel);
         Assert.Contains("both.z5", rel);
+        File.WriteAllBytes(Path.Combine(_game, "bl.gblorb"), [0]);
+        File.WriteAllBytes(Path.Combine(_game, "raw.ulx"), [0]);
+        rel = GameLibrary.FindStoryFiles(_game).Select(f => Path.GetRelativePath(_game, f).Replace('\\', '/')).ToList();
+        Assert.Contains("bl.gblorb", rel);
+        Assert.Contains("raw.ulx", rel);
+        Assert.EndsWith("bl.gblorb", GameLibrary.BlorbPath(Path.Combine(_game, "bl.gblorb")));
         Assert.EndsWith("eden.zblorb", GameLibrary.BlorbPath(Path.Combine(_game, "eden.zblorb")));
         Assert.EndsWith("zork1.blb", GameLibrary.BlorbPath(Path.Combine(_game, "zork1.z3")));
     }

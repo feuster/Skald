@@ -38,6 +38,7 @@
 
   <data name="Error.FileNotFound"     xml:space="preserve"><value>File not found: {0}</value></data>
   <data name="Error.InvalidVersion"   xml:space="preserve"><value>Unsupported Z-Machine version: {0}</value></data>
+  <data name="Error.GlulxNotSupported" xml:space="preserve"><value>Glulx games (.ulx, .gblorb) are not supported yet: {0}</value></data>
   <data name="Error.SaveFailed"       xml:space="preserve"><value>Could not save game: {0}</value></data>
   <data name="Error.LoadFailed"       xml:space="preserve"><value>Could not load save file: {0}</value></data>
   <data name="Error.CorruptStoryFile" xml:space="preserve"><value>Story file appears to be corrupt.</value></data>

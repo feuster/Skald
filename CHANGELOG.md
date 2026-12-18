@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
-## [1.5.0] — unreleased
+## [1.6.0] — unreleased
 
 ### Added
 - Level 9 games (A-code v1-v4: game data `.l9`, Spectrum snapshots `.sna`) with line-drawn pictures (`<name>.pic`; terminal Sixel, browser image) and the bitmap pictures of the V4 games (port of Level9 `bitmap.c`, all formats; PC editions start from `gamedat1.dat`): terminal and web, SAVE/RESTORE through the slot dialogs (`SAVE/<game>_<slot>.l9sav`); new GPL-2.0-or-later module `Skald.Level9` (port of the Level9 5.3 interpreter); tests play the scripts of the Level9 test suite against its reference transcripts
@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Unpack disk images and archives in GAME (terminal game selection `[Unpack disk images and archives]`, browser button on the server machine): ZIP, GZIP, Amiga ADF, C64 D64, Amstrad CPC DSK, Apple II DSK, Atari 8-bit ATR (both sides), BBC Micro DFS and raw disks, also nested, plus Blorb files with a Z-Machine story (`.zblorb` -> story + `.blb`); files go to `GAME/_extracted/<image>/`, games found in them (Z-Machine, also raw Infocom stories on disks without a file system; Magnetic Scrolls, TADS 3, Level 9 with its line-drawn pictures) are reported and listed; games already in GAME are skipped (Z-Machine: same version, release, serial and checksum), the originals stay untouched; optional automatic mode (setting "Auto-unpack images" / `autoExtractImages`, off by default) unpacks new or changed images whenever the game list is shown
 
 - Blorb files with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) can be played directly from `GAME` (terminal and browser); the file also supplies pictures and sounds
+
+- Glulx files (`.ulx`, `.gblorb`) are recognised and listed; Skald reports that Glulx is not supported yet instead of failing; Blorb metadata (`IFmd`), cover picture (`Fspc`) and sound loops (`Loop`) are read
 
 ### Fixed
 - `set_true_colour` (Z-Machine 1.1) was ignored: games now get their 15-bit RGB colours

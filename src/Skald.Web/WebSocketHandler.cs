@@ -43,6 +43,7 @@ public sealed class WebSocketHandler
 
             var storyData = BlorbResourceMap.ReadStoryFile(storyPath);
             if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
+            if (BlorbResourceMap.IsGlulx(storyData)) { await io.SendError(_opts.Localizer.T("Error.GlulxNotSupported", Path.GetFileName(storyPath)), ct); return; }
 
             if (Skald.Magnetic.MagneticMachine.IsMagneticStory(storyData))
             {
