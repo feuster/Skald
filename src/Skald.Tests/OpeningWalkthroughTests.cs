@@ -87,6 +87,40 @@ public sealed class OpeningWalkthroughTests
         "A large jigsaw piece, six inches on a side", "Churchyard",
         "You have so far scored 1 out of a possible 100, in 9 turns");
 
+    /// <summary>
+    /// TerpEtude (Andrew Plotkin's interpreter exerciser, GAME\\Z-Machine\\etude.z5, Standard 0.99): the self-checking parts: signed multiplication/division/modulo,
+    /// single and multiple undo, the accented characters 155 to 223, the header flags Skald reports. (Colour, timed input and the styles are visual or need a clock.)
+    /// </summary>
+    [Fact]
+    public void Etude_ArithmeticUndoAccentsAndHeader() => Check("etude.z5", "Etude_Commands.txt",
+        "13 * 5 = 65 (ok)", "-13 * -5 = 65 (ok)", "13 % -5 = 3 (ok)", "-13 % -5 = -3 (ok)",
+        "This aspect of your interpreter appears to behave according to spec.",
+        "Undo succeeded (undid second move).", "Undo succeeded (undid first move).", "it supports multiple \"undo\".",
+        "a-umlaut:ä", "sz-ligature:ß", "o-slash:ø", "inverse-?:¿",
+        "Your interpreter claims to follow revision 1.1 of the Z-Spec.", "Interpreter claims that \"undo\" IS available.");
+
+    /// <summary>
+    /// Curses (Release 16, V5): the full solution from GAME\\Z-Machine\\curses__R16_walkthrough.txt (554 of 550 points, 1114 turns); the score is checked after
+    /// every section against the walkthrough and the game ends with "You have won". Seed 1: the statue puzzle and the paces on the croquet lawn are random per game.
+    /// </summary>
+    [Fact]
+    public void Curses_FullSolution_WinsWith554Points() => Check("curses.z5", "Curses_Commands.txt",
+        "Release 16 / Serial number 951024", "scored 19 out of a possible 550", "scored 28 out of", "scored 54 out of", "scored 83 out of",
+        "scored 144 out of", "scored 176 out of", "scored 232 out of", "scored 270 out of", "scored 362 out of", "scored 402 out of",
+        "scored 453 out of", "scored 475 out of", "scored 498 out of", "scored 542 out of",
+        "*** You have won ***", "In that game you scored 554 out of a possible 550");
+
+    /// <summary>
+    /// Abenteuer (Toni Arnold's German Colossal Cave Adventure, GAME\\Z-Machine\\abent.z5): the opening with German commands. The complete 350-point
+    /// solution (colossal-cave-adventure-350-walkthrough.md, English commands) is not translated yet: its routes are only sketched and the dwarves and the pirate are random.
+    /// </summary>
+    [Fact]
+    public void Abent_Opening_GrateBirdAndGold() => Check("abent.z5", "Abent_Commands.txt",
+        "Übersetzt ins Deutsche von Toni Arnold (1998)", "Am Ende der Strasse", "Im Innern des Hauses", "Schlüsselbund: Genommen.",
+        "Du öffnest das stählerne Gitter.", "Im Kopfsteingang", "Du schaltest die blecherne Laterne ein.", "Du fängst den Vogel im Weidenkäfig.",
+        "In der Nebelhalle", "Genommen! [Dein Punktestand hat sich erhöht um sieben Punkte.]", "Aus dem Schatten hinter dir springt ein bärtiger Pirat!",
+        "Halle des Bergkönigs", "Der kleine Vogel greift mit wilder Entschlossenheit", "Du hast bisher 63 Punkte von möglichen 350");
+
     [Fact]
     public void Opening_Dump()
     {

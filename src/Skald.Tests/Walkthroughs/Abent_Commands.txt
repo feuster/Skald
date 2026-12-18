@@ -1,0 +1,27 @@
+# Abenteuer (abent.z5, Toni Arnold: German Colossal Cave Adventure, Release 5): the opening as in colossal-cave-adventure-350-walkthrough.md with German commands
+# (house, grate, cobble crawl, wicker cage, lamp, bird, Hall of Mists, gold; seed 1: the pirate shows up early and takes the gold, so 63 points)
+o
+nimm alles
+w
+s
+s
+s
+schliesse gitter mit schluessel auf
+oeffne gitter
+u
+w
+nimm kaefig
+schalte lampe an
+w
+w
+w
+nimm vogel
+w
+u
+s
+nimm gold
+n
+n
+lass vogel fallen
+nimm vogel
+punkte

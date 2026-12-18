@@ -21,8 +21,11 @@ public sealed class StarcrossWalkthroughTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var c = Path.Combine(dir.FullName, "GAME", name);
-            if (File.Exists(c)) return c;
+            foreach (var sub in new[] { "", "Z-Machine" })   // GAME\ and GAME\Z-Machine (curses, abent, ...)
+            {
+                var c = Path.Combine(dir.FullName, "GAME", sub, name);
+                if (File.Exists(c)) return c;
+            }
             dir = dir.Parent;
         }
         return null;

@@ -1,0 +1,8 @@
+# TerpEtude (Plotkin): arithmetic (6), undo (13), accented characters (7), header flags (3)
+6
+13
+!x
+!x
+7
+!.
+3

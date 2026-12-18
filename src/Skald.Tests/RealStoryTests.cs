@@ -31,8 +31,11 @@ public sealed class RealStoryTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var candidate = Path.Combine(dir.FullName, "GAME", name);
-            if (File.Exists(candidate)) return candidate;
+            foreach (var sub in new[] { "", "Z-Machine" })   // GAME\ and GAME\Z-Machine (the compliance suites czech, abent, curses, etude)
+            {
+                var candidate = Path.Combine(dir.FullName, "GAME", sub, name);
+                if (File.Exists(candidate)) return candidate;
+            }
             dir = dir.Parent;
         }
 
