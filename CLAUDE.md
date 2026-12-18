@@ -284,7 +284,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3 und Level 9; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.6.0** (angehoben 2026-12-18; 1.5.0 wurde nie getaggt und ist darin enthalten; noch kein Git-Tag; letzter Tag `V1.4.0` = Release 1.4.0) — steht nur in `VERSION`, siehe Abschnitt 4.
+**Version: 1.6.0** (angehoben 2026-12-18, noch kein Git-Tag; letzter Tag `V1.5.0` = Release 1.5.0, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
