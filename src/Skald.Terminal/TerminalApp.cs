@@ -468,7 +468,7 @@ public sealed class TerminalApp
         AnsiConsole.MarkupLine($"[grey]{Markup.Escape(_loc.T("Game.Loading", Path.GetFileName(storyPath)))}[/]");
 
         byte[] storyData;
-        try   { storyData = await File.ReadAllBytesAsync(storyPath); }
+        try   { storyData = BlorbResourceMap.ReadStoryFile(storyPath); }
         catch (Exception ex)
         {
             AnsiConsole.MarkupLine($"[red]{Markup.Escape(_loc.T("Error.FileNotFound", ex.Message))}[/]");
@@ -548,7 +548,7 @@ public sealed class TerminalApp
                 gfxIo.PictureGamma = !v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase);   // Bug #130
                 gfxIo.BlackWhiteTheme = v6GameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);   // WinFrotz: schwarz/weiss
                 gfxIo.IsShogun = v6GameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
-                var v6BlorbPath = Path.ChangeExtension(storyPath, ".blb");   // next to the story file (also in subfolders)
+                var v6BlorbPath = GameLibrary.BlorbPath(storyPath);   // next to the story file (also in subfolders)
                 if (File.Exists(v6BlorbPath))   // pictures come from the Blorb: load it regardless of Sound.Enabled (only the sound player depends on it)
                 {
                     var v6Blorb = BlorbResourceMap.Load(v6BlorbPath);
@@ -585,7 +585,7 @@ public sealed class TerminalApp
 
         var cm       = (ClassicMachine)machine;
         var gameId   = Path.GetFileNameWithoutExtension(storyPath);
-        var blorbPath = Path.ChangeExtension(storyPath, ".blb");
+        var blorbPath = GameLibrary.BlorbPath(storyPath);
 
         cm.SetIO(io);
 

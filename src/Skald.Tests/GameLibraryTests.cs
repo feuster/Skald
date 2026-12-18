@@ -37,6 +37,20 @@ public sealed class GameLibraryTests : IDisposable
     }
 
     [Fact]
+    public void ZBlorb_IsAStory_ItsOwnResourceBlorb_AndListedOnceNextToUnpackedStory()
+    {
+        File.WriteAllBytes(Path.Combine(_game, "eden.zblorb"), [0]);
+        File.WriteAllBytes(Path.Combine(_game, "both.zblorb"), [0]);
+        File.WriteAllBytes(Path.Combine(_game, "both.z5"), [0]);
+        var rel = GameLibrary.FindStoryFiles(_game).Select(f => Path.GetRelativePath(_game, f).Replace('\\', '/')).ToList();
+        Assert.Contains("eden.zblorb", rel);
+        Assert.DoesNotContain("both.zblorb", rel);
+        Assert.Contains("both.z5", rel);
+        Assert.EndsWith("eden.zblorb", GameLibrary.BlorbPath(Path.Combine(_game, "eden.zblorb")));
+        Assert.EndsWith("zork1.blb", GameLibrary.BlorbPath(Path.Combine(_game, "zork1.z3")));
+    }
+
+    [Fact]
     public void FindStoryFiles_MissingFolder_IsEmpty() =>
         Assert.Empty(GameLibrary.FindStoryFiles(Path.Combine(_game, "nope")));
 

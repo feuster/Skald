@@ -106,8 +106,8 @@ Infocom's games and modern Inform games, played by Skald's own Z-Machine (Standa
 | 6 | `.z6` | Zork Zero, Arthur, Shogun, Journey | pictures need the matching `.blb` file |
 | 8 | `.z8` | large Inform games | |
 
-Not supported: versions 1, 2 and 7, and Blorb containers that embed the story file (`.zblorb`).
-Use the plain story file instead.
+Not supported: versions 1, 2 and 7. Blorb containers with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) are
+played directly; the file also supplies the pictures and sounds. Glulx games (`.ulx`, `.gblorb`) are not supported yet.
 
 **Resource files:** pictures and sounds are read from a Blorb file with the same name as the story
 file and the extension `.blb`, placed next to it (e.g. `ZorkZero.z6` + `ZorkZero.blb`). Without it,
@@ -207,7 +207,7 @@ Disk images and archives can be put into `GAME` as they are: in the terminal gam
 browser on the computer Skald runs on). Skald reads ZIP, GZIP, Amiga `.adf`, C64 `.d64`, Amstrad CPC `.dsk`,
 Apple II `.dsk`/`.do`, Atari 8-bit `.atr` (two-sided games: keep `... Side A` and `... Side B` together), BBC Micro
 `.ssd` and raw disks (`.st`, `.img`, Mac `.dsk`), also images inside a ZIP. Blorb files with a Z-Machine story
-(`.zblorb`) are split into the story and a `.blb` with its pictures and sounds. It writes the files to
+(`.zblorb`) inside archives are split into the story and a `.blb` with its pictures and sounds (a loose `.zblorb` in `GAME` is played as it is). It writes the files to
 `GAME/_extracted/<image>/` and reports the games it found (Z-Machine, Magnetic Scrolls, TADS 3, Level 9; Infocom
 stories also straight from the disk tracks, without a file system); they then appear in the game list, Level 9
 line-drawn pictures included. A game that is already in `GAME` is not unpacked again: Z-Machine games count as the

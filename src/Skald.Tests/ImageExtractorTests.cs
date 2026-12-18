@@ -95,16 +95,11 @@ public sealed class ImageExtractorTests(ITestOutputHelper output) : IDisposable
 
         var reports = ImageExtractor.Run(_game);
         Assert.DoesNotContain(reports, r => r.Image == "Arthur.blb");
-        var loose = Assert.Single(reports, r => r.Image == "game.zblorb");
-        Assert.Equal("Blorb", loose.Format);
-        Assert.Contains("(Z-Machine V5 r12 861010)", Assert.Single(loose.Games));
-        string dir = Path.Combine(_game, ImageExtractor.TargetFolder, "game");
-        Assert.Equal(ZStory("861010"), File.ReadAllBytes(Path.Combine(dir, "game.z5")));
-        Assert.True(File.Exists(Path.Combine(dir, "game.blb")));   // pictures and sounds next to the story
+        Assert.DoesNotContain(reports, r => r.Image == "game.zblorb");   // a loose .zblorb is a story file itself, played directly
         Assert.Contains("(Z-Machine V5 r12 870915)", Assert.Single(Assert.Single(reports, r => r.Image == "pack.zip").Games));
         Assert.True(File.Exists(Path.Combine(_game, ImageExtractor.TargetFolder, "pack", "other.blb")));
 
-        Assert.Single(Assert.Single(ImageExtractor.Run(_game), r => r.Image == "game.zblorb").Known);   // second run: already there
+        Assert.Single(Assert.Single(ImageExtractor.Run(_game), r => r.Image == "pack.zip").Known);   // second run: already there
     }
 
     [Fact]

@@ -97,7 +97,7 @@ internal static class ImageExtractor
         foreach (var story in GameLibrary.FindStoryFiles(gameDir))
             if (new FileInfo(story).Length <= MaxFile)
             {
-                var d = File.ReadAllBytes(story);
+                var d = Skald.Sound.BlorbResourceMap.ReadStoryFile(story);
                 known.TryAdd(GameKind(story, d)?.Key ?? Sha(d), Path.GetRelativePath(gameDir, story));
             }
         var partOf = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // second sides read with their first side

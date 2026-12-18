@@ -1,0 +1,51 @@
+# Plan: Glulx-/Glk-Unterstützung für Skald (Skald.Glulx)
+
+Ausgangslage: Z-Machine, Magnetic, TADS 3, Level 9 laufen. Glulx fehlt komplett. Blorb liest Pict/Snd/Reso/APal/Rect und ZCOD.
+Testspiele liegen in `GAME\Inform7`: BlueLacuna, CounterfeitMonkey-11, Superluminal_Vagrant_Twin (alle `.gblorb`).
+
+## Quellen
+- Glulx-Spec 3.1.3: `docs\Glulx-Spec.md` (vorhanden)
+- Glk-Spec und Blorb-Spec aus `iftechfoundation/ifarchive-if-specs`: vor Phase 2 als Kopie nach `docs\` legen
+- Clean-Room wie bei TADS: Referenzquellen (Glulxe, Glk) nur lesen, nie kopieren; eigene Lizenz MIT
+
+## Phase 1: Blorb und Erkennung (klein)
+- `.ulx` und `.gblorb` in `GameLibrary.StoryExtensions`; GLUL-Chunk lesen, analog `ExtractStory`
+- Blorb-Chunks ergänzen: `IFmd` (Titel/Autor), `Fspc` (Titelbild), `Loop`, `Plte`
+- Test mit synthetischem Blorb (wie `BlorbResourceMapTests`)
+
+## Phase 2: Glulx-VM (Kern, größter Brocken)
+- Neues Projekt `src/Skald.Glulx`: Speicherkarte (ROM/RAM/EXTSTART/ENDMEM), Header, `setmemsize`
+- Stack mit Call-Frames und Call-Stubs, 32-Bit-Opcodes, Operandenmodi
+- Strings: unkodiert, Unicode, komprimiert (Dekodiertabelle), Filter-IO
+- Funktionen: Stack- und Local-Argumente, `call`/`tailcall`/`callf*`, Fortsetzungen
+- Float und Double, Zufallszahlen (`SKALD_RANDOM_SEED` wie bei TADS), die Suchopcodes
+- Heap (`malloc`/`mfree`), `gestalt`, `glk`-Opcode als Hook zur Glk-Schicht
+- `save`/`restore`/`undo`/`restart`/`verify`: Quetzal-Variante für Glulx (Spec 1.8)
+- Tests: synthetische Images per Builder (wie `T3ImageTests`)
+
+## Phase 3: Glk-Schicht auf IZMachineIO
+- Zuerst: Streams, Textpuffer-Fenster, Zeilen- und Zeicheneingabe, Stile, Statuszeile (Gitterfenster)
+- Danach: Fenster-Baum (Split, Größen), Dateien (`SAVE\`), Zeitgeber, Unicode, Hyperlinks
+- Grafik und Sound über Blorb (`glk_image_draw`, `glk_schannel_*`): Terminal Sixel/LayeredSoundPlayer, Web wie TADS
+- Dispatch-Tabelle (Selektoren) und Glk-Objekt-IDs (Fenster, Stream, Fileref)
+
+## Phase 4: Adapter und Oberflächen
+- `GlulxMachine` als Adapter (wie `TadsMachine`); Terminal und Web verdrahten; Titelbild `Fspc`
+- Spielstände unter `SAVE\<spiel>_<slot>.glksav`, Web-Slotdialog wie bei TADS
+
+## Phase 5: Abnahme
+- Alle drei Inform-7-Spiele mit langen Befehlsfolgen headless (`Walkthroughs\*_Commands.txt`)
+- Vergleich mit einem Referenzinterpreter (Gargoyle/Glulxe) Raum für Raum; README, CHANGELOG, `docs\GAMES.md` ergänzen
+
+## Unit-Tests (je Phase, Pflicht vor Abschluss der Phase)
+- Phase 1: `BlorbResourceMapTests` für GLUL/IFmd/Fspc/Loop (synthetische Blorbs), `GameLibraryTests` für `.ulx`/`.gblorb`
+- Phase 2: `GlulxVmTests` mit Image-Builder: jeder Opcode-Block (Mathe, Sprünge, Stack, Arrays, Float/Double, Suche, Heap), Operandenmodi, Call-Stubs, Strings (alle drei Arten, Filter-IO), Fehlerfälle (ungültiger Opcode, Speicher außerhalb), `save`/`restore`/`undo` Rundlauf, feste Zufallszahlen
+- Phase 3: `GlkTests` mit MockIO: Fenster-Baum, Streams, Zeilen-/Zeicheneingabe, Stile, Dateien in `SAVE\`, Unicode, Zeitgeber
+- Phase 4: Adapter-Tests (`GlulxMachine_*`, Web-Slotdialog, Titelbild, Neustart), kein Absturz bei Spielende
+- Phase 5: `GlulxWalkthroughTests` (Seed fest, Befehlsdateien in `Walkthroughs\`), ohne `GAME` still übersprungen
+- Gesamtlauf `dotnet test` muss ohne Warnung und Fremdausgabe grün sein; Tests mit Spieldateien mit Timeout (wie TADS)
+
+## Risiken
+- Glk-Fenster-Layout im Terminal (Statuszeile, geteilte Fenster) ist aufwendiger als bei der Z-Machine
+- Performance der VM (Blue Lacuna ist groß): Interpreterschleife früh messen
+- Lizenz: Referenzquellen nur als Lesematerial verwenden

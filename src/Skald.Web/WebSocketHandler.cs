@@ -41,7 +41,7 @@ public sealed class WebSocketHandler
             if (storyPath is null) { await io.SendError(_opts.Localizer.T("Error.FileNotFound", gameId), ct); return; }
             gameId = Path.GetFileName(gameId);   // id may contain subfolders; saves use the plain game name
 
-            var storyData = await File.ReadAllBytesAsync(storyPath, ct);
+            var storyData = BlorbResourceMap.ReadStoryFile(storyPath);
             if (storyData.Length < 64) { await io.SendError(_opts.Localizer.T("Error.CorruptStoryFile"), ct); return; }
 
             if (Skald.Magnetic.MagneticMachine.IsMagneticStory(storyData))
@@ -232,7 +232,7 @@ public sealed class WebSocketHandler
         }
 
         // Wire sound
-        var blorbPath = Path.ChangeExtension(storyPath, ".blb");   // next to the story file
+        var blorbPath = Skald.Config.GameLibrary.BlorbPath(storyPath);   // next to the story file
         if (File.Exists(blorbPath))
         {
             var blorb = BlorbResourceMap.Load(blorbPath);

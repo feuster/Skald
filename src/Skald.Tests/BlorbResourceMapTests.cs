@@ -89,6 +89,26 @@ public sealed class BlorbResourceMapTests
     // ── Tests ─────────────────────────────────────────────────────────────
 
     [Fact]
+    public void ExtractStory_ReturnsZcodChunk_NullWithoutOne()
+    {
+        static byte[] Iff(params (string id, byte[] body)[] chunks)
+        {
+            var b = new List<byte>("IFRS"u8.ToArray());
+            foreach (var (id, body) in chunks)
+            {
+                b.AddRange(System.Text.Encoding.ASCII.GetBytes(id));
+                b.AddRange([(byte)(body.Length >> 24), (byte)(body.Length >> 16), (byte)(body.Length >> 8), (byte)body.Length]);
+                b.AddRange(body);
+                if ((body.Length & 1) != 0) b.Add(0);
+            }
+            var n = b.Count;
+            return [.. "FORM"u8.ToArray(), (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n, .. b];
+        }
+        Assert.Equal([5, 6, 7], BlorbResourceMap.ExtractStory(Iff(("Pict", new byte[3]), ("ZCOD", [5, 6, 7]))));
+        Assert.Null(BlorbResourceMap.ExtractStory(Iff(("Pict", new byte[4]))));
+    }
+
+    [Fact]
     public void Load_EmptyBytes_Fails()
     {
         var r = BlorbResourceMap.Load(Array.Empty<byte>());

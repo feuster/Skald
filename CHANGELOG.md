@@ -12,7 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Open the GAME folder from the game selection: terminal entry `[Open GAME folder]`, browser folder button (only for a browser on the server machine); the terminal game selection also has `<- Back` to the main menu and is shown even for a single game
 - Unpack disk images and archives in GAME (terminal game selection `[Unpack disk images and archives]`, browser button on the server machine): ZIP, GZIP, Amiga ADF, C64 D64, Amstrad CPC DSK, Apple II DSK, Atari 8-bit ATR (both sides), BBC Micro DFS and raw disks, also nested, plus Blorb files with a Z-Machine story (`.zblorb` -> story + `.blb`); files go to `GAME/_extracted/<image>/`, games found in them (Z-Machine, also raw Infocom stories on disks without a file system; Magnetic Scrolls, TADS 3, Level 9 with its line-drawn pictures) are reported and listed; games already in GAME are skipped (Z-Machine: same version, release, serial and checksum), the originals stay untouched; optional automatic mode (setting "Auto-unpack images" / `autoExtractImages`, off by default) unpacks new or changed images whenever the game list is shown
 
+- Blorb files with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) can be played directly from `GAME` (terminal and browser); the file also supplies pictures and sounds
+
 ### Fixed
+- `set_true_colour` (Z-Machine 1.1) was ignored: games now get their 15-bit RGB colours
 - Level 9 pictures in the browser came after the prompt instead of before it
 - Z-Machine V8 games (e.g. Inform 7 releases) crashed with "Unknown opcode" or "Local variable out of range": `pull` used the V6 form (with a store byte) for V8 too
 - macOS metadata files (`__MACOSX/._name.t3`) were listed as games: folders named `__MACOSX` or starting with `.` are now ignored, also inside archives

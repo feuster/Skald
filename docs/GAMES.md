@@ -49,7 +49,7 @@ terminal's own settings affect how Skald looks:
   other.
 - **Same game twice:** a Z-Machine game is skipped when GAME already holds the same version, release, serial number
   and checksum; another release or serial number is unpacked as its own game.
-- **Blorb files** (`.zblorb`) are split into the story and a `.blb` with its pictures and sounds. Blorb files without a
+- **Blorb files** (`.zblorb`) in `GAME` are played directly; inside archives they are split into the story and a `.blb` with its pictures and sounds. Blorb files without a
   story (the `.blb` files of Arthur, Zork Zero, Sherlock, ...) stay as they are. Glulx games (`.gblorb`) are not
   supported.
 - **Not possible:** copy-protected or packed releases (some cracked disks) and the original Magnetic Scrolls disks

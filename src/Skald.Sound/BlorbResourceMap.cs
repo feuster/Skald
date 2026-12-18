@@ -214,6 +214,27 @@ public sealed class BlorbResourceMap
         }
     }
 
+    /// <summary>The Z-Machine story inside a Blorb (ZCOD chunk, e.g. .zblorb), or null.</summary>
+    public static byte[]? ExtractStory(byte[] d)
+    {
+        if (d.Length < 12 || ReadAscii4(d, 0) != "FORM" || ReadAscii4(d, 8) != "IFRS") return null;
+        for (int o = 12; o + 8 <= d.Length;)
+        {
+            int len = ReadBE32(d, o + 4);
+            if (len < 0 || o + 8 + len > d.Length) break;
+            if (ReadAscii4(d, o) == "ZCOD") return d[(o + 8)..(o + 8 + len)];
+            o += 8 + len + (len & 1);
+        }
+        return null;
+    }
+
+    /// <summary>Story file bytes; a .zblorb yields its ZCOD story (the file itself is the resource Blorb).</summary>
+    public static byte[] ReadStoryFile(string path)
+    {
+        var data = File.ReadAllBytes(path);
+        return Path.GetExtension(path).Equals(".zblorb", StringComparison.OrdinalIgnoreCase) ? ExtractStory(data) ?? data : data;
+    }
+
     public static Result<BlorbResourceMap> Load(byte[] data)
     {
         try

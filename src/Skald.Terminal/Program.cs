@@ -259,7 +259,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
     webApp.MapGet("/gameinfo", (string game) =>
     {
         var story = GameLibrary.ResolveStory(dirs.GamePath, game);
-        var info  = story is null ? null : TerminalApp.GameInfo(story, File.ReadAllBytes(story));
+        var info  = story is null ? null : TerminalApp.GameInfo(story, Skald.Sound.BlorbResourceMap.ReadStoryFile(story));
         return info is null ? Results.NotFound() : Results.Ok(new { title = info.Title, details = info.Details });
     });
 

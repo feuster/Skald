@@ -294,7 +294,7 @@ public sealed class ExecutionLoop
             (OpcodeClass.Ext, 0x0A) => Op_RestoreUndo(),        // restore_undo
             (OpcodeClass.Ext, 0x0B) => Op_PrintUnicode(ops),    // print_unicode
             (OpcodeClass.Ext, 0x0C) => Op_CheckUnicode(ops),    // check_unicode
-            (OpcodeClass.Ext, 0x0D) => Continue(),              // set_true_colour (stub)
+            (OpcodeClass.Ext, 0x0D) => Op_SetTrueColour(ops),   // set_true_colour (Standard 1.1)
             (OpcodeClass.Ext, 0x10) => Op_MoveWindow(ops),      // move_window (v6)
             (OpcodeClass.Ext, 0x11) => Op_WindowSize(ops),      // window_size (v6)
             (OpcodeClass.Ext, 0x12) => Op_WindowStyle(ops),     // window_style (v6)
@@ -1019,6 +1019,14 @@ public sealed class ExecutionLoop
         var fg = ResolveSetColourValue(ops[0]);
         var bg = ops.Length > 1 ? ResolveSetColourValue(ops[1]) : ZColor.Default;
         _io.SetColor(fg, bg);
+        return Continue();
+    }
+
+    private Result<bool> Op_SetTrueColour(ushort[] ops)
+    {
+        // set_true_colour fg bg [window]: 15-bit RGB 0-0x7FFF (black included), -1 = default, other negatives = keep (no per-window tracking, so default)
+        static ZColor Value(ushort raw) => raw < 0x8000 ? DecodeTrueColour(raw) : ZColor.Default;
+        _io.SetColor(Value(ops[0]), ops.Length > 1 ? Value(ops[1]) : ZColor.Default);
         return Continue();
     }
 

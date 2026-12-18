@@ -433,6 +433,16 @@ public sealed class ExecutionLoopTests
     }
 
     [Fact]
+    public void Op_SetTrueColour_Decodes15BitRgb_MinusOneIsDefault()
+    {
+        // EXT set_true_colour (0xBE 0x0D): fg = 0x001F (pure red), bg = -1 (default)
+        var (loop, io, _) = MakeLoopVersioned(5, 0xBE, 0x0D, 0x0F, 0x00, 0x1F, 0xFF, 0xFF, 0xBA);
+        loop.Step();
+        Assert.Equal(Skald.IO.ZColor.FromHex("#FF0000"), io.LastFg);
+        Assert.Equal(Skald.IO.ZColor.Default, io.LastBg);
+    }
+
+    [Fact]
     public void Op_LogShift_Left()
     {
         // EXT log_shift: 0xBE 0x02, type=0x0F (2 large consts), 0x0001, 0x0003, store
