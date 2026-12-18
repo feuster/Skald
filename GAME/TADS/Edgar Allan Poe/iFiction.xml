@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ifindex version="1.0" xmlns="http://babel.ifarchive.org/protocol/iFiction/">
+  <story>
+    <identification>
+      <ifid>96119698-6195-47A5-B588-981B104AF339</ifid>
+      <format>tads3</format>
+      <tuid>6xr922nmx6s3jy1c</tuid>
+    </identification>
+    <bibliographic>
+      <title>Under the Cognomen of Edgar Allan Poe</title>
+      <author>Jim Nelson</author>
+      <headline>A tale of literary ambition</headline>
+      <language>en-US</language>
+      <firstpublished>2024-08-28</firstpublished>
+      <genre>Mystery</genre>
+      <description>"There are some secrets that do not permit themselves to be told."
+In 1849, Edgar Allan Poe disappeared among the back alleys of Baltimore.  A week later, he was found delirious and in disarray.  The mystery of his death has remained unsolved for 175 years.
+Now it's your chance to decipher the macabre enigma enshrouding the final days of Edgar Allan Poe—a tale of Faustian bargains, artistic ambition, and immortality…</description>
+      <group>TADS</group>
+      <forgiveness>Merciful</forgiveness>
+    </bibliographic>
+    <resources>
+      <auxiliary>
+        <leafname>CoverArt.jpg</leafname>
+        <description>Cover image</description>
+      </auxiliary>
+      <auxiliary>
+        <leafname>Walkthrough.pdf</leafname>
+        <description>Game walkthrough (PDF)</description>
+      </auxiliary>
+      <auxiliary>
+        <leafname>Walkthrough.md</leafname>
+        <description>Game walkthrough (Markdown)</description>
+      </auxiliary>
+    </resources>
+    <contacts>
+      <url>https://j-nelson.net</url>
+      <authoremail>jimbonator@gmail.com</authoremail>
+    </contacts>
+    <cover>
+      <format>jpg</format>
+      <height>960</height>
+      <width>960</width>
+      <description>A deguerrotype of Edgar Allan Poe, the left half original, the right half with the colors inverted</description>
+    </cover>
+    <releases>
+      <attached>
+        <release>
+          <releasedate>2024-08-28</releasedate>
+          <version>1</version>
+          <compiler>TADS 3</compiler>
+          <compilerversion>TADS 3.1</compilerversion>
+        </release>
+      </attached>
+    </releases>
+    <colophon>
+      <generator>TADS iFiction Generator</generator>
+      <generatorversion>1</generatorversion>
+      <originated>2024-09-04</originated>
+    </colophon>
+    <tads3>
+      <version>2</version>
+      <releasedate>2024-09-04</releasedate>
+      <presentationprofile>Default</presentationprofile>
+      <htmldescription>"There are some secrets that do not permit themselves to be told."<br><br>In 1849, Edgar Allan Poe disappeared among the back alleys of Baltimore.  A week later, he was found delirious and in disarray.  The mystery of his death has remained unsolved for 175 years.<br><br>Now it's your chance to decipher the macabre enigma enshrouding the final days of Edgar Allan Poe—a tale of Faustian bargains, artistic ambition, and immortality…
+      </htmldescription>
+    </tads3>
+  </story>
+</ifindex>
