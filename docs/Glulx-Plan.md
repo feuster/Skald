@@ -75,3 +75,5 @@ Plotkins Glulx-Testspiele (https://www.eblong.com/zarf/glulx/, `GAME\Glulx\UnitT
 - Glk-Fenster-Layout im Terminal (Statuszeile, geteilte Fenster) ist aufwendiger als bei der Z-Machine
 - Performance der VM (Blue Lacuna ist groß): Interpreterschleife früh messen
 - Lizenz: Referenzquellen nur als Lesematerial verwenden
+
+- Stilhinweise (`glk_stylehint_set`) gelten nur fuer Fenster, die DANACH geoeffnet werden (Glk-Spec, Gargoyle ebenso): `GlkWindow.Hints` ist eine Kopie beim Oeffnen. Counterfeit Monkey setzt Normal = schwarz auf weiss erst nach dem ersten Textfenster; Skald malte daher weisse Textstreifen auf schwarzem Grund, Gargoyle ignoriert es (Fenster- und Textfarbe aus dem Theme). Skald-Terminal bleibt beim eigenen Theme (schwarz/grau 170), Gargoyle-Dark ist #31363b/#e7e8e9.

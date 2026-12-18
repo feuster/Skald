@@ -222,8 +222,9 @@ public sealed partial class GlkHost : IGlkHost
     }
 
     /// <summary>Glk style number of a window type to the text attributes the host has.</summary>
-    TextStyle Look(uint wintype, uint style)
+    TextStyle Look(uint wintype, uint style, Dictionary<(uint wintype, uint style, uint hint), int>? h = null)
     {
+        h ??= hints;
         var t = style switch
         {
             1 or 6 or 7 => TextStyle.Italic,                                  // emphasized, note, block quote
@@ -233,19 +234,20 @@ public sealed partial class GlkHost : IGlkHost
             8 => TextStyle.Bold,                                              // input
             _ => TextStyle.Roman,
         };
-        if (hints.TryGetValue((wintype, style, 4), out var weight)) t = weight > 0 ? t | TextStyle.Bold : t & ~TextStyle.Bold;
-        if (hints.TryGetValue((wintype, style, 5), out var oblique)) t = oblique != 0 ? t | TextStyle.Italic : t & ~TextStyle.Italic;
-        if (hints.TryGetValue((wintype, style, 6), out var prop)) t = prop == 0 ? t | TextStyle.Fixed : t & ~TextStyle.Fixed;
-        if (hints.TryGetValue((wintype, style, 9), out var rev)) t = rev != 0 ? t | TextStyle.Reverse : t & ~TextStyle.Reverse;
+        if (h.TryGetValue((wintype, style, 4), out var weight)) t = weight > 0 ? t | TextStyle.Bold : t & ~TextStyle.Bold;
+        if (h.TryGetValue((wintype, style, 5), out var oblique)) t = oblique != 0 ? t | TextStyle.Italic : t & ~TextStyle.Italic;
+        if (h.TryGetValue((wintype, style, 6), out var prop)) t = prop == 0 ? t | TextStyle.Fixed : t & ~TextStyle.Fixed;
+        if (h.TryGetValue((wintype, style, 9), out var rev)) t = rev != 0 ? t | TextStyle.Reverse : t & ~TextStyle.Reverse;
         return t;
     }
 
     /// <summary>Text and background colour hints (TextColor 7, BackColor 8, 0xRRGGBB) of a style; Default when the game set none.</summary>
-    (ZColor Fg, ZColor Bg) Colours(uint wintype, uint style)
+    (ZColor Fg, ZColor Bg) Colours(uint wintype, uint style, Dictionary<(uint wintype, uint style, uint hint), int>? h = null)
     {
+        h ??= hints;
         static ZColor Rgb(int v) => ZColor.FromHex($"#{v & 0xFFFFFF:x6}");
-        return (hints.TryGetValue((wintype, style, 7), out var fg) ? Rgb(fg) : ZColor.Default,
-                hints.TryGetValue((wintype, style, 8), out var bg) ? Rgb(bg) : ZColor.Default);
+        return (h.TryGetValue((wintype, style, 7), out var fg) ? Rgb(fg) : ZColor.Default,
+                h.TryGetValue((wintype, style, 8), out var bg) ? Rgb(bg) : ZColor.Default);
     }
 
     uint DistinguishStyles(uint wintype, uint s1, uint s2) =>

@@ -28,7 +28,7 @@ public sealed partial class GlkHost
         }
         else if ((split = Win(splitId)) is null) return 0;
 
-        var win = new GlkWindow(NewId(), rock, type);
+        var win = new GlkWindow(NewId(), rock, type) { Hints = new(hints) };
         win.Stream = new GlkStream(NewId(), 0, GlkStreamKind.Window, 1) { Win = win };
         streams[win.Stream.Id] = win.Stream;
         windows[win.Id] = win;
@@ -187,8 +187,8 @@ public sealed partial class GlkHost
         if (w.Type == 3)
         {
             if (w != MainWindow) { PutBuffer(w, ch); return; }
-            var look = Look(3, s.Style);
-            var colours = Colours(3, s.Style);
+            var look = Look(3, s.Style, w.Hints);
+            var colours = Colours(3, s.Style, w.Hints);
             if (look != mainStyle || colours != mainColours || s.Link != mainLink) { FlushMain(); mainStyle = look; mainColours = colours; mainLink = s.Link; }
             mainText.Append(RuneText(ch));
         }
@@ -286,7 +286,7 @@ public sealed partial class GlkHost
                     var st = g.CellStyles[r, c];
                     var sb = new StringBuilder();
                     for (; c < g.W && g.CellStyles[r, c] == st; c++) sb.Append(RuneText((uint)g.Cells[r, c]));
-                    runs.Add(new ScreenRun(sb.ToString(), Colours(4, st).Fg, Colours(4, st).Bg, Look(4, st)));
+                    runs.Add(new ScreenRun(sb.ToString(), Colours(4, st, g.Hints).Fg, Colours(4, st, g.Hints).Bg, Look(4, st, g.Hints)));
                 }
                 rows.Add(new ScreenRow(top + r + 1, g.X + 1, runs));
             }

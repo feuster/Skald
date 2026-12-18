@@ -155,9 +155,9 @@ public sealed class GlkTests : IDisposable
     public void StyleHints_TextAndBackColour_ReachTheHost()
     {
         var img = Prog(
-            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
-            Glk(0xB0, GOp.Discard, C(3), C(9), C(7), C(0x339933)),        // User1: green text
+            Glk(0xB0, GOp.Discard, C(3), C(9), C(7), C(0x339933)),        // User1: green text (hints come before the window: they only reach windows opened afterwards)
             Glk(0xB0, GOp.Discard, C(3), C(9), C(8), C(0x000011)),        // and a dark background
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
             Glk(0x80, GOp.Discard, C('a')), Glk(0x86, GOp.Discard, C(9)), Glk(0x80, GOp.Discard, C('b')),
             Glk(0x86, GOp.Discard, C(0)), Glk(0x80, GOp.Discard, C('c')),
             Glk(0xB2, R(1), C(3), C(0), C(9)));                           // distinguish_styles(Normal, User1)
@@ -165,6 +165,19 @@ public sealed class GlkTests : IDisposable
         Assert.Equal(new[] { ("a", ZColor.Default), ("b", ZColor.FromHex("#339933")), ("c", ZColor.Default) }, io.ColouredRuns.Select(r => (r.Text, r.Fg)).ToArray());
         Assert.Equal(ZColor.FromHex("#000011"), io.ColouredRuns[1].Bg);
         Assert.Equal(1u, Ram(vm, 1));
+    }
+
+    [Fact]
+    public void StyleHints_SetAfterTheWindowOpened_DoNotChangeIt()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
+            Glk(0xB0, GOp.Discard, C(3), C(0), C(7), C(0x000000)),        // Normal: black on white, but only for later windows (as in Gargoyle)
+            Glk(0xB0, GOp.Discard, C(3), C(0), C(8), C(0xFFFFFF)),
+            Glk(0x80, GOp.Discard, C('a')));
+        var (_, _, io) = Run(img);
+        Assert.Equal(new[] { ("a", ZColor.Default) }, io.ColouredRuns.Select(r => (r.Text, r.Fg)).ToArray());
+        Assert.Equal(ZColor.Default, io.ColouredRuns[0].Bg);
     }
 
     [Fact]
