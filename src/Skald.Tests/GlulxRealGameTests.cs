@@ -1,4 +1,3 @@
-using System.Text;
 using Skald.Glulx;
 using Skald.Sound;
 using Xunit;
@@ -7,101 +6,87 @@ using Xunit.Abstractions;
 namespace Skald.Tests;
 
 /// <summary>
-/// Smoke run of real Inform 7 games (GAME\Inform7\*.gblorb, skipped without them) on the VM with a minimal recording Glk stub:
-/// the game must start, print its opening text and ask for input (glk_select) without a VM error.
+/// Real Glulx games run on the VM with the Glk layer and a scripted MockIO (skipped without GAME\Inform7 / GAME\Glulx):
+/// the game must start, print its opening text and ask for input without a VM error.
 /// </summary>
 public sealed class GlulxRealGameTests(ITestOutputHelper output)
 {
-    sealed class Stop : Exception;
-
-    sealed class SmokeHost : IGlkHost
-    {
-        public readonly StringBuilder Out = new();
-        public readonly HashSet<uint> Unknown = [];
-        public string Pending = "";
-        uint next = 100;
-
-        public void PutChar(uint ch) => Out.Append(char.ConvertFromUtf32((int)ch));
-        public bool WriteSaveStream(uint stream, byte[] data) => false;
-        public byte[]? ReadSaveStream(uint stream) => null;
-
-        static string Str(GlulxVm vm, uint a)
-        {
-            var sb = new StringBuilder();
-            var t = vm.ReadByte(a);
-            if (t == 0xE0) for (a++; vm.ReadByte(a) is var c && c != 0; a++) sb.Append((char)c);
-            else if (t == 0xE2) for (a += 4; vm.ReadWord(a) is var c && c != 0; a += 4) sb.Append(char.ConvertFromUtf32((int)c));
-            return sb.ToString();
-        }
-
-        void Ref(GlulxVm vm, uint r, uint v)
-        {
-            if (r == 0xFFFFFFFF) vm.Push(v);
-            else if (r != 0) vm.WriteWord(r, v);   // shortcut: struct fields of stream_close all go to the same address, fine for a smoke run
-        }
-
-        public uint Glk(GlulxVm vm, uint sel, uint[] a)
-        {
-            switch (sel)
-            {
-                case 0x01: throw new Stop();
-                case 0x04: return a[0] == 0 ? 0x00000707u : 1u;
-                case 0x05: return 1;
-                case 0x20: case 0x40: case 0x64: case 0xF0: return 0;
-                case 0x23: case 0x43: case 0x139: case 0x42: case 0x61: case 0x62: case 0x60: case 0xF2: return next++;
-                case 0x2C: return a[0] + 1000;
-                case 0x25: Ref(vm, a[1], 80); Ref(vm, a[2], 24); return 0;
-                case 0x80: case 0x128: Out.Append(char.ConvertFromUtf32((int)a[0])); return 0;
-                case 0x81: case 0x12B: Out.Append(char.ConvertFromUtf32((int)a[1])); return 0;
-                case 0x82: case 0x129: Out.Append(Str(vm, a[0])); return 0;
-                case 0x83: case 0x12C: Out.Append(Str(vm, a[1])); return 0;
-                case 0x84: case 0x12A:
-                    for (var i = 0u; i < a[1]; i++) Out.Append(sel == 0x84 ? (char)vm.ReadByte(a[0] + i) : char.ConvertFromUtf32((int)vm.ReadWord(a[0] + 4 * i)));
-                    return 0;
-                case 0x85: case 0x12D:
-                    for (var i = 0u; i < a[2]; i++) Out.Append(sel == 0x85 ? (char)vm.ReadByte(a[1] + i) : char.ConvertFromUtf32((int)vm.ReadWord(a[1] + 4 * i)));
-                    return 0;
-                case 0xD0: case 0x141: Pending = "line"; return 0;
-                case 0xD2: case 0x140: Pending = "char"; return 0;
-                case 0x44: Ref(vm, a[1], 0); Ref(vm, a[1], 0); return 0;   // result struct (read/written count); -1 = pushed as two words
-                case 0xC0: throw new Stop();
-                case 0xA0: case 0xA1: return a[0];
-                case 0x2F: case 0x47: case 0x2A: case 0x2B: case 0x86: case 0x87: case 0xB0: case 0xB1: case 0xB2: case 0xB3:
-                case 0x3: case 0x26: case 0x24: case 0xD1: case 0xD3: case 0xD6: case 0xE8: case 0x150: case 0x151: case 0x100: case 0x101:
-                    return 0;
-                default:
-                    Unknown.Add(sel);
-                    return 0;
-            }
-        }
-    }
-
-    static string? Find(string name)
+    static string? Find(string sub, string name)
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var c = Path.Combine(dir.FullName, "GAME", "Inform7", name);
+            var c = Path.Combine(dir.FullName, "GAME", sub, name);
             if (File.Exists(c)) return c;
         }
         return null;
     }
 
-    [Theory]
-    [InlineData("BlueLacuna.gblorb")]
-    [InlineData("CounterfeitMonkey-11.gblorb")]
-    [InlineData("Superluminal_Vagrant_Twin.gblorb")]
-    public async Task InformGame_StartsAndAsksForInput(string file)
+    static byte[]? Load(string path) =>
+        path.EndsWith(".gblorb", StringComparison.OrdinalIgnoreCase) ? BlorbResourceMap.ExtractStory(File.ReadAllBytes(path)) : File.ReadAllBytes(path);
+
+    /// <summary>Runs the game with the given lines (and keys), then stops at the next input request; returns everything printed.</summary>
+    internal static async Task<(string Text, GlkHost Host, MockIO Io, GlulxVm Vm)> Play(byte[] game, string saveDir, string[] lines, string keys = "", int seconds = 120, Action<uint, uint[]>? trace = null)
     {
-        if (Find(file) is not { } path) return;
-        var game = BlorbResourceMap.ExtractStory(File.ReadAllBytes(path));
-        Assert.NotNull(game);
-        var host = new SmokeHost();
+        var io = new MockIO { EndWhenInputEmpty = true };
+        foreach (var l in lines) io.EnqueueLine(l);
+        foreach (var k in keys) io.EnqueueChar(k);
+        var host = new GlkHost(io, saveDir) { Trace = trace };
         var vm = new GlulxVm(game, host);
-        var run = Task.Run(() => { try { vm.Run(); } catch (Stop) { } });
-        await run.WaitAsync(TimeSpan.FromSeconds(60));   // TimeoutException = the VM did not reach the first input request in 60 s
-        output.WriteLine($"{file}: pending={host.Pending} unknown glk selectors=[{string.Join(",", host.Unknown.Select(u => u.ToString("X")))}]");
-        output.WriteLine(host.Out.ToString()[..Math.Min(400, host.Out.Length)]);
-        Assert.False(vm.Halted, "the game quit before asking for input");
-        Assert.True(host.Out.Length > 20, "no opening text");
+        await Task.Run(vm.Run).WaitAsync(TimeSpan.FromSeconds(seconds));   // TimeoutException = the game did not come back to an input request
+        host.Flush();
+        return (io.Output, host, io, vm);
+    }
+
+    [Theory]
+    [InlineData("Inform7", "BlueLacuna.gblorb")]
+    [InlineData("Inform7", "CounterfeitMonkey-11.gblorb")]
+    [InlineData("Inform7", "Superluminal_Vagrant_Twin.gblorb")]
+    public async Task InformGame_StartsAndAsksForInput(string sub, string file)
+    {
+        if (Find(sub, file) is not { } path) return;
+        var (text, host, _, _) = await Play(Load(path)!, Path.GetTempPath(), []);
+        output.WriteLine(text[..Math.Min(500, text.Length)]);
+        Assert.True(host.EndedByInput, "the game ended before it asked for input");
+        Assert.True(text.Length > 40, "no opening text");
+    }
+
+    /// <summary>
+    /// Glulxercise (Andrew Plotkin's Glulx interpreter test, GAME\Glulx\glulxercise.ulx, not part of the repository) checks itself: every test
+    /// prints "Passed." or "N tests failed.". All of its tests are run one by one; the statistical random test gets a second try.
+    /// </summary>
+    [Theory]
+    [InlineData("Inform7", "CounterfeitMonkey-11.gblorb", "yes")]
+    [InlineData("Inform7", "Superluminal_Vagrant_Twin.gblorb", "|look|inventory|x me")]
+    [InlineData("Inform7", "BlueLacuna.gblorb", "")]
+    public async Task InformGame_AcceptsCommands(string sub, string file, string commands)
+    {
+        if (Find(sub, file) is not { } path) return;
+        var keys = file.StartsWith("Blue") ? "n" : "";
+        var (text, host, _, _) = await Play(Load(path)!, Path.GetTempPath(), commands.Length == 0 ? [] : commands.Split('|'), keys);
+        output.WriteLine(text[^Math.Min(text.Length, 1200)..]);
+        Assert.True(host.EndedByInput, "the game ended or failed before the commands were used up");
+    }
+
+    [Fact]
+    public async Task Glulxercise_AllTestsPass()
+    {
+        if (Find("Glulx", "glulxercise.ulx") is not { } path) return;
+        var game = Load(path)!;
+        var names = "operand arith bigmul comvar comarith bitwise shift trunc extend aload astore arraybit call callstack jump jumpform compare stack gestalt throw streamnum strings ramstring iosys iosys2 iosys3 filter nullio glk gidispa random nonrandom search mzero mcopy undo multiundo extundo restore verify protect memsize undomemsize undorestart heap undoheap acceleration floatconv floatarith floatmod floatround floatexp floattrig floatatan2 fjumpform fjump fcompare fprint doubleconv doublearith doubleround doubleexp doublemod doubletrig doubleatan2 doublejump doublecomp doublehypot doubleprint safari5".Split(' ');
+        var failed = new List<string>();
+        foreach (var n in names)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                var (text, _, _, _) = await Play(game, Path.Combine(Path.GetTempPath(), "skald-glulxercise"), [n], "", 30);
+                if (text.Contains("Passed.")) break;
+                if (attempt == 1 || n != "random")
+                {
+                    failed.Add($"{n}: {string.Join(" / ", text.Split('\n').Where(l => l.Contains("FAIL")))}");
+                    break;
+                }
+            }
+        }
+        Assert.True(failed.Count == 0, string.Join("\n", failed));
     }
 }

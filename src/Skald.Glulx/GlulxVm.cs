@@ -39,6 +39,12 @@ public sealed partial class GlulxVm
     uint protectStart, protectLen;
 
     public bool Halted { get; private set; }
+
+    /// <summary>Program counter (diagnostics).</summary>
+    public uint Pc => pc;
+
+    /// <summary>Stops the program (glk_exit, end of input).</summary>
+    public void Halt() => Halted = true;
     public uint IoSystem => iosys;
     public uint IoRock => iorock;
     public uint ProgramCounter => pc;

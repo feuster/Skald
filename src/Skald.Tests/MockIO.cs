@@ -53,7 +53,10 @@ public sealed class MockIO : IGraphicIO
     /// <summary>TADS WebUI: port and path of the game's page, once the game connects its UI.</summary>
     public TaskCompletionSource<(int Port, string Path)> WebUi { get; } = new();
     public void OpenWebUi(int port, string path) => WebUi.TrySetResult((port, path));
-    public bool InputEnded { get; set; }
+    /// <summary>True once the player is gone; also when <see cref="EndWhenInputEmpty"/> is set and the scripted input ran out.</summary>
+    public bool InputEnded { get => _inputEnded || EndWhenInputEmpty && _inputLines.Count == 0 && _inputChars.Count == 0; set => _inputEnded = value; }
+    bool _inputEnded;
+    public bool EndWhenInputEmpty { get; set; }
     public void DrawScreenRows(IReadOnlyList<ScreenRow> rows)
     {
         ScreenRows.AddRange(rows);

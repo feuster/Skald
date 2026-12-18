@@ -59,12 +59,19 @@ public sealed partial class GlulxVm
 
     void Apply(Snapshot s)
     {
-        var keep = protectLen > 0 && (ulong)protectStart + protectLen <= (ulong)mem.Length
-            ? mem[(int)protectStart..(int)(protectStart + protectLen)] : null;
+        // the protected range keeps its current contents; the part beyond the current map (shrunk by setmemsize) counts as zeros
+        byte[]? keep = null;
+        if (protectLen > 0 && protectStart < mem.Length)
+        {
+            keep = new byte[protectLen];
+            Array.Copy(mem, (long)protectStart, keep, 0, (long)Math.Min(protectLen, (ulong)(mem.Length - protectStart)));
+        }
+        else if (protectLen > 0) keep = new byte[protectLen];
         var n = (int)s.MemSize;
         if (mem.Length != n) Array.Resize(ref mem, n);
         Array.Copy(s.Ram, 0, mem, ramStart, s.Ram.Length);
-        if (keep is not null && (ulong)protectStart + protectLen <= (ulong)mem.Length) Array.Copy(keep, 0, mem, protectStart, keep.Length);
+        if (keep is not null && protectStart < mem.Length)
+            Array.Copy(keep, 0, mem, (long)protectStart, (long)Math.Min((ulong)keep.Length, (ulong)(mem.Length - protectStart)));
         Array.Copy(s.Stack, stack, s.Stack.Length);
         sp = (uint)s.Stack.Length;
         heapStart = s.HeapStart;

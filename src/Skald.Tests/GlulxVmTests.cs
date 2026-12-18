@@ -262,6 +262,29 @@ public sealed class GlulxVmTests
         Assert.Equal(0u, vm.StackCount);
     }
 
+    [Fact]
+    public void FilterFunction_CanSwitchTheIoSystem_AndTheCallerContinuesInGlkMode()
+    {
+        var host = new GlulxTestHost();
+        var img = new GlulxImg()
+            .Func(0x1A0, 0xC1, [(4, 1)], Op(0x149, C(2), C(0)), Op(0x70, C('<')), Op(0x70, GOp.Loc(0)), Op(0x70, C('>')), Op(0x31, C(1)))
+            .Func(0x1C0, 0xC1, [], Op(0x70, C('#')), Op(0x70, C('.')), Op(0x31, C(0)))
+            .Start(Op(0x149, C(1), C(0x1A0)), Op(0x30, C(0x1C0), C(0), GOp.Discard), Op(0x70, C('!')), Op(0x120));
+        Run(img, host);
+        Assert.Equal("<#>.!", host.Out.ToString());
+    }
+
+    [Fact]
+    public void FilterFunction_SwitchingIoSystemInsideStreamnum_PrintsTheRestInTheNewMode()
+    {
+        var host = new GlulxTestHost();
+        var img = new GlulxImg()
+            .Func(0x1A0, 0xC1, [(4, 1)], Op(0x149, C(2), C(0)), Op(0x70, C('<')), Op(0x70, GOp.Loc(0)), Op(0x70, C('>')), Op(0x31, C(1)))
+            .Start(Op(0x149, C(1), C(0x1A0)), Op(0x71, C(123)), Op(0x70, C('!')), Op(0x120));
+        Run(img, host);
+        Assert.Equal("<1>23!", host.Out.ToString());
+    }
+
     // ---- floating point --------------------------------------------------------------------------------------
 
     [Fact]

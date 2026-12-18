@@ -19,12 +19,14 @@ public sealed partial class GlulxVm
     /// <summary>streamnum; <paramref name="pos"/> = next digit to print when resuming a filtered number.</summary>
     void StreamNumber(int n, uint pos, bool stubbed)
     {
+        var digits = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (iosys != 1)
         {
-            foreach (var ch in n.ToString(System.Globalization.CultureInfo.InvariantCulture)) PutOut(ch);
+            // also when a filter function switched the I/O system in the middle of the number: the rest goes to the new one
+            for (var i = (int)pos; i < digits.Length; i++) PutOut(digits[i]);
+            if (stubbed) { var (_, _, rpc, rfp) = PopStub(); fp = rfp; LoadFrame(); pc = rpc; }
             return;
         }
-        var digits = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (!stubbed) PushStub(11, 0, pc, fp);
         if (pos < digits.Length)
         {

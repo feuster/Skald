@@ -17,7 +17,7 @@ Testspiele liegen in `GAME\Inform7`: BlueLacuna, CounterfeitMonkey-11, Superlumi
 
 Stand: `src/Skald.Glulx` (`GlulxVm*.cs`, `IGlkHost`), Tests `GlulxVmTests` (30, synthetische Images per `GlulxImg`-Assembler in `GlulxTestSupport.cs`) und `GlulxRealGameTests` (3 echte Spiele aus `GAME\Inform7` laufen bis zur ersten Eingabe gegen einen Aufzeichnungs-Stub; ohne GAME uebersprungen). Fehler tragen pc/Opcode/letzte PCs im Text.
 
-**TODO (Benutzerauftrag 2026-12-18): Referenz-Unit-Test mit Glulxercise** (https://www.eblong.com/zarf/glulx/glulxercise.inf, Inform-6-Quelltext; braucht ein kompiliertes `.ulx` -- Inform-6-Compiler mit Glulx-Ziel bzw. fertiges `glulxercise.ulx` von eblong.com). Als Test `GlulxercisePlay` mit festem Seed: Glulxercise ruft alle VM-Opcodes auf und druckt Ergebnisse, Ausgabe gegen die Referenz (Git-Interpreter) vergleichen; Datei wie GAME nur lokal halten, Test ueberspringt ohne sie. Haengt von Phase 3 (Glk-Textausgabe) ab. Glk-Struktur-Argumente (`-1` = auf den Stack) muss der Host in Phase 3 selbst behandeln (z.B. `stream_close`).
+Glulxercise-Referenztest: erledigt in Phase 3 (`GlulxRealGameTests.Glulxercise_AllTestsPass`). Glk-Struktur-Argumente (`-1` = auf den Stack) muss der Host in Phase 3 selbst behandeln (z.B. `stream_close`).
 - Neues Projekt `src/Skald.Glulx`: Speicherkarte (ROM/RAM/EXTSTART/ENDMEM), Header, `setmemsize`
 - Stack mit Call-Frames und Call-Stubs, 32-Bit-Opcodes, Operandenmodi
 - Strings: unkodiert, Unicode, komprimiert (Dekodiertabelle), Filter-IO
@@ -27,7 +27,9 @@ Stand: `src/Skald.Glulx` (`GlulxVm*.cs`, `IGlkHost`), Tests `GlulxVmTests` (30, 
 - `save`/`restore`/`undo`/`restart`/`verify`: Quetzal-Variante für Glulx (Spec 1.8)
 - Tests: synthetische Images per Builder (wie `T3ImageTests`)
 
-## Phase 3: Glk-Schicht auf IZMachineIO
+## Phase 3: Glk-Schicht auf IZMachineIO -- ERLEDIGT (Kern) 2026-12-18 (nicht committet)
+
+Stand: `Skald.Glulx/GlkHost*.cs` (`GlkHost : IGlkHost`, Objekte in `GlkObjects.cs`): Glk 0.7.6 ohne Grafik/Sound/Hyperlinks/Maus (gestalt meldet 0, `window_open` fuer Grafikfenster liefert 0). Erstes Textpuffer-Fenster = unteres Fenster des Hosts, Gitterfenster = oberes Fenster (`SplitWindow` + `DrawScreenRows`, Reihen aus dem Fenster-Baum), weitere Pufferfenster verwerfen ihre Ausgabe. Zeilen-/Zeicheneingabe (+Unicode, Sondertasten), Zeitgeber (bei Zeileneingabe nicht unterbrechend), Memory-/Datei-Streams (Dateien nur unter `fileDir`, Namen bereinigt; Speicherstand ueber Stream), Filerefs, Stile + Stylehints, Unicode-Gross-/Kleinschreibung (volle Abbildung, ss), Datum/Zeit, `-1`-Referenzen (Strukturen auf den Stack, letztes Feld oben). Tests: `GlkTests` (19), `GlulxRealGameTests` (drei Inform-7-Spiele laufen bis zur Eingabe und nehmen Befehle an; **Glulxercise: alle 62 Tests bestanden**, dabei VM-Fehler gefunden und behoben: NaN-Vorzeichen bei ftonum/dtonum, pow-Sonderfaelle, streamnum mit Moduswechsel im Filter, protect + shrink bei undo). Offen fuer spaeter: Grafikfenster/`image_draw` und Sound-Kanaele (Blorb), Hyperlinks, Zeitgeber waehrend Zeileneingabe, mehrere Pufferfenster, Layout mit Gitterfenster unten/seitlich (wird als oberer Block gezeichnet).
 - Zuerst: Streams, Textpuffer-Fenster, Zeilen- und Zeicheneingabe, Stile, Statuszeile (Gitterfenster)
 - Danach: Fenster-Baum (Split, Größen), Dateien (`SAVE\`), Zeitgeber, Unicode, Hyperlinks
 - Grafik und Sound über Blorb (`glk_image_draw`, `glk_schannel_*`): Terminal Sixel/LayeredSoundPlayer, Web wie TADS

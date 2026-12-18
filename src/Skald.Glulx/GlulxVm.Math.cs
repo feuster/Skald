@@ -16,11 +16,16 @@ public sealed partial class GlulxVm
 
     static uint FloatToInt(double f)
     {
-        if (double.IsNaN(f)) return 0x7FFFFFFF;
+        if (double.IsNaN(f)) return double.IsNegative(f) ? 0x80000000 : 0x7FFFFFFF;   // the sign of a NaN decides the direction of the overflow
         if (f >= 2147483648.0) return 0x7FFFFFFF;
         if (f <= -2147483649.0) return 0x80000000;
         return (uint)(int)f;
     }
+
+    /// <summary>pow with the C rules: pow(1, y) and pow(x, 0) are 1 even for NaN, pow(-1, +-Inf) is 1.</summary>
+    static double Pow(double x, double y) => x == 1 || y == 0 || (x == -1 && double.IsInfinity(y)) ? 1 : Math.Pow(x, y);
+
+    static float Pow(float x, float y) => (float)Pow((double)x, (double)y);
 
     static bool FEq(double a, double b, double eps)
     {
@@ -66,7 +71,7 @@ public sealed partial class GlulxVm
             case 0x1A8: Store(1, U(MathF.Sqrt(F(L[0])))); return true;
             case 0x1A9: Store(1, U(MathF.Exp(F(L[0])))); return true;
             case 0x1AA: Store(1, U(MathF.Log(F(L[0])))); return true;
-            case 0x1AB: Store(2, U(MathF.Pow(F(L[0]), F(L[1])))); return true;
+            case 0x1AB: Store(2, U(Pow(F(L[0]), F(L[1])))); return true;
             case 0x1B0: Store(1, U(MathF.Sin(F(L[0])))); return true;
             case 0x1B1: Store(1, U(MathF.Cos(F(L[0])))); return true;
             case 0x1B2: Store(1, U(MathF.Tan(F(L[0])))); return true;
@@ -100,7 +105,7 @@ public sealed partial class GlulxVm
             case 0x218: StoreD(2, Math.Sqrt(D(L[0], L[1]))); return true;
             case 0x219: StoreD(2, Math.Exp(D(L[0], L[1]))); return true;
             case 0x21A: StoreD(2, Math.Log(D(L[0], L[1]))); return true;
-            case 0x21B: StoreD(4, Math.Pow(D(L[0], L[1]), D(L[2], L[3]))); return true;
+            case 0x21B: StoreD(4, Pow(D(L[0], L[1]), D(L[2], L[3]))); return true;
             case 0x220: StoreD(2, Math.Sin(D(L[0], L[1]))); return true;
             case 0x221: StoreD(2, Math.Cos(D(L[0], L[1]))); return true;
             case 0x222: StoreD(2, Math.Tan(D(L[0], L[1]))); return true;
