@@ -141,3 +141,6 @@ release/
 
 # Lokaler Arbeitsordner (Screenshots u.ae.), nie versionieren
 Temp/
+
+# vom Spiel zur Laufzeit geschriebene Glk-Datendateien (z.B. Counterfeit Monkey-startup-data.glkdata)
+*.glkdata
