@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Independent Glulx VM written from the published Glulx specification (docs/Glulx-Spec.md, version 3.1.3).
+       Contains no code of other interpreters. MIT like the rest of Skald. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Skald.Glulx</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Skald.Tests" />
+  </ItemGroup>
+</Project>

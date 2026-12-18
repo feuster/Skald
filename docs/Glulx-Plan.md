@@ -13,7 +13,11 @@ Testspiele liegen in `GAME\Inform7`: BlueLacuna, CounterfeitMonkey-11, Superlumi
 - Blorb-Chunks ergänzen: `IFmd` (Titel/Autor), `Fspc` (Titelbild), `Loop`, `Plte`
 - Test mit synthetischem Blorb (wie `BlorbResourceMapTests`)
 
-## Phase 2: Glulx-VM (Kern, größter Brocken)
+## Phase 2: Glulx-VM (Kern, größter Brocken) — ERLEDIGT 2026-12-18 (nicht committet)
+
+Stand: `src/Skald.Glulx` (`GlulxVm*.cs`, `IGlkHost`), Tests `GlulxVmTests` (30, synthetische Images per `GlulxImg`-Assembler in `GlulxTestSupport.cs`) und `GlulxRealGameTests` (3 echte Spiele aus `GAME\Inform7` laufen bis zur ersten Eingabe gegen einen Aufzeichnungs-Stub; ohne GAME uebersprungen). Fehler tragen pc/Opcode/letzte PCs im Text.
+
+**TODO (Benutzerauftrag 2026-12-18): Referenz-Unit-Test mit Glulxercise** (https://www.eblong.com/zarf/glulx/glulxercise.inf, Inform-6-Quelltext; braucht ein kompiliertes `.ulx` -- Inform-6-Compiler mit Glulx-Ziel bzw. fertiges `glulxercise.ulx` von eblong.com). Als Test `GlulxercisePlay` mit festem Seed: Glulxercise ruft alle VM-Opcodes auf und druckt Ergebnisse, Ausgabe gegen die Referenz (Git-Interpreter) vergleichen; Datei wie GAME nur lokal halten, Test ueberspringt ohne sie. Haengt von Phase 3 (Glk-Textausgabe) ab. Glk-Struktur-Argumente (`-1` = auf den Stack) muss der Host in Phase 3 selbst behandeln (z.B. `stream_close`).
 - Neues Projekt `src/Skald.Glulx`: Speicherkarte (ROM/RAM/EXTSTART/ENDMEM), Header, `setmemsize`
 - Stack mit Call-Frames und Call-Stubs, 32-Bit-Opcodes, Operandenmodi
 - Strings: unkodiert, Unicode, komprimiert (Dekodiertabelle), Filter-IO
