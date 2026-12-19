@@ -14,6 +14,10 @@ public sealed partial class GlkHost
 
     /// <summary>A picture drawn into a text buffer window (the resource bytes), at the current text position. Unset: dropped.</summary>
     public Action<byte[]>? OnImage { get; set; }
+    /// <summary>Like <see cref="OnImage"/> with the Glk image alignment (1 inline up, 2 down, 3 centre, 4 left margin, 5 right margin); used instead of it when set.</summary>
+    public Action<byte[], int>? OnImageAligned { get; set; }
+    /// <summary>The game ended the text flow around margin images (glk_window_flow_break).</summary>
+    public Action? OnFlowBreak { get; set; }
 
     /// <summary>A graphics window changed: its pixels (RGBA, top-down), width and height, called by <see cref="Flush"/>. Unset: dropped.</summary>
     public Action<byte[], int, int>? OnCanvas { get; set; }
@@ -45,7 +49,7 @@ public sealed partial class GlkHost
         if (w.Type == 3 && w == MainWindow && OnImage is not null)
         {
             FlushMain();
-            OnImage(img.Data);
+            ShowMainPicture(img.Data, (int)v1);
             return 1;
         }
         return 0;

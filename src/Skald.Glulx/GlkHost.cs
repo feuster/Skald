@@ -123,14 +123,15 @@ public sealed partial class GlkHost : IGlkHost
             case 0xD1: CancelLine(Win(a[0]), a[1]); return 0;
             case 0xD2: RequestChar(Win(a[0]), false); return 0;
             case 0xD3: if (Win(a[0]) is { } cw) { cw.CharReq = false; } return 0;
-            case 0xD4: case 0xD5: return 0;                                  // mouse
+            case 0xD4: if (Win(a[0]) is { Type: 4 } mw && io.MouseClickable) { mw.MouseReq = true; SyncMouse(); } return 0;   // only grid windows are clickable
+            case 0xD5: if (Win(a[0]) is { } mc) { mc.MouseReq = false; SyncMouse(); } return 0;
             case 0xD6: SetTimer(a[0]); return 0;
 
             case 0xE0: return ImageInfo(a[0], a[1], a[2]);
             case 0xE1: return DrawImage(Win(a[0]), a[1], (int)a[2], (int)a[3], 0, 0);
             case 0xE2: return DrawImage(Win(a[0]), a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
             case 0xEC: return DrawImageExt(Win(a[0]), a[1], (int)a[2], (int)a[3], a[4], a[5], a[6], a[7]);
-            case 0xE8: return 0;                                             // flow break: images are not wrapped by text here
+            case 0xE8: if (Win(a[0]) is { Type: 3 } fw && fw == MainWindow) MainFlowBreak(); return 0;   // ends the text flow around margin images (the web client)
             case 0xE9: if (Win(a[0]) is { Type: 5 } ew5) FillRect(ew5, ew5.Background, (int)a[1], (int)a[2], (int)a[3], (int)a[4]); return 0;
             case 0xEA: FillRect(Win(a[0]), a[1] & 0xFFFFFF, (int)a[2], (int)a[3], (int)a[4], (int)a[5]); return 0;
             case 0xEB: SetBackground(Win(a[0]), a[1]); return 0;
@@ -173,7 +174,8 @@ public sealed partial class GlkHost : IGlkHost
             case 0x13A: return OpenResource(a[0], a[1], true);
             case 0x140: RequestChar(Win(a[0]), true); return 0;
             case 0x141: RequestLine(Win(a[0]), a[1], a[2], true); return 0;
-            case 0x150: case 0x151: return 0;                                // echo / terminators of line input
+            case 0x150: if (Win(a[0]) is { Type: 3 } ecw) ecw.NoEcho = a[1] == 0; return 0;   // echo of line input (off: the game prints the command)
+            case 0x151: return 0;                                            // terminators of line input
 
             case >= 0x160 and <= 0x16F: return TimeCall(sel, a);
             default: throw new GlulxException($"Unsupported Glk function {sel:X}.");
@@ -193,6 +195,7 @@ public sealed partial class GlkHost : IGlkHost
                 if (val == '\n' || val is >= 32 and < 127 or >= 160 and < 0x110000) { if (arr != 0 && arr != Max && arrLen > 0) vm.WriteWord(arr, 1); return 2; }
                 if (arr != 0 && arr != Max && arrLen > 0) vm.WriteWord(arr, 1);
                 return 0;
+            case 4: return io.MouseClickable && val == 4 ? 1u : 0;            // mouse input: text grid windows in the web client
             case 5: return 1;                                                 // timer
             case 6: return Graphics ? 1u : 0;                                 // graphics
             case 7 or 24: return Graphics && val is 3 or 5 ? 1u : 0;          // images (and scaled images) in text buffer and graphics windows

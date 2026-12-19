@@ -28,6 +28,11 @@ public sealed class MockIO : IGraphicIO
     public void EnqueueChar(char c)      => _inputChars.Enqueue(c);
 
     public bool LinksClickable { get; set; }
+    public bool MouseClickable { get; set; }
+    public List<bool> Echo { get; } = new();   // Glk: input echo state asked before each line read
+    public void SetInputEcho(bool on) => Echo.Add(on);
+    public bool MouseOn { get; private set; }
+    public void SetMouseInput(bool on) => MouseOn = on;
     public List<(string Text, string Href)> Links { get; } = new();
     public void PrintLink(string text, string href) { Links.Add((text, href)); Print(text); }
     public List<(string Text, ZColor Fg, ZColor Bg)> ColouredRuns { get; } = new();
@@ -41,6 +46,7 @@ public sealed class MockIO : IGraphicIO
     public int  SplitLines { get; private set; }
     public void SplitWindow(int lines)                 => SplitLines = lines;
     public void SetWindow(int window)                  { }
+    public bool MarginsKeepWrittenText { get; set; }   // a terminal-like host: text stays where it was written
     public int ErasedMain { get; private set; }   // EraseWindow(0) calls
     public void EraseWindow(int window)                { if (window == 0) ErasedMain++; }
     public int LastCursorRow { get; private set; }
@@ -66,6 +72,10 @@ public sealed class MockIO : IGraphicIO
         ScreenRows.AddRange(rows);
         foreach (var row in rows) { SetCursor(row.Row, row.Col); foreach (var r in row.Runs) { SetColor(r.Fg, r.Bg); Print(r.Text); } }   // like the default
     }
+    /// <summary>Margins kept free beside/below the lower window as the machine last asked; null = the mock does not support them (the default).</summary>
+    public (int Left, int Right, int Bottom)? Margins { get; private set; }
+    public bool MarginsSupported { get; set; }
+    public bool SetTextMargins(int left, int right, int bottom) { if (MarginsSupported) Margins = (left, right, bottom); return MarginsSupported; }
     public void SetBuffering(bool b)                   { }
     public void SetTranscript(TextWriter? w)           { }
     public void SetCommandRecording(TextWriter? w)     { }

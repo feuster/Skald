@@ -11,9 +11,10 @@ sealed class GlkWindow(uint id, uint rock, uint type)
     public Dictionary<(uint wintype, uint style, uint hint), int> Hints = [];   // style hints as they were when the window opened (Glk: later hints do not change open windows)
     public GlkStream? Echo;
     public int X, Y, W, H;                      // layout rectangle in cells
+    public int DrawX, DrawY;                    // where a grid window is drawn on the host screen
 
     // input requests
-    public bool LineReq, CharReq, LineUni, CharUni, LinkReq;
+    public bool LineReq, CharReq, LineUni, CharUni, LinkReq, MouseReq, NoEcho;
     public uint LineBuf, LineMax;
 
     // graphics window: RGBA canvas in virtual pixels (cells times GlkHost.CellW/CellH)

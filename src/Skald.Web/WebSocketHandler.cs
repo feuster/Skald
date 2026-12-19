@@ -195,6 +195,9 @@ public sealed class WebSocketHandler
                         c.Volume * SoundVolume.Of(8, _opts.SoundVolume), c.Repeats == 0 ? 255 : c.Repeats, false, layer));
                 },
                 OnPicture       = data => io.SendMessage(new PictureMessage(DataUrl(data, ""), false, Natural: true)).GetAwaiter().GetResult(),
+                // margin images (Glk alignment 4/5) float beside the text in the browser until a flow break
+                OnPictureAligned = (data, align) => io.SendMessage(new PictureMessage(DataUrl(data, ""), align == 3, Natural: true, Float: align == 4 ? "left" : align == 5 ? "right" : null)).GetAwaiter().GetResult(),
+                OnFlowBreak     = () => io.SendMessage(new FlowBreakMessage()).GetAwaiter().GetResult(),
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
                 OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
             };

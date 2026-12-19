@@ -67,6 +67,9 @@ public static class ClientHtml
   /* ── Output — the ONLY visible text area ── */
   #out img.inline-pic { display:block; width:min(100%, 640px); image-rendering:pixelated; margin:.4em 0; }
   #out img.inline-pic.natural { width:auto; max-width:100%; max-height:50vh; image-rendering:auto; }   /* like the terminal: at most half the page, text still fits below */
+  #out img.inline-pic.fl-left, #out img.inline-pic.fl-right { max-width:50%; max-height:50vh; margin:.2em 0; }   /* Glk margin images: text flows around them until a flow break */
+  #out img.inline-pic.fl-left { float:left; margin-right:.8em; }
+  #out img.inline-pic.fl-right { float:right; margin-left:.8em; }
   #out img.inline-pic.center, #out.pic-center img.inline-pic { margin-left:auto; margin-right:auto; }   /* <center> of the game, or the "centre pictures" setting */
   #upper { margin: 0; padding: 6px 14px; font-family: monospace; line-height: var(--lh); white-space: pre;
     overflow-x: auto; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
@@ -81,6 +84,7 @@ public static class ClientHtml
   .bpanel img.bimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
   #out a.tlink { color: inherit; text-decoration: underline; cursor: pointer; }
   #upper .ur.menu { cursor: pointer; }
+  #upper.clickable .ur { cursor: pointer; }
   #out {
     flex: 1; overflow-y: auto; padding: 10px 14px;
     white-space: pre-wrap; word-break: break-word;
@@ -625,11 +629,11 @@ function handleMsg(m) {
   switch(m.type) {
     case 'game-output':  appendGameOutput(m); break;
     case 'status-line':  sl.textContent=m.left||''; sr.textContent=m.right||''; break;
-    case 'input-request': gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
+    case 'input-request': noEcho = !!m.noEcho; gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
     case 'animation':    { const im=out.querySelector('img.inline-pic:last-of-type'); clearInterval(animTimer); if (!im) break; let k=0; animTimer=setInterval(()=>{ if (k>=m.frames.length) { clearInterval(animTimer); return; } im.src=m.frames[k++]; },100); break; }
-    case 'picture':      { clearInterval(animTimer); const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
+    case 'picture':      { clearInterval(animTimer); const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':'')+(m.float?' fl-'+m.float:''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
     case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[], m.pictures||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
@@ -637,6 +641,8 @@ function handleMsg(m) {
     case 'theme-update': applyExternalTheme(m.css||''); break;
     case 'sound':        playSound(m); break;
     case 'banner-panels': renderPanels(m); break;
+    case 'flow-break':   { const b=document.createElement('div'); b.style.clear='both'; if (liveSpan) out.insertBefore(b,liveSpan); else out.appendChild(b); break; }
+    case 'mouse-mode': mouseMode = !!m.on; $('upper').classList.toggle('clickable', mouseMode); break;
     case 'webui':        { /* own tab: the game's scripts need a top-level window; this page must stay open or the game ends */
                            const url=location.protocol+'//'+location.hostname+':'+m.port+m.path; const a=document.createElement('a'); a.href=url; a.target='_blank'; a.className='tlink'; a.textContent=url;
                            const d=document.createElement('div'); d.className='webui'; d.append((S.webUiOpened||'This game runs in its own browser tab (keep this page open):')+' ', a); out.replaceChildren(d); window.open(url,'_blank'); break; }
@@ -676,12 +682,13 @@ function updateLiveSpan() {
   if (liveSpan) liveSpan.textContent = inputBuf; gfxDrawLive();
 }
 
+let noEcho = false;   // Glk game that prints the typed command itself: the typed text is not kept
 function submitInput(v, isChar = false) {
   if (gfxOn) { gfxReq = null; gfxClearLive(); }
   // Finalise the live span (keep typed text, remove cursor ::after)
-  if (liveSpan) { liveSpan.className = ''; liveSpan = null; }
+  if (liveSpan) { if (noEcho && !isChar) liveSpan.remove(); else liveSpan.className = ''; liveSpan = null; }
   // Append newline after the submitted text (pre-wrap renders \n correctly)
-  if (!isChar) { const nl = document.createElement('span'); nl.textContent = '\n'; out.appendChild(nl); }   // read_char: a key press is not a line
+  if (!isChar && !noEcho) { const nl = document.createElement('span'); nl.textContent = '\n'; out.appendChild(nl); }   // read_char: a key press is not a line
   inputBuf = ''; histIdx = -1;
   if (v.trim()) { hist.unshift(v); if (hist.length>100) hist.pop(); }
   send({type:'input', value:v});
@@ -869,6 +876,18 @@ $('upper').addEventListener('click', e => {
   const d = r - hi;
   clickKeys = d === 0 ? ['\n'] : Array(Math.abs(d)).fill(d > 0 ? '\u0082' : '\u0081');
   charMode = false; submitInput(clickKeys.shift(), true);
+});
+// Glk mouse input: while the game asks for it, a click on a cell of the upper window is sent as glk-mouse:row:column (1-based)
+let mouseMode = false;
+$('upper').addEventListener('click', e => {
+  if (!mouseMode || charMode || !inputEnabled) return;
+  const rowEl = e.target.closest && e.target.closest('.ur'); if (!rowEl) return;
+  const up = $('upper'), probe = document.createElement('span');
+  probe.textContent = '0'.repeat(20); probe.style.cssText = 'visibility:hidden;position:absolute;white-space:pre';
+  up.appendChild(probe); const cw = probe.getBoundingClientRect().width / 20; probe.remove();
+  const left = up.getBoundingClientRect().left + parseFloat(getComputedStyle(up).paddingLeft);
+  if (liveSpan) { liveSpan.remove(); liveSpan = null; }
+  inputBuf = ''; send({type:'input', value:'glk-mouse:' + (+rowEl.dataset.r + 1) + ':' + (Math.floor((e.clientX - left) / cw) + 1)}); disableInput();
 });
 // Rows of a cell grid as HTML: runs of equal key (reverse flag + palette index) become one span
 function gridRows(lines, rev, attrs, pal) {

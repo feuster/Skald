@@ -20,7 +20,12 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(SoundMessage),         "sound")]
 [JsonDerivedType(typeof(BannerPanelsMessage),  "banner-panels")]
 [JsonDerivedType(typeof(WebUiMessage),         "webui")]
+[JsonDerivedType(typeof(MouseModeMessage),     "mouse-mode")]
+[JsonDerivedType(typeof(FlowBreakMessage),     "flow-break")]
 public abstract record ServerMessage;
+
+/// <summary>Glk mouse input: while <paramref name="On"/> a click in the upper window is sent as <c>glk-mouse:row:column</c> input (1-based cell).</summary>
+public sealed record MouseModeMessage(bool On) : ServerMessage;
 
 /// <summary>TADS WebUI game: the client shows the game's own page (this host, <paramref name="Port"/> + <paramref name="Path"/>) in a frame.</summary>
 public sealed record WebUiMessage(int Port, string Path) : ServerMessage;
@@ -53,7 +58,8 @@ public sealed record InputRequestMessage(
     int    LimitX  = 0,
     int    Style   = 0,
     string FgColor = "",
-    string BgColor = ""
+    string BgColor = "",
+    bool   NoEcho  = false   // Glk: the game prints the typed command itself, the client does not keep the typed text
 ) : ServerMessage;
 
 /// <summary>Switches the client to the V6 canvas renderer (fixed pixel surface).</summary>
@@ -73,7 +79,10 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
 /// <summary>Inline picture in the text flow (Magnetic Scrolls, TADS), Src = data URL. <c>Center</c>: centred (TADS &lt;center&gt;);
 /// <c>Natural</c>: natural size (TADS) instead of the fixed width of Magnetic pictures.</summary>
-public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false) : ServerMessage;
+public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false, string? Float = null) : ServerMessage;
+
+/// <summary>Glk flow break: the client ends the text flow around floating pictures.</summary>
+public sealed record FlowBreakMessage : ServerMessage;
 
 /// <summary>Animation of the last inline picture (Magnetic Windows): data URLs of its steps, shown one per 100 ms, once.</summary>
 public sealed record AnimationMessage(string[] Frames) : ServerMessage;

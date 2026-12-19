@@ -21,6 +21,10 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
     /// <summary>A picture to show in the text flow: PNG or JPEG bytes (pictures of the game's Blorb drawn in the text window, and the
     /// current contents of a graphics window as PNG). Unset: the game is told that it has no graphics.</summary>
     public Action<byte[]>? OnPicture { get; set; }
+    /// <summary>Pictures of the text buffer with their Glk alignment (4/5 = beside the text: left/right margin); hosts that can float images use it, others only <see cref="OnPicture"/>.</summary>
+    public Action<byte[], int>? OnPictureAligned { get; set; }
+    /// <summary>End of the text flow around margin pictures.</summary>
+    public Action? OnFlowBreak { get; set; }
 
     /// <summary>Called with every Glk selector and its arguments (diagnostics).</summary>
     public Action<uint, uint[]>? Trace { get; set; }
@@ -71,6 +75,8 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
             SoundLength = SoundLength,
             ImageSource = OnPicture is not null && _blorb is not null ? LoadImage : null,
             OnImage = data => OnPicture?.Invoke(data),
+            OnImageAligned = OnPictureAligned,
+            OnFlowBreak = OnFlowBreak,
             OnCanvas = (rgba, w, h) => OnPicture?.Invoke(Png(rgba, w, h)),
             SaveSlotPath = (restore, prompt) =>
             {

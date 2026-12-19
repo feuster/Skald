@@ -870,6 +870,13 @@ public sealed class TerminalApp
         gm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
         var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
         if (sixel && !Console.IsOutputRedirected) gm.OnPicture = data => WriteInlinePicture(io, data, false);
+        if (sixel && !Console.IsOutputRedirected)
+        {
+            io.CellPictures = true;
+            // margin pictures float beside the text (the text wraps next to them); the other alignments stay blocks in the text
+            gm.OnPictureAligned = (data, align) => { if (align is not (4 or 5) || !io.PrintFlowPicture(data, align == 5)) WriteInlinePicture(io, data, align == 3); };
+            gm.OnFlowBreak = io.FlowBreak;
+        }
         using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
         if (sound is not null)
         {
@@ -1308,7 +1315,7 @@ public class TerminalIO : IZMachineIO
     /// so body text flows beside the image instead of only ever stacking below
     /// it (see Bug #60).
     /// </summary>
-    protected virtual int GetEffectiveWidth() => ScreenWidth - (_activeWindow == 0 ? _marginLeft + _marginRight : 0);
+    protected virtual int GetEffectiveWidth() => ScreenWidth - (_activeWindow == 0 ? LeftEdge + RightEdge : 0);
 
     /// <summary>v6 hook: true if reaching the wrap width must NOT emit a line break (a '\n' on the last row of the scroll region would scroll the whole frame up).</summary>
     protected virtual bool SuppressWidthBreak() => false;
@@ -1326,7 +1333,8 @@ public class TerminalIO : IZMachineIO
     {
         LineBreaks++;
         if (PageOutput && _activeWindow == 0 && ++_pageLines >= PageRows) { _pageLines = 0; if (!Automation) MorePrompt(); }
-        if (_marginLeft > 0 && _activeWindow == 0) try { Console.CursorLeft = _marginLeft; } catch { }   // left TADS banner
+        if (_flowRows > 0 && _activeWindow == 0 && --_flowRows == 0) _flowLeft = _flowRight = 0;   // the lines beside a floating picture are used up
+        if (LeftEdge > 0 && _activeWindow == 0) try { Console.CursorLeft = LeftEdge; } catch { }   // left TADS banner / picture
     }
 
     /// <summary>
@@ -1439,6 +1447,7 @@ public class TerminalIO : IZMachineIO
     {
         _lastSetBgIndex = background.Hex is null ? background.Index : -1;   // Journey: erase_line mit weissem Hintergrund = Rahmenlinie (unabhaengig von AllowGameColors)
         if (!_config.AllowGameColors) return;
+        if (foreground != _currentFg || background != _currentBg) FlushWordBuffer();   // text printed so far keeps the colours it was printed in
         _currentFg     = foreground;
         _currentBg     = background;
         if (IoTrace.Enabled) IoTrace.Log($"SetColor win={_activeWindow} fg={foreground.Hex ?? foreground.Index.ToString()} bg={background.Hex ?? background.Index.ToString()}");
@@ -1548,6 +1557,7 @@ public class TerminalIO : IZMachineIO
             case -1: ClearScreen(); _upperLines = 0; _column = 0; _lowerSavedRow = -1; ApplyScrollRegion(); break;
             case -2: ClearScreen(); _column = 0; _lowerSavedRow = -1; break;
             case 0:
+                _flowLeft = _flowRight = _flowRows = 0;
                 if (EraseWindow0Region()) break;
                 try
                 {
@@ -1672,11 +1682,23 @@ public class TerminalIO : IZMachineIO
         var buf  = new System.Text.StringBuilder();
         var hIdx = -1;
         var hist = HistoryOverride ?? _history;
+        (int Row, int Col)? start = null;
+        if (!_echoInput && !Console.IsOutputRedirected) try { start = (Console.CursorTop, Console.CursorLeft); } catch { }
         while (true)
         {
             var key = ReadKeyCancellable(ct);
             switch (key.Key)
             {
+                case ConsoleKey.Enter when !_echoInput && start is not null:
+                    // Glk game that prints the typed command itself: take the typed text back, the cursor stays where it was typed
+                    var (sRow, sCol) = start!.Value;
+                    var extraRows = (sCol + buf.Length) / Math.Max(1, Console.WindowWidth);   // wrapped input: clear those rows only (panels around the text stay)
+                    Console.Write($"\x1b[{sRow + 1};{sCol + 1}H\x1b[K" + string.Concat(Enumerable.Repeat("\x1b[B\x1b[2K", extraRows)) + $"\x1b[{sRow + 1};{sCol + 1}H");
+                    _column = sCol;
+                    var quiet = buf.ToString();
+                    if (HistoryOverride is null && !string.IsNullOrWhiteSpace(quiet)) _history.Insert(0, quiet);
+                    return quiet;
+
                 case ConsoleKey.Enter:
                     _rowBeforeBreak = IoTrace.SafeCursorTop(); Console.WriteLine();
                     _prevLineCol = _column; _column = 0; AfterLineBreak(); _wrapSpace = false;
@@ -1770,6 +1792,46 @@ public class TerminalIO : IZMachineIO
 
     // Cells kept free beside/below the lower window (TADS banners): it wraps between them and scrolls above the bottom ones.
     private int _marginLeft, _marginRight, _marginBottom;
+
+    // Glk margin pictures: columns left/right and lines still taken beside a picture that text flows around
+    private int _flowLeft, _flowRight, _flowRows;
+    private int LeftEdge => _marginLeft + _flowLeft;
+    private int RightEdge => _marginRight + _flowRight;
+
+    /// <summary>A picture beside the text (Glk image alignment margin left/right): Sixel at the margin, the text wraps next to it
+    /// for as many lines as the picture is tall. False = not possible here (no Sixel); the caller shows it as a block.</summary>
+    public bool PrintFlowPicture(byte[] data, bool right)
+    {
+        if (!CellPictures || Console.IsOutputRedirected || _activeWindow != 0) return false;
+        if (Skald.Sound.ImageDecoder.Decode(data) is not { } img) return false;
+        FlushWordBuffer();
+        FlowBreak();                                                          // a second picture ends the flow of the first
+        if (_column > 0) PrintLine();
+        // shortcut: cell size 10x20 px; at most a third of the text width and of the screen height
+        img = Skald.Sound.ImageDecoder.Fit(img, Math.Max(6, GetEffectiveWidth() / 3) * 10, Math.Max(3, ScreenHeight / 3) * 20 - 2);
+        int cols = (img.Width + 9) / 10, rows = (img.Height + 19) / 20;
+        MakeRoom(rows);
+        try { Console.CursorLeft = right ? ScreenWidth - RightEdge - cols : LeftEdge; } catch { }
+        Console.Write("\u001b7" + SixelEncoder.Encode(img) + "\u001b8");      // save/restore the text cursor
+        if (right) _flowRight = cols + 1; else _flowLeft = cols + 1;
+        _flowRows = rows;
+        try { Console.CursorLeft = LeftEdge; } catch { }
+        _column = 0;
+        return true;
+    }
+
+    /// <summary>Glk flow break: the text continues below the floating picture.</summary>
+    public void FlowBreak()
+    {
+        FlushWordBuffer();
+        if (_flowRows == 0) return;
+        if (_column > 0) PrintLine();
+        while (_flowRows > 0) PrintLine();
+    }
+
+    // Glk: the game prints typed commands itself, so the typed line is removed when it is finished
+    private bool _echoInput = true;
+    public void SetInputEcho(bool on) => _echoInput = on;
     public bool MarginsKeepWrittenText => true;
 
     public bool SetTextMargins(int left, int right, int bottom)

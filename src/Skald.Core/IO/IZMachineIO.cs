@@ -67,6 +67,17 @@ public interface IZMachineIO
     /// <summary>True when a click on <see cref="PrintLink"/> text reaches the game (the web client); the terminal only shows the text.</summary>
     bool LinksClickable => false;
 
+    /// <summary>True when a click on a cell of the upper window reaches the game (Glk mouse input; the web client). The click arrives as
+    /// input text <c>glk-mouse:&lt;row&gt;:&lt;column&gt;</c> (1-based screen cell) while <see cref="SetMouseInput"/> is on.</summary>
+    bool MouseClickable => false;
+
+    /// <summary>Glk: the game switches the echo of typed lines off (it prints the command itself) or on again. Hosts then remove the
+    /// typed text when the line is finished instead of leaving it in the window. Default: ignored.</summary>
+    void SetInputEcho(bool on) { }
+
+    /// <summary>The game asks for (or no longer wants) mouse clicks; the client only sends them while this is on.</summary>
+    void SetMouseInput(bool on) { }
+
     /// <summary>TADS WebUI games: address their HTTP server listens on. Loopback (default) for a browser on this machine.</summary>
     System.Net.IPAddress WebUiBind => System.Net.IPAddress.Loopback;
 

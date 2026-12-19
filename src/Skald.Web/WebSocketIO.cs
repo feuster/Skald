@@ -126,6 +126,18 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     /// <summary>TADS link: text the client makes clickable; a click sends <paramref name="href"/> as input.</summary>
     public bool LinksClickable => true;
 
+    bool _noEcho;
+    public void SetInputEcho(bool on) => _noEcho = !on;
+
+    public bool MouseClickable => true;
+    bool _mouseOn;
+    public void SetMouseInput(bool on)
+    {
+        if (on == _mouseOn) return;
+        _mouseOn = on;
+        SendMessage(new MouseModeMessage(on)).GetAwaiter().GetResult();
+    }
+
     public virtual void PrintLink(string text, string href)
     {
         if (_window == 1 && _upperRows > 0) { UpperPut(text); return; }
@@ -273,7 +285,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     public virtual async Task<Result<string>> ReadLineAsync(
         int maxChars, int timeoutMs = 0, CancellationToken ct = default)
     {
-        FlushPending(); await SendMessage(MakeInputRequest("line", timeoutMs), ct);
+        FlushPending(); await SendMessage(MakeInputRequest("line", timeoutMs) with { NoEcho = _noEcho }, ct);
         try
         {
             using var linked = timeoutMs > 0

@@ -26,6 +26,9 @@ public sealed class GlkTests : IDisposable
     // graphics: a 2x2 picture (red, green / blue, white) as picture 1; canvases and inline pictures are collected here
     readonly List<(byte[] Pix, int W, int H)> _canvases = [];
     readonly List<byte[]> _inline = [];
+    readonly List<int> _aligned = [];
+    int _flowBreaks;
+    bool _alignedHost;
     bool _graphics;
     readonly List<GlkSoundCommand> _sounds = [];
     bool _sound;
@@ -47,6 +50,7 @@ public sealed class GlkTests : IDisposable
             host.ImageSource = n => n == 1 ? new GlkImage([1, 2, 3], 2, 2, rgba) : null;
             host.OnCanvas = (p, w, h) => _canvases.Add(((byte[])p.Clone(), w, h));
             host.OnImage = d => _inline.Add(d);
+            if (_alignedHost) { host.OnImageAligned = (d, a) => _aligned.Add(a); host.OnFlowBreak = () => _flowBreaks++; }
         }
         var vm = new GlulxVm(img.Finish(), host);
         vm.Run();
@@ -117,6 +121,22 @@ public sealed class GlkTests : IDisposable
     {
         var (vm, _, _) = Run(Prog(Glk(0x04, R(0), C(6), C(0)), Glk(0x04, R(1), C(7), C(5)), Glk(0x23, R(2), C(0), C(0), C(0), C(5), C(0)), Glk(0xE0, R(3), C(1), C((int)Buf), C((int)Buf + 4))));
         Assert.Equal(new uint[] { 0, 0, 0, 0 }, new[] { Ram(vm, 0), Ram(vm, 1), Ram(vm, 2), Ram(vm, 3) });
+    }
+
+    [Fact]
+    public void MarginImages_ReachAHostThatCanFloatThem_WithTheirAlignment_AndTheFlowBreak()
+    {
+        _graphics = true; _alignedHost = true;
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
+            Glk(0xE1, R(1), R(0), C(1), C(4), C(0)),                       // picture 1, imagealign_MarginLeft
+            Glk(0xE1, R(2), R(0), C(1), C(5), C(0)),                       // imagealign_MarginRight
+            Glk(0xE8, GOp.Discard, R(0)));                                  // flow break
+        var (vm, _, _) = Run(img);
+        Assert.Equal(new uint[] { 1, 1 }, new[] { Ram(vm, 1), Ram(vm, 2) });
+        Assert.Equal(new[] { 4, 5 }, _aligned);
+        Assert.Empty(_inline);                                              // the aligned callback replaces the plain one
+        Assert.Equal(1, _flowBreaks);
     }
 
     [Fact]
@@ -315,6 +335,78 @@ public sealed class GlkTests : IDisposable
     }
 
     [Fact]
+    public void GridWindowBelowAndBesideTheMainWindow_IsDrawnAtItsPlace_WhenTheHostKeepsMargins()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)),                         // main window
+            Glk(0x23, R(1), R(0), C(0x13), C(2), C(4), C(2)),                      // grid below it, fixed size 2
+            Glk(0x23, R(2), R(0), C(0x10), C(6), C(4), C(3)),                      // grid left of the main window, 6 columns
+            Glk(0x2F, GOp.Discard, R(1)), Glk(0x82, GOp.Discard, C(0x300)),
+            Glk(0x2F, GOp.Discard, R(2)), Glk(0x82, GOp.Discard, C(0x310)),
+            Glk(0x2F, GOp.Discard, R(0)), Glk(0x80, GOp.Discard, C('m')))
+            .Put(0x300, E0("Foot")).Put(0x310, E0("Side"));
+        var (_, _, io) = Run(img, new MockIO { MarginsSupported = true });
+        Assert.Equal((6, 0, 2), io.Margins);
+        Assert.Equal(0, io.SplitLines);                                                   // nothing above the main window
+        string Row(ScreenRow r) => string.Concat(r.Runs.Select(x => x.Text));
+        Assert.Contains(io.ScreenRows, r => r.Row == 23 && r.Col == 1 && Row(r).StartsWith("Foot"));   // the below grid spans the full width, rows 23-24
+        Assert.Contains(io.ScreenRows, r => r.Row == 1 && r.Col == 1 && Row(r).StartsWith("Side"));
+    }
+
+    [Fact]
+    public void MarginsChangingLater_WriteTheMainTextAgain_OnlyWhereWrittenTextStays()
+    {
+        GlulxImg Make() => Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)),
+            Glk(0x2F, GOp.Discard, R(0)), Glk(0x80, GOp.Discard, C('m')),                // text first ...
+            Glk(0x23, R(1), R(0), C(0x10), C(6), C(4), C(3)),                           // ... then a grid left of the main window
+            Glk(0x2F, GOp.Discard, R(0)), Glk(0x80, GOp.Discard, C('n')));
+        var (_, _, keep) = Run(Make(), new MockIO { MarginsSupported = true, MarginsKeepWrittenText = true });
+        Assert.Equal(1, keep.ErasedMain);
+        Assert.Contains("mn", keep.Output);                                                // the old text is back after the erase
+        var (_, _, web) = Run(Make(), new MockIO { MarginsSupported = true });
+        Assert.Equal(0, web.ErasedMain);
+    }
+
+    [Fact]
+    public void LineInput_TellsTheHostWhetherTheGameEchoesItself()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)), Glk(0x2F, GOp.Discard, R(0)),
+            Glk(0xD0, GOp.Discard, R(0), C((int)Buf + 0x40), C(32), C(0)), Glk(0xC0, GOp.Discard, C((int)Buf)),      // normal echo
+            Glk(0x150, GOp.Discard, R(0), C(0)),                                                                    // set_echo_line_event off
+            Glk(0xD0, GOp.Discard, R(0), C((int)Buf + 0x40), C(32), C(0)), Glk(0xC0, GOp.Discard, C((int)Buf)));
+        var io = new MockIO();
+        io.EnqueueLine("a"); io.EnqueueLine("b");
+        Run(img, io);
+        Assert.Equal(new[] { true, false }, io.Echo);
+    }
+
+    [Fact]
+    public void GraphicsWindowBesideTheMainWindow_DoesNotNarrowTheText()
+    {
+        _graphics = true;
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)),
+            Glk(0x23, R(1), R(0), C(0x10), C(200), C(5), C(9)));           // graphics window left of the text (Counterfeit Monkey's map)
+        var (_, _, io) = Run(img, new MockIO { MarginsSupported = true });
+        Assert.Null(io.Margins);                                            // the map is a picture before the prompt, the text keeps the full width
+    }
+
+    [Fact]
+    public void GridWindowBelow_StacksAtTheTop_WhenTheHostHasNoMargins()
+    {
+        var img = Prog(
+            Glk(0x23, R(0), C(0), C(0), C(0), C(3), C(0)),
+            Glk(0x23, R(1), R(0), C(0x13), C(2), C(4), C(2)),
+            Glk(0x2F, GOp.Discard, R(1)), Glk(0x82, GOp.Discard, C(0x300)))
+            .Put(0x300, E0("Foot"));
+        var (_, _, io) = Run(img);
+        Assert.Equal(2, io.SplitLines);
+        Assert.Contains(io.ScreenRows, r => r.Row == 1 && string.Concat(r.Runs.Select(x => x.Text)).StartsWith("Foot"));
+    }
+
+    [Fact]
     public void SecondTextBufferWindow_IsDrawnInTheUpperBlock_AndScrolls()
     {
         var img = Prog(
@@ -349,6 +441,26 @@ public sealed class GlkTests : IDisposable
         Assert.Equal(new uint[] { 8, 1, 5 }, new[] { Word(vm, Buf), Word(vm, Buf + 4), Word(vm, Buf + 8) });     // evtype_Hyperlink, the window, the link value
         Assert.Equal(3u, Word(vm, Buf + 0x40));                                                                      // evtype_LineInput
         Assert.Equal(new[] { ("g", "glk-link:5") }, io.Links.ToArray());
+    }
+
+    [Fact]
+    public void MouseInput_IsOfferedOnlyWhenClickable_AndAClickInAGridWindowIsAnEvent()
+    {
+        var img = Prog(
+            Glk(0x04, R(0), C(4), C(4)),                                  // gestalt MouseInput for text grids
+            Glk(0x23, R(1), C(0), C(0), C(0), C(3), C(0)),                // main window
+            Glk(0x23, R(2), R(1), C(0x12), C(3), C(4), C(0)),             // grid above, 3 rows
+            Glk(0xD4, GOp.Discard, R(2)),                                 // request_mouse_event
+            Glk(0xC0, GOp.Discard, C((int)Buf)));                         // waits for the click
+        var io = new MockIO { MouseClickable = true };
+        io.EnqueueLine("glk-mouse:5:3");                                  // below the grid: nobody there, read again
+        io.EnqueueLine("glk-mouse:2:7");
+        var (vm, _, _) = Run(img, io);
+        Assert.Equal(1u, Ram(vm, 0));
+        Assert.Equal(new uint[] { 4, Ram(vm, 2), 6, 1 }, new[] { Word(vm, Buf), Word(vm, Buf + 4), Word(vm, Buf + 8), Word(vm, Buf + 12) });   // evtype_MouseInput, the grid, x 6, y 1
+        Assert.False(io.MouseOn);                                         // the request is used up
+        var (vm2, _, _) = Run(img, new MockIO());
+        Assert.Equal(0u, Ram(vm2, 0));                                    // a host without clicks: not offered
     }
 
     [Fact]
