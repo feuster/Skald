@@ -29,6 +29,8 @@ public sealed class MockIO : IGraphicIO
 
     public bool LinksClickable { get; set; }
     public bool MouseClickable { get; set; }
+    public Queue<string> Clicks { get; } = new();   // click texts handed out after a '\uFFFE' key
+    public string? TakeClick() => Clicks.TryDequeue(out var c) ? c : null;
     public List<bool> Echo { get; } = new();   // Glk: input echo state asked before each line read
     public void SetInputEcho(bool on) => Echo.Add(on);
     public bool MouseOn { get; private set; }

@@ -20,7 +20,7 @@ public sealed partial class GlkHost
     public Action? OnFlowBreak { get; set; }
 
     /// <summary>A graphics window changed: its pixels (RGBA, top-down), width and height, called by <see cref="Flush"/>. Unset: dropped.</summary>
-    public Action<byte[], int, int>? OnCanvas { get; set; }
+    public Action<byte[], int, int, uint>? OnCanvas { get; set; }   // pixels, width, height, window id
 
     bool Graphics => ImageSource is not null && OnCanvas is not null;
 
@@ -137,7 +137,7 @@ public sealed partial class GlkHost
         foreach (var w in windows.Values.Where(w => w.Type == 5 && w.CanvasDirty).OrderBy(w => w.Id).ToList())
         {
             w.CanvasDirty = false;
-            if (w.PW > 0 && w.PH > 0) OnCanvas?.Invoke(w.Pix, w.PW, w.PH);
+            if (w.PW > 0 && w.PH > 0) OnCanvas?.Invoke(w.Pix, w.PW, w.PH, w.Id);
         }
     }
 }

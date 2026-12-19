@@ -196,6 +196,7 @@ public sealed class WebSocketHandler
                 },
                 OnPicture       = data => io.SendMessage(new PictureMessage(DataUrl(data, ""), false, Natural: true)).GetAwaiter().GetResult(),
                 // margin images (Glk alignment 4/5) float beside the text in the browser until a flow break
+                OnCanvasPicture = (png, id) => io.SendMessage(new PictureMessage("data:image/png;base64," + Convert.ToBase64String(png), false, Natural: true, Win: (int)id)).GetAwaiter().GetResult(),
                 OnPictureAligned = (data, align) => io.SendMessage(new PictureMessage(DataUrl(data, ""), align == 3, Natural: true, Float: align == 4 ? "left" : align == 5 ? "right" : null)).GetAwaiter().GetResult(),
                 OnFlowBreak     = () => io.SendMessage(new FlowBreakMessage()).GetAwaiter().GetResult(),
                 OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),

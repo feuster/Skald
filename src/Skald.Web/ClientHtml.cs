@@ -633,7 +633,7 @@ function handleMsg(m) {
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
     case 'animation':    { const im=out.querySelector('img.inline-pic:last-of-type'); clearInterval(animTimer); if (!im) break; let k=0; animTimer=setInterval(()=>{ if (k>=m.frames.length) { clearInterval(animTimer); return; } im.src=m.frames[k++]; },100); break; }
-    case 'picture':      { clearInterval(animTimer); const im=document.createElement('img'); im.src=m.src; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':'')+(m.float?' fl-'+m.float:''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
+    case 'picture':      { clearInterval(animTimer); const im=document.createElement('img'); im.src=m.src; if (m.win != null) im.dataset.win = m.win; im.className='inline-pic'+(m.natural?' natural':'')+(m.center?' center':'')+(m.float?' fl-'+m.float:''); im.onload=()=>{out.scrollTop=out.scrollHeight;}; if (liveSpan) out.insertBefore(im,liveSpan); else out.appendChild(im); break; }
     case 'upper-window': renderUpper(m.lines||[], m.reverse||[], m.attrs||[], m.palette||[], m.pictures||[]); break;
     case 'error':        appendLine(m.text||'','err'); break;
     case 'game-ended':   gameEnded=true; break;
@@ -870,7 +870,7 @@ function menuHighlight(r) {
   return menu.length > 2 && hi.length === 1 ? hi[0] : -1;
 }
 $('upper').addEventListener('click', e => {
-  const row = e.target.closest && e.target.closest('.ur'); if (!row || !charMode) return;
+  const row = e.target.closest && e.target.closest('.ur'); if (!row || !charMode || mouseMode) return;
   const r = +row.dataset.r, hi = menuHighlight(r);
   if (hi < 0) return;                                // no recognisable highlight: not a menu
   const d = r - hi;
@@ -879,8 +879,16 @@ $('upper').addEventListener('click', e => {
 });
 // Glk mouse input: while the game asks for it, a click on a cell of the upper window is sent as glk-mouse:row:column (1-based)
 let mouseMode = false;
+// a click on a graphics window's picture: glk-mouse:gfx:<window>:<x>:<y> in canvas pixels
+out.addEventListener('click', e => {
+  const im = e.target; if (!mouseMode || !inputEnabled || !im.dataset || im.dataset.win == null) return;
+  const r = im.getBoundingClientRect();
+  const msg = 'glk-mouse:gfx:' + im.dataset.win + ':' + Math.floor((e.clientX - r.left) * im.naturalWidth / r.width) + ':' + Math.floor((e.clientY - r.top) * im.naturalHeight / r.height);
+  if (liveSpan) { liveSpan.remove(); liveSpan = null; }
+  inputBuf = ''; send({type:'input', value:msg}); disableInput();
+});
 $('upper').addEventListener('click', e => {
-  if (!mouseMode || charMode || !inputEnabled) return;
+  if (!mouseMode || !inputEnabled) return;
   const rowEl = e.target.closest && e.target.closest('.ur'); if (!rowEl) return;
   const up = $('upper'), probe = document.createElement('span');
   probe.textContent = '0'.repeat(20); probe.style.cssText = 'visibility:hidden;position:absolute;white-space:pre';
@@ -918,12 +926,25 @@ function renderPanels(m) {
     if (!g) { el.style.display = 'none'; el.innerHTML = ''; continue; }
     if (g.image) panelImgs[g.imageName] = g.image;
     const img = g.imageName && panelImgs[g.imageName] ? `<img class="bimg" src="${panelImgs[g.imageName]}" alt="">` : '';
+    el.dataset.row = g.row || 0; el.dataset.col = g.col || 1;
     el.innerHTML = img + gridRows(g.lines || [], g.reverse || [], g.attrs || [], m.palette || []).join('\n');
     el.style.display = 'block';
     if (id !== 'bbottom') side = true;
   }
   $('mid').classList.toggle('side', side);
 }
+// Glk mouse input in a grid window shown in a banner panel (beside/below the main text): the cell in screen coordinates
+for (const id of ['bleft', 'bright', 'bbottom']) $(id).addEventListener('click', e => {
+  if (!mouseMode || !inputEnabled) return;
+  const el = $(id), cs = getComputedStyle(el), probe = document.createElement('span');
+  probe.textContent = '0'.repeat(20); probe.style.cssText = 'visibility:hidden;position:absolute;white-space:pre'; el.appendChild(probe);
+  const cw = probe.getBoundingClientRect().width / 20; probe.remove();
+  const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5, b = el.getBoundingClientRect();
+  const row = +el.dataset.row + Math.floor((e.clientY - b.top - parseFloat(cs.paddingTop)) / lh);
+  const col = +el.dataset.col + Math.floor((e.clientX - b.left - parseFloat(cs.paddingLeft)) / cw);
+  if (liveSpan) { liveSpan.remove(); liveSpan = null; }
+  inputBuf = ''; send({type:'input', value:'glk-mouse:' + row + ':' + col}); disableInput();
+});
 function renderUpper(lines, rev, attrs = [], pal = [], pics = []) {
   const up = $('upper');
   const coloured = attrs.some(a => /[^0]/.test(a));

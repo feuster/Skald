@@ -123,7 +123,7 @@ public sealed partial class GlkHost : IGlkHost
             case 0xD1: CancelLine(Win(a[0]), a[1]); return 0;
             case 0xD2: RequestChar(Win(a[0]), false); return 0;
             case 0xD3: if (Win(a[0]) is { } cw) { cw.CharReq = false; } return 0;
-            case 0xD4: if (Win(a[0]) is { Type: 4 } mw && io.MouseClickable) { mw.MouseReq = true; SyncMouse(); } return 0;   // only grid windows are clickable
+            case 0xD4: if (Win(a[0]) is { Type: 4 or 5 } mw && io.MouseClickable) { mw.MouseReq = true; SyncMouse(); } return 0;   // grid and graphics windows are clickable
             case 0xD5: if (Win(a[0]) is { } mc) { mc.MouseReq = false; SyncMouse(); } return 0;
             case 0xD6: SetTimer(a[0]); return 0;
 
@@ -195,7 +195,7 @@ public sealed partial class GlkHost : IGlkHost
                 if (val == '\n' || val is >= 32 and < 127 or >= 160 and < 0x110000) { if (arr != 0 && arr != Max && arrLen > 0) vm.WriteWord(arr, 1); return 2; }
                 if (arr != 0 && arr != Max && arrLen > 0) vm.WriteWord(arr, 1);
                 return 0;
-            case 4: return io.MouseClickable && val == 4 ? 1u : 0;            // mouse input: text grid windows in the web client
+            case 4: return io.MouseClickable && (val == 4 || val == 5 && Graphics) ? 1u : 0;   // mouse input: grid and graphics windows in the web client
             case 5: return 1;                                                 // timer
             case 6: return Graphics ? 1u : 0;                                 // graphics
             case 7 or 24: return Graphics && val is 3 or 5 ? 1u : 0;          // images (and scaled images) in text buffer and graphics windows

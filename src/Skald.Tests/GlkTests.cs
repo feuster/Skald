@@ -48,7 +48,7 @@ public sealed class GlkTests : IDisposable
         {
             byte[] rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
             host.ImageSource = n => n == 1 ? new GlkImage([1, 2, 3], 2, 2, rgba) : null;
-            host.OnCanvas = (p, w, h) => _canvases.Add(((byte[])p.Clone(), w, h));
+            host.OnCanvas = (p, w, h, _) => _canvases.Add(((byte[])p.Clone(), w, h));
             host.OnImage = d => _inline.Add(d);
             if (_alignedHost) { host.OnImageAligned = (d, a) => _aligned.Add(a); host.OnFlowBreak = () => _flowBreaks++; }
         }
@@ -462,6 +462,33 @@ public sealed class GlkTests : IDisposable
         var (vm2, _, _) = Run(img, new MockIO());
         Assert.Equal(0u, Ram(vm2, 0));                                    // a host without clicks: not offered
     }
+
+    [Fact]
+    public void MouseInput_ClickInAGraphicsWindow_IsAPixelEvent_AlsoWhileAKeyIsAsked()
+    {
+        _graphics = true;
+        var img = Prog(
+            Glk(0x04, R(0), C(4), C(5)),                                  // gestalt MouseInput for graphics windows
+            Glk(0x23, R(1), C(0), C(0), C(0), C(3), C(0)),                // main window
+            Glk(0x23, R(2), R(1), C(0x12), C(40), C(5), C(0)),            // graphics window above, 40 px high
+            Glk(0xD4, GOp.Discard, R(2)),
+            Glk(0xD2, GOp.Discard, R(1)),                                 // request_char_event: the click arrives instead of a key
+            Glk(0xC0, GOp.Discard, C((int)Buf)));
+        var io = new MockIO { MouseClickable = true };
+        for (var id = 1; id <= 6; id++) { io.EnqueueChar('\uFFFE'); io.Clicks.Enqueue($"glk-mouse:gfx:{id}:5:7"); }   // the wrong windows are read again
+        io.EnqueueChar('\uFFFE'); io.Clicks.Enqueue("glk-mouse:gfx:2:5:99");   // never reached when one id above hit
+        var (vm, _, _) = Run(img, io);
+        Assert.Equal(1u, Ram(vm, 0));
+        Assert.Equal(new uint[] { 4, Ram(vm, 2), 5, 7 }, new[] { Word(vm, Buf), Word(vm, Buf + 4), Word(vm, Buf + 8), Word(vm, Buf + 12) });
+    }
+
+    [Theory]
+    [InlineData("0;3;1M", "glk-mouse:1:3")]     // left button pressed at column 3, row 1
+    [InlineData("0;3;1m", null)]                 // released
+    [InlineData("35;3;1M", null)]                // motion (32 + 3)
+    [InlineData("64;3;1M", null)]                // wheel
+    [InlineData("2;3;1M", null)]                 // right button
+    public void SgrMouseReport_OnlyAPressOfTheLeftButtonIsAClick(string report, string? click) => Assert.Equal(click, Skald.Terminal.TerminalIO.ParseSgrMouse(report));
 
     [Fact]
     public void Timer_DuringLineInput_FiresAndKeepsTheLineRequest()

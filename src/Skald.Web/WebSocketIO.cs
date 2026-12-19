@@ -126,6 +126,9 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     /// <summary>TADS link: text the client makes clickable; a click sends <paramref name="href"/> as input.</summary>
     public bool LinksClickable => true;
 
+    string? _click;
+    public string? TakeClick() { var c = _click; _click = null; return c; }
+
     bool _noEcho;
     public void SetInputEcho(bool on) => _noEcho = !on;
 
@@ -199,7 +202,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             rows.Select(r => string.Concat(r.Runs.Select(x => x.Text))).ToArray(),
             rows.Select(r => string.Concat(r.Runs.Select(x => new string((x.Style & TextStyle.Reverse) != 0 ? '1' : '0', x.Text.Length)))).ToArray(),
             rows.Select(r => string.Concat(r.Runs.Select(x => new string(Pal(x.Fg, x.Bg), x.Text.Length)))).ToArray(),
-            pic.Name, url);
+            pic.Name, url, rows.Count > 0 ? rows.Min(r => r.Row) : 0, rows.Count > 0 ? rows[0].Col : 1);
     }
 
     // Banner pictures of the next DrawScreenRows by panel; names already sent to the browser (it keeps their data URLs)
@@ -294,8 +297,8 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             var token = linked?.Token ?? ct;
 
             var input = await _inputChannel.Reader.ReadAsync(token);
-            if (input.Length > maxChars) input = input[..maxChars];
-            _transcript?.WriteLine(input);
+            if (input.Length > maxChars && !input.StartsWith("glk-", StringComparison.Ordinal)) input = input[..maxChars];   // glk-link:/glk-mouse: are clicks, not typed text
+            if (!input.StartsWith("glk-", StringComparison.Ordinal)) _transcript?.WriteLine(input);
             _commandRecord?.WriteLine(input);
             return Result<string>.Ok(input);
         }
@@ -315,6 +318,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             var token = linked?.Token ?? ct;
 
             var s = await _inputChannel.Reader.ReadAsync(token);
+            if (s.StartsWith("glk-mouse:", StringComparison.Ordinal)) { _click = s; return Result<char>.Ok('\uFFFE'); }
             var c = s.Length > 0 ? s[0] : '\0';
             // Single-char input also belongs in transcript / command record.
             if (c != '\0')

@@ -892,7 +892,7 @@ public sealed class TerminalApp
         AnsiConsole.Clear();
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(gm, io); }
-        finally { io.FlushTranscript(); }
+        finally { io.SetMouseInput(false); io.FlushTranscript(); }
         ShowGameEnded();
     }
 
@@ -1667,15 +1667,70 @@ public class TerminalIO : IZMachineIO
     /// <summary>Wartet per Polling auf eine Taste; bricht bei Cancel ab, ohne einen blockierenden ReadKey zu hinterlassen (der sonst die naechste Taste verschluckt).</summary>
     private ConsoleKeyInfo ReadKeyCancellable(CancellationToken ct)
     {
-        while (!Console.KeyAvailable)
+        while (true)
         {
-            ct.ThrowIfCancellationRequested();
-            KeyWait?.Invoke(false);
-            Thread.Sleep(5);
+            while (!Console.KeyAvailable)
+            {
+                ct.ThrowIfCancellationRequested();
+                KeyWait?.Invoke(false);
+                Thread.Sleep(5);
+            }
+            KeyWait?.Invoke(true);
+            var k = Console.ReadKey(intercept: true);
+            if (!_mouseOn || k.KeyChar != '\x1b') return k;   // (with VT input the key code of an ESC is not Escape)
+            // mouse tracking is on: the terminal sends clicks as ESC [ < b ; col ; row M (SGR), and with VT input also the arrow keys as ESC [ A-D
+            if (NextChar(30) != '[') return k;
+            var c = NextChar(30);
+            switch (c)
+            {
+                case 'A': return new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false);
+                case 'B': return new ConsoleKeyInfo('\0', ConsoleKey.DownArrow, false, false, false);
+                case 'C': return new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, false, false, false);
+                case 'D': return new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false);
+                case '<':
+                    var seq = new System.Text.StringBuilder();
+                    for (var i = 0; i < 24 && NextChar(30) is { } ch; i++) { seq.Append(ch); if (ch is 'M' or 'm') break; }
+                    if (ParseSgrMouse(seq.ToString()) is { } click) { _pendingClick = click; return new ConsoleKeyInfo('\uFFFE', ConsoleKey.NoName, false, false, false); }
+                    break;                                                       // motion, release, other buttons: ignored
+            }
         }
-        KeyWait?.Invoke(true);
-        return Console.ReadKey(intercept: true);
     }
+
+    private static char? NextChar(int ms)
+    {
+        for (var end = Environment.TickCount64 + ms; Environment.TickCount64 < end; Thread.Sleep(1))
+            if (Console.KeyAvailable) return Console.ReadKey(intercept: true).KeyChar;
+        return null;
+    }
+
+    /// <summary>"b;col;rowM" of an SGR mouse report: the click text "glk-mouse:row:col" for a press of the left button, otherwise null.</summary>
+    internal static string? ParseSgrMouse(string seq)
+    {
+        var p = seq.TrimEnd('M', 'm').Split(';');
+        if (!seq.EndsWith('M') || p.Length != 3 || !int.TryParse(p[0], out var b) || !int.TryParse(p[1], out var col) || !int.TryParse(p[2], out var row)) return null;
+        return (b & 3) == 0 && (b & (32 | 64)) == 0 ? $"glk-mouse:{row}:{col}" : null;   // 32 = motion, 64 = wheel
+    }
+
+    // Glk mouse input: while the game asks for clicks the terminal reports them (xterm SGR mode; Windows needs VT input for that)
+    private bool _mouseOn;
+    private string? _pendingClick;
+    private uint _savedInputMode;
+    public bool MouseClickable => !Console.IsOutputRedirected && !Console.IsInputRedirected && !Automation;
+    public string? TakeClick() { var c = _pendingClick; _pendingClick = null; return c; }
+
+    public void SetMouseInput(bool on)
+    {
+        if (on == _mouseOn || !MouseClickable) return;
+        _mouseOn = on;
+        Console.Write(on ? "\u001b[?1000h\u001b[?1006h" : "\u001b[?1006l\u001b[?1000l");
+        if (!OperatingSystem.IsWindows()) return;
+        var h = GetStdHandle(-10);
+        if (on) { if (GetConsoleMode(h, out _savedInputMode)) SetConsoleMode(h, _savedInputMode | 0x200); }   // ENABLE_VIRTUAL_TERMINAL_INPUT
+        else SetConsoleMode(h, _savedInputMode);
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int n);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetConsoleMode(IntPtr h, out uint mode);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool SetConsoleMode(IntPtr h, uint mode);
 
     private string ReadLineInline(int maxChars, CancellationToken ct = default)
     {
@@ -1687,6 +1742,12 @@ public class TerminalIO : IZMachineIO
         while (true)
         {
             var key = ReadKeyCancellable(ct);
+            if (key.KeyChar == '\uFFFE' && _pendingClick is { } click)           // a click: the typed text goes, the game asks again if it wants a line
+            {
+                _pendingClick = null;
+                if (buf.Length > 0) Console.Write(string.Concat(Enumerable.Repeat("\b \b", buf.Length)));
+                return click;
+            }
             switch (key.Key)
             {
                 case ConsoleKey.Enter when !_echoInput && start is not null:
@@ -1767,6 +1828,7 @@ public class TerminalIO : IZMachineIO
             input = await Task.Run(() => ReadLineInline(maxChars, ct), ct);
         }
 
+        if (input.StartsWith("glk-", StringComparison.Ordinal)) return Result<string>.Ok(input);   // a click, not typed text
         if (input.Length > maxChars) input = input[..maxChars];
         _transcript?.WriteLine(input);
         _commandRecord?.WriteLine(input);

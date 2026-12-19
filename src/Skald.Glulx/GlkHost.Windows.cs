@@ -424,10 +424,19 @@ public sealed partial class GlkHost
     /// <summary>Tells the client whether any window waits for a click.</summary>
     void SyncMouse() => io.SetMouseInput(windows.Values.Any(w => w.MouseReq));
 
-    /// <summary>A click "glk-mouse:row:column" (1-based screen cell) in a grid window that asked for it becomes a mouse event (x, y 0-based in the window); false = nobody was there.</summary>
+    /// <summary>A click "glk-mouse:row:column" (1-based screen cell) in a grid window (or "glk-mouse:gfx:window:x:y" in a graphics window) that asked for it becomes a mouse event (x, y 0-based in the window); false = nobody was there.</summary>
     bool MouseEvent(string click, uint eventRef)
     {
         var p = click.Split(':');
+        if (p.Length == 5 && p[1] == "gfx")                                     // glk-mouse:gfx:<window>:<x>:<y> = pixel in a graphics window's canvas
+        {
+            if (!uint.TryParse(p[2], out var id) || !int.TryParse(p[3], out var px) || !int.TryParse(p[4], out var py)) return false;
+            if (!windows.TryGetValue(id, out var gw) || gw is not { Type: 5, MouseReq: true } || px < 0 || py < 0 || px >= gw.PW || py >= gw.PH) return false;
+            gw.MouseReq = false;
+            SyncMouse();
+            WriteEvent(eventRef, 4, gw.Id, (uint)px, (uint)py);
+            return true;
+        }
         if (p.Length != 3 || !int.TryParse(p[1], out var row) || !int.TryParse(p[2], out var col)) return false;
         var w = windows.Values.FirstOrDefault(w => w.MouseReq && row > w.DrawY && row <= w.DrawY + w.H && col > w.DrawX && col <= w.DrawX + w.W);
         if (w is null) return false;
@@ -499,6 +508,11 @@ public sealed partial class GlkHost
             {
                 if (!DeliverDue(eventRef)) { vm.Halt(); WriteEvent(eventRef, 0, 0, 0, 0); }
                 return;
+            }
+            if (r.Value == '\uFFFE' && io.TakeClick() is { } click)             // a click while a key was asked for: the mouse event (the key request stays)
+            {
+                if (MouseEvent(click, eventRef)) return;
+                Select(eventRef, poll); return;
             }
             chr.CharReq = false;
             WriteEvent(eventRef, 2, chr.Id, KeyOf(r.Value), 0);

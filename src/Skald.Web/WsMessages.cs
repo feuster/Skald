@@ -79,7 +79,7 @@ public sealed record GfxOpsMessage(string[] Ops) : ServerMessage;
 
 /// <summary>Inline picture in the text flow (Magnetic Scrolls, TADS), Src = data URL. <c>Center</c>: centred (TADS &lt;center&gt;);
 /// <c>Natural</c>: natural size (TADS) instead of the fixed width of Magnetic pictures.</summary>
-public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false, string? Float = null) : ServerMessage;
+public sealed record PictureMessage(string Src, bool Center = false, bool Natural = false, string? Float = null, int? Win = null) : ServerMessage;   // Win: graphics window canvas (clickable)
 
 /// <summary>Glk flow break: the client ends the text flow around floating pictures.</summary>
 public sealed record FlowBreakMessage : ServerMessage;
@@ -107,7 +107,7 @@ public sealed record BannerPanelsMessage(PanelGrid? Left, PanelGrid? Right, Pane
 
 /// <summary>Rows of a banner panel: text, reverse-video flags ('1') and palette indexes per cell; a picture filling the panel
 /// (<see cref="Image"/> = data URL, sent only the first time; later only its <see cref="ImageName"/>).</summary>
-public sealed record PanelGrid(string[] Lines, string[] Reverse, string[] Attrs, string? ImageName = null, string? Image = null);
+public sealed record PanelGrid(string[] Lines, string[] Reverse, string[] Attrs, string? ImageName = null, string? Image = null, int Row = 0, int Col = 1);   // Row/Col: 1-based screen cell of the first cell (to map clicks)
 
 public sealed record ErrorMessage(string Text) : ServerMessage;
 

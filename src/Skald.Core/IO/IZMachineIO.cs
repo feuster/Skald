@@ -78,6 +78,9 @@ public interface IZMachineIO
     /// <summary>The game asks for (or no longer wants) mouse clicks; the client only sends them while this is on.</summary>
     void SetMouseInput(bool on) { }
 
+    /// <summary>The click text ("glk-mouse:...") that ended the last <see cref="ReadCharAsync"/> with '\uFFFE'; null = none.</summary>
+    string? TakeClick() => null;
+
     /// <summary>TADS WebUI games: address their HTTP server listens on. Loopback (default) for a browser on this machine.</summary>
     System.Net.IPAddress WebUiBind => System.Net.IPAddress.Loopback;
 
