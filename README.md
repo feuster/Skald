@@ -370,6 +370,10 @@ The Magnetic Scrolls module (`src/Skald.Magnetic`, a port of the [Magnetic](http
 
 ## Note on the use of AI (voluntary)
 
-Parts of this project (source code, tests and documentation) were created with the assistance of the AI language model Claude by Anthropic (Claude Opus 5.5, model ID `claude-opus-5-5`, used via Claude Code).
+Parts of this project (source code, tests and documentation) were created with the assistance of AI language models:
+
+- **Claude Opus 5.5** by Anthropic (model ID `claude-opus-5-5`), via Claude Code: the main model for most of the development
+- **Claude Sonnet 5.5** by Anthropic (model ID `claude-sonnet-5-5`), via Claude Code: later work, including the documentation clean-up and the 1.6.0 release
+- **Qwen3** (a local Ollama model `qwen3-dotnet10`, Qwen3 Coder 30B MoE, Q4_K_M), only as an advisor for code reviews and error analysis; it did not change any project files
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
