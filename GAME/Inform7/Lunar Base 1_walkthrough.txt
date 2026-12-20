@@ -1,0 +1,63 @@
+stand.take hose.x monitors.open compartment.up
+
+e.remove suit.put suit on hook
+
+open metal door.e.talk to john
+
+2
+
+west.close metal door.wear suit.w.open iecm.put sample tube in iecm.close iecm.
+
+east.close airlock door.drop suit.e
+
+talk to john 
+
+1
+
+talk to john
+
+3
+
+sleep
+
+talk to john
+
+2
+
+1
+
+stand.w.close metal door.wear suit.open airlock.w.bend antenna.w.e.e.
+
+hit john.tie john with hose.take picture.show picture to john.w.wear suit.w.
+
+turn on ets.talk to john
+
+3
+
+w.e.talk to john
+
+1
+
+wait.wait.ne.ne.ne.take obelisk.sw.sw.sw
+
+e.close airlock.drop suit.e.press lock.w.take suit.wear it.
+
+close metal.w.open iecm.take tube.put obelisk in iecm.close iecm.
+
+e.close airlock.drop suit. e
+
+press lock button.turn dial.w.take suit.wear it.w.close metal.w
+
+ne.ne.ne. touch slab. sw.sw.sw.w.
+
+
+** Note alternate endings are available for skipping some events or deaths. This walkthrough is for the
+best possible outcome. **
+
+
+
+
+
+
+
+
