@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
-## [1.6.0] — unreleased
+## [1.6.0] — 2026-12-20
 
 ### Added
 - Blorb files with a Z-Machine story (`.zblorb`, e.g. Inform 7 releases) can be played directly from `GAME` (terminal and browser); the file also supplies pictures and sounds

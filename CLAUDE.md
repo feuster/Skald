@@ -207,7 +207,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Stand 2026-12-20: alle fuenf Engines laufen (Terminal + Web), Version 1.6.0 (noch kein Tag; letzter Tag `V1.5.0`). Tests: 897 gruen (2026-12-20, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
+**Stand 2026-12-20: alle fuenf Engines laufen (Terminal + Web), Version 1.6.0 (Tag `V1.6.0`, Release 2026-12-20). Tests: 897 gruen (2026-12-20, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
 
 | Engine | Projekt | Stand | Lizenz |
 |---|---|---|---|
@@ -231,7 +231,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 - Magnetic: Jinxter 1.30/Fish! 1.03-Skripte passen nicht zu den vorhandenen Spieldateien (nicht im Repo); Titelmusik/Wonderland-Musik nicht live angehoert (Titelmusik im Terminal ja).
 - Z-Machine: Inform-7-Z8-Spiele (Bureaucrocy, Lunar Base 1, Eden) nur bis zum ersten Raum bzw. kurz gespielt, nicht gegen WinFrotz verglichen; Abent (350 Punkte) nur der Anfang als Test; Sound-Timing (TLH, Sherlock) und Linux/macOS-Ton nicht automatisierbar.
 - V6: offene Layout-Punkte Shogun (s.o.), Journey Teil II-IV (Walkthrough-Test), Arthur ab Passwort-Gedicht; Raumueberschrift nicht fett, Monospace statt Proportionalschrift (Terminal-Limit).
-- Release: Tag `V1.6.0` + CHANGELOG-Datum setzen, wenn der Benutzer freigibt; Push/Release immer durch den Benutzer.
+- Release: 1.6.0 ist veroeffentlicht (2026-12-20). Fuer weitere Releases: `VERSION` + CHANGELOG, Tag `V<x.y.z>`; Push/Release nur auf Anweisung des Benutzers.
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Browser-Grafik fuer V6 (seit 2026-11-29, committet; Stand 2026-12-02):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
 Volldokumentation (Architektur, Op-Format, Masse, Farben, Debug-Workflow, Tests, offene Punkte): **`docs/WEB_GRAFIK.md`**. **Shogun-Web 12-06:** Szene 1-4 gegen WinFrotz identisch (WEB_GRAFIK.md Abschnitt 10, dort Aufbau und Walkthrough-Fallen); offen Szene 5-18. Kernerkenntnis: WinFrotz laeuft mit Interpreter-Nr. 4 (Amiga), Skald meldete 6;
@@ -268,7 +268,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9 und Glulx/Inform 7; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.6.0** (angehoben 2026-12-18, noch kein Git-Tag; letzter Tag `V1.5.0` = Release 1.5.0, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
+**Version: 1.6.0** (angehoben 2026-12-18; Tag `V1.6.0` = Release 1.6.0, 2026-12-20; davor `V1.5.0`, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
@@ -421,7 +421,7 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 | **5** | Setup — Windows .msi + Linux .AppImage | ✅ |
 | **6** | i18n + Themes + Web-Features (About, Sprachauswahl, Modal-Übersetzung) | ✅ (v1.1.0) |
 | **7** | Magnetic Scrolls (v1.3.0), TADS 3 (v1.4.0), Level 9 (v1.5.0) | ✅ |
-| **8** | Glulx/Inform 7: VM, Glk, Adapter, Abnahme (Phasen 1-5, `docs/Glulx-Plan.md`) | ✅ (v1.6.0, unveroeffentlicht) |
+| **8** | Glulx/Inform 7: VM, Glk, Adapter, Abnahme (Phasen 1-5, `docs/Glulx-Plan.md`) | ✅ (v1.6.0) |
 
 ### Offene Punkte
 
