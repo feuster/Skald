@@ -8,7 +8,7 @@ namespace Skald.Config;
 public static class GameLibrary
 {
     /// <summary>Story extensions, preferred first when several files share a base name (zork1.z1 + zork1.z3 -> z3).</summary>
-    public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1", ".l9", ".sna", ".zblorb", ".ulx", ".gblorb"];
+    public static readonly string[] StoryExtensions = [".mag", ".t3", ".z8", ".z6", ".z5", ".z4", ".z3", ".z2", ".z1", ".l9", ".sna", ".zblorb", ".ulx", ".gblorb", ".hex"];   // .hex: Hugo (the engine checks the header)
 
     /// <summary>Story file without a story extension: first part of the Level 9 PC releases (same as Level9Machine.MultiPartFirstFile).</summary>
     const string Level9MultiPart = "gamedat1.dat";

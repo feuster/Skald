@@ -89,7 +89,8 @@ public sealed class WebSocketHandler
                 return;
             }
 
-            if (storyData[0] == 6 && !Skald.Level9.Level9Machine.IsLevel9File(storyPath))
+            if (storyData[0] == 6 && !Skald.Level9.Level9Machine.IsLevel9File(storyPath)
+                && !Skald.Hugo.HugoMachine.IsHugoFile(storyPath, storyData))
             {
                 io = gfxIo;
                 var bw = gameId.StartsWith("Arthur", StringComparison.OrdinalIgnoreCase) || gameId.StartsWith("Shogun", StringComparison.OrdinalIgnoreCase);
@@ -172,6 +173,38 @@ public sealed class WebSocketHandler
     /// </summary>
     private MachinePluginBase? CreateMachine(byte[] storyData, string gameId, WebSocketIO io, string storyPath)
     {
+        if (Skald.Hugo.HugoMachine.IsHugoFile(storyPath, storyData))
+        {
+            Dictionary<string, int> sounds = [];
+            io.MainCursor = true;
+            return new Skald.Hugo.HugoMachine(io, storyPath, _opts.SaveDirectory)
+            {
+                OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
+                OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+                OnPicture       = data => io.SendMessage(new PictureMessage(DataUrl(data, ""), true, Natural: true)).GetAwaiter().GetResult(),
+                OnWindowPicture = io.ShowWindowPicture,
+                OnVideo         = data =>
+                {
+                    if (CinepakAvi.Open(data) is not { } clip) return false;
+                    var frames = clip.Frames(10).Select(f => "data:image/png;base64," + Convert.ToBase64String(Skald.Glulx.GlulxMachine.Png(f.Pixels, f.Width, f.Height))).ToArray();
+                    io.SendMessage(new PictureMessage(frames[0], true, Natural: true)).GetAwaiter().GetResult();
+                    io.SendMessage(new AnimationMessage(frames)).GetAwaiter().GetResult();
+                    return true;
+                },
+                OnSound         = (data, repeat, volume, music) =>
+                {
+                    var layer = music ? "hugomusic" : "hugosound";
+                    if (data is null) { io.SendSound(new SoundMessage(4000, null, 0, 0, true, layer)); return; }
+                    // each sound goes once as a data URL; the browser cannot play MIDI or tracker modules, so those are rendered to WAV here
+                    var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+                    var first = !sounds.TryGetValue(key, out var n);
+                    if (first) sounds[key] = n = 4000 + sounds.Count;
+                    var playable = first && (MidiSynth.IsMidi(data) || TrackerSynth.IsModule(data)) ? LayeredSoundPlayer.ToWav(data) ?? data : data;
+                    io.SendSound(new SoundMessage(n, first ? DataUrl(playable, ".mp3") : null,   // the fallback name: some MP3 files start with padding
+                        volume / 100.0 * SoundVolume.Of(8, _opts.SoundVolume), repeat ? 255 : 1, false, layer));
+                },
+            };
+        }
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))   // Level 9: no magic number, known by the file extension
             return new Skald.Level9.Level9Machine(io, storyPath, _opts.SaveDirectory)
             {

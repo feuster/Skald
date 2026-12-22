@@ -76,6 +76,7 @@ public static class ClientHtml
   #upper .rv { background: var(--fg); color: var(--bg); }
   #upper { position: relative; }
   #upper img.uimg { position: absolute; object-fit: none; object-position: left top; }
+  #upper img.uimg.fit { object-fit: contain; object-position: center top; }
   #upper span[style], .bpanel span[style] { display: inline-block; }   /* cell colours fill the whole line height, no gaps between rows */
   /* TADS banners beside/below the main text */
   #mid { display: contents; }
@@ -629,7 +630,7 @@ function handleMsg(m) {
   switch(m.type) {
     case 'game-output':  appendGameOutput(m); break;
     case 'status-line':  sl.textContent=m.left||''; sr.textContent=m.right||''; break;
-    case 'input-request': noEcho = !!m.noEcho; gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
+    case 'input-request': if ((m.mode||'line') === 'line') mainCursor = null; noEcho = !!m.noEcho; gfxReq = m; setInput(m.mode||'line'); gfxDrawLive(); gfxAutoShot(); break;
     case 'gfx-init':     gfxInit(m); break;
     case 'gfx':          return gfxOps(m.ops||[]);
     case 'animation':    { const im=out.querySelector('img.inline-pic:last-of-type'); clearInterval(animTimer); if (!im) break; let k=0; animTimer=setInterval(()=>{ if (k>=m.frames.length) { clearInterval(animTimer); return; } im.src=m.frames[k++]; },100); break; }
@@ -642,6 +643,7 @@ function handleMsg(m) {
     case 'sound':        playSound(m); break;
     case 'banner-panels': renderPanels(m); break;
     case 'flow-break':   { const b=document.createElement('div'); b.style.clear='both'; if (liveSpan) out.insertBefore(b,liveSpan); else out.appendChild(b); break; }
+    case 'main-cursor':  mainCursor = { row: m.row, col: m.col }; break;
     case 'mouse-mode': mouseMode = !!m.on; $('upper').classList.toggle('clickable', mouseMode); break;
     case 'webui':        { /* own tab: the game's scripts need a top-level window; this page must stay open or the game ends */
                            const url=location.protocol+'//'+location.hostname+':'+m.port+m.path; const a=document.createElement('a'); a.href=url; a.target='_blank'; a.className='tlink'; a.textContent=url;
@@ -838,9 +840,40 @@ function appendGameOutput(m) {
     if (m.fgColor) s.style.color           = m.fgColor;
     if (m.bgColor) s.style.backgroundColor = m.bgColor;
   }
-  if (liveSpan) out.insertBefore(s, liveSpan);
+  if (mainCursor) overwrite(s, text);
+  else if (liveSpan) out.insertBefore(s, liveSpan);
   else out.appendChild(s);
   out.scrollTop = out.scrollHeight;
+}
+// Hugo menus: replaces text at a line/column of what stands since the last clear, like a screen; at the end it appends again
+let mainCursor = null;
+// the place of line/column in the output: a text node and offset, or what is missing behind the end
+function textPoint(row, col) {
+  const walk = document.createTreeWalker(out, NodeFilter.SHOW_TEXT);
+  let r = 0, c = 0;
+  for (let n; (n = walk.nextNode()) && !(liveSpan && liveSpan.contains(n)); )
+    for (let i = 0; i < n.data.length; i++) {
+      if (r === row && (c === col || n.data[i] === '\n')) return { n, i, pad: ' '.repeat(col - c) };
+      if (n.data[i] === '\n') { r++; c = 0; } else c++;
+    }
+  return { pad: '\n'.repeat(row - r) + ' '.repeat(row > r ? col : col - c) };
+}
+function overwrite(s, text) {
+  let { row, col } = mainCursor;
+  if (text === '\n') { mainCursor = { row: row + 1, col: 0 }; return; }
+  const a = textPoint(row, col);
+  if (a.n) {
+    const r = document.createRange(), b = textPoint(row, col + text.length);
+    r.setStart(a.n, a.i);
+    if (b.n) r.setEnd(b.n, b.i); else r.setEndAfter(out.lastChild);
+    r.deleteContents();
+    r.insertNode(s);
+    if (a.pad) s.before(a.pad);
+  } else {
+    if (a.pad) out.insertBefore(document.createTextNode(a.pad), liveSpan);
+    out.insertBefore(s, liveSpan);
+  }
+  mainCursor = { row, col: col + text.length };
 }
 // TADS link: web addresses open in a new tab, anything else is a command typed for the player
 function followLink(href) {
@@ -953,13 +986,13 @@ function renderUpper(lines, rev, attrs = [], pal = [], pics = []) {
   // TADS banner pictures above the main text: over their cells (padding 6px 14px, one row = --lh em)
   const imgs = pics.map(p => {
     if (p.image) panelImgs[p.name] = p.image;
-    return panelImgs[p.name] ? `<img class="uimg" src="${panelImgs[p.name]}" alt="" style="left:calc(14px + ${p.col}ch);top:calc(6px + ${p.row} * var(--lh) * 1em);width:${p.cols}ch;height:calc(${p.rows} * var(--lh) * 1em)">` : '';
+    return panelImgs[p.name] ? `<img class="uimg${p.fit ? ' fit' : ''}" src="${panelImgs[p.name]}" alt="" style="left:calc(14px + ${p.col}ch);top:calc(6px + ${p.row} * var(--lh) * 1em);width:${p.cols}ch;height:calc(${p.rows} * var(--lh) * 1em)">` : '';
   }).join('');
   up.innerHTML = imgs + gridRows(lines, rev, attrs, pal).map((h, i) => `<span class="ur" data-r="${i}">${h}</span>`).join('\n');
   up.querySelectorAll('.ur').forEach(el => el.classList.toggle('menu', menuHighlight(+el.dataset.r) >= 0));   // pointer cursor only over menu entries
   up.style.display = '';
 }
-function clearOut() { out.innerHTML=''; out.style.backgroundColor=''; liveSpan=null; inputBuf=''; gfxReset(); }
+function clearOut() { mainCursor=null; out.innerHTML=''; out.style.backgroundColor=''; liveSpan=null; inputBuf=''; gfxReset(); }
 // Applies a server-pushed theme as inline CSS variables (overrides local theme).
 function applyExternalTheme(css) {
   const r = document.documentElement.style;

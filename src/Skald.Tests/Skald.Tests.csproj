@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Skald.Tads\Skald.Tads.csproj" />
     <ProjectReference Include="..\Skald.Level9\Skald.Level9.csproj" />
     <ProjectReference Include="..\Skald.Glulx\Skald.Glulx.csproj" />
+    <ProjectReference Include="..\Skald.Hugo\Skald.Hugo.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" Version="2.7.0" />
@@ -36,4 +37,8 @@
     <None Include="Walkthroughs\Magnetic\*.rec" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Walkthroughs\Level9\scripts\*.txt;Walkthroughs\Level9\ref\*.ref" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Hugo\skaldtest.hex" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

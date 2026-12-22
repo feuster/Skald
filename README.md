@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3, Level 9 and Glulx (Inform 7).
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3, Level 9, Glulx (Inform 7) and Hugo.
 
 ## Contents
 - [Skald](#skald)
@@ -23,6 +23,7 @@ Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.
     - [TADS 3](#tads-3)
     - [Level 9](#level-9)
     - [Glulx (Inform 7)](#glulx-inform-7)
+    - [Hugo](#hugo)
   - [Installation](#installation)
   - [Folders](#folders)
     - [Providing games](#providing-games)
@@ -47,6 +48,7 @@ deserve to be heard again.
   Wonderland and the Magnetic Windows editions) with their pictures and built-in hints
 - Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
 - Plays Glulx games (Inform 7 `.gblorb` / `.ulx`) as text with status line, cover picture and slot-based saving
+- Plays Hugo games (`.hex`, formats 2.2 to 3.1) with windows, colours, pictures, sounds, music and video
 - Plays Level 9 adventures (A-code v1-v4, from Colossal Adventure to Knight Orc and later) with their line-drawn
   and bitmap pictures
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
@@ -174,6 +176,23 @@ virtual machine with a Glk layer (Glulx 3.1.3, Glk 0.7.6; written from the publi
   end that. Mouse clicks in grid windows (terminal and web) and graphics windows (web) reach the game.
 - **Not yet:** further text buffer windows are shown as plain scrolling text blocks; mouse clicks on graphics windows in
   the terminal.
+
+<p align="right"><a href="#contents">Back to Contents</a></p>
+
+### Hugo
+
+Games of Kent Tessman's Hugo system (`.hex`, game formats 2.2 to 3.1) run on Skald's own engine, written from
+*The Hugo Book* and black-box comparison with the Hugo compiler and engine (no engine source read; MIT).
+
+- **Files:** `<name>.hex` plus the game's resource files (pictures, sounds), all in the same folder.
+- **Screen:** text windows at the top of the screen, colours and styles. Pictures are shown in the text flow (Sixel in the
+  terminal, images in the web client), also those a game draws into a window.
+- **Sound:** WAV, MIDI, XM/S3M/MOD music and (Windows terminal, web) MP3. **Video:** AVI with Cinepak, without
+  sound (terminal with Sixel, web). **Not supported:** other video codecs, format 1 games.
+- **Saving:** SAVE/RESTORE open Skald's slot dialog; saves go to `SAVE/<game>_<slot>.hugosav`. UNDO and RESTART work.
+  Saves are not compatible with other Hugo interpreters.
+- **Limits:** format 2.2 and older are rejected; windows that are not at the top of the screen are not placed exactly;
+  command recording and playback are not supported.
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
 

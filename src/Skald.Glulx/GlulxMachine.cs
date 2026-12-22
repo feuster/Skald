@@ -106,7 +106,7 @@ public sealed class GlulxMachine(IZMachineIO io, string storyPath, string fileDi
     }
 
     /// <summary>Minimal PNG writer: 8-bit RGBA, no filtering.</summary>
-    internal static byte[] Png(byte[] rgba, int w, int h)
+    public static byte[] Png(byte[] rgba, int w, int h)
     {
         var raw = new byte[h * (w * 4 + 1)];
         for (var y = 0; y < h; y++) Buffer.BlockCopy(rgba, y * w * 4, raw, y * (w * 4 + 1) + 1, w * 4);

@@ -1,0 +1,311 @@
+! skaldtest.hug - test game for Skald's Hugo engine (own code, no library; MIT).
+! Compile: hc -ou skaldtest.hug  (Hugo compiler 3.1)
+
+synonym "all" for "~all"
+verb "look"
+	*                   DoLook
+verb "take"
+	* multiheld         DoTake
+	* object            DoTake
+verb "drop"
+	* multi             DoDrop
+verb "count"
+	* number            DoCount
+verb "say"
+	* string            DoSay
+xverb "keep"
+	*                   DoSave
+xverb "load"
+	*                   DoLoad
+xverb "oops2"
+	*                   DoUndo
+verb "fail"
+	*                   DoFail
+xverb "turns"
+	*                   DoTurns
+verb "die"
+	*                   DoDie
+xverb "frames"
+	*                   DoFrames
+
+xverb "unframe"
+	*                   DoUnframe
+
+xverb "menu"
+	*                   DoMenu
+
+xverb "shelve"
+	*                   DoShelve
+verb "lay"
+	* object "out"      DoFail
+verb "lay"
+	* multi             DoDrop
+verb "haunt"
+	* "ghost"           DoFail
+
+xverb "stop"
+	*                   DoStop
+
+global score
+global elapsed
+array numbers[5]
+array buf[40]
+attribute shiny
+attribute heavy
+property weight
+
+object nothing
+{}
+
+object room "cave"
+{}
+
+object hero "you"
+{
+	noun "me"
+	in room
+}
+
+object lamp "brass lamp"
+{
+	noun "lamp"
+	adjective "brass"
+	in room
+	weight 3
+	before
+	{
+		object DoDrop
+		{
+			print "The lamp resists."
+		}
+	}
+}
+
+object coin "gold coin"
+{
+	noun "coin"
+	adjective "gold"
+	in room
+	weight 1
+}
+
+routine init
+{
+	player = hero
+	location = room
+	prompt = ">"
+	print "Skald test"
+	Sums
+	Loops
+	Tree
+	Strings
+	numbers[1] = 7, 8, 9
+	print "list "; number numbers[1]; number numbers[2]; number numbers[3]
+}
+
+routine Sums
+{
+	local a, b
+	a = -7
+	b = 30000
+	print number (a / 2); " "; number (b + 30000); " "; number (1 or 0 and 0); " "; number (3 & 5 | 8)
+	b = 5
+	b++
+	b += (2)
+	print number b; " "; number (not 0 = 1); " "; number Twice(21)
+	b = 5
+	++b
+	++b
+	--b
+	++numbers[1]
+	print "pre "; number b; " "; number numbers[1]
+	numbers[1] = 0
+	b = &Twice
+	print number (call b(4))
+}
+
+routine Twice(x)
+{
+	return x * 2
+}
+
+routine Loops
+{
+	local i, sum
+	for (i=1; i<=5; i++)
+		numbers[i-1] = i * i
+	i = 0
+	while i < 5
+	{
+		sum = sum + numbers[i]
+		i++
+		if i = 4
+			break
+	}
+	print "squares "; number sum; " length "; number numbers[]
+	i = 0
+	do
+	{
+		i++
+	}
+	while i < 3
+	select i
+		case 1: print "one"
+		case 2, 3: print "two or three"
+		case else: print "many"
+}
+
+routine Tree
+{
+	local x
+	for x in room
+	{
+		print capital x.name; " ("; number x.weight; ")"
+	}
+	lamp is shiny, heavy
+	print number (lamp is shiny); " "; number (lamp is not heavy); " "; number children(room); " "; number (lamp in room)
+}
+
+routine Strings
+{
+	string(buf, "brass lamp", 40)
+	local i
+	while buf[i]
+	{
+		printchar buf[i]
+		i++
+	}
+	print " \"quoted\" x\_y"
+}
+
+routine DoLook
+{
+	local x
+	print "You see:";
+	for x in room
+	{
+		if x ~= player
+		{
+			print " "; x.name;
+		}
+	}
+	print "."
+	return true
+}
+
+routine DoTake
+{
+	move object to player
+	print object.name; ": taken."
+	return true
+}
+
+routine DoShelve
+{
+	move coin to lamp
+}
+
+routine DoDrop
+{
+	move object to location
+	print object.name; ": dropped."
+	return true
+}
+
+routine DoCount
+{
+	score = score + object
+	print "Score "; number score
+	return true
+}
+
+routine DoSay
+{
+	print "You say \""; parse$; "\"."
+	return true
+}
+
+routine DoSave
+{
+	if save
+		print "Saved."
+	else
+		print "Save failed."
+	return true
+}
+
+routine DoLoad
+{
+	if restore
+		print "Loaded."
+	else
+		print "Load failed."
+	return true
+}
+
+routine DoUndo
+{
+	if undo
+		print "Undone."
+	else
+		print "Nothing to undo."
+	return true
+}
+
+routine DoFail
+{
+	print "No."
+	return false
+}
+
+routine DoTurns
+{
+	print "elapsed "; number elapsed
+}
+
+routine DoDie
+{
+	endflag = 1
+	return true
+}
+
+routine endgame(flag)
+{
+	print "You died."
+	if undo
+		print "Back again."
+	return true
+}
+
+routine DoFrames
+{
+	window 10
+	{
+	}
+	window 1
+	{
+	}
+}
+
+routine DoUnframe
+{
+	window 0
+}
+
+routine DoMenu
+{
+	cls
+	print "item"
+	locate 5, 3
+	print "picked"
+}
+
+routine DoStop
+{
+	quit
+}
+
+routine main
+{
+	elapsed++
+}

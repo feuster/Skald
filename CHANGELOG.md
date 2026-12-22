@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
+## [1.7.0] — unreleased
+
+### Added
+- Hugo games (`.hex`, formats 2.2 to 3.1): own engine (`Skald.Hugo`, MIT) with windows, colours, pictures, WAV/MIDI/MP3
+  sound and XM/S3M/MOD music, silent AVI (Cinepak) video, save/restore/undo, terminal and web client, recognition in disk images and archives. Format 1 games are not
+  supported.
+- Two freely redistributable Hugo games in `GAME/Hugo` (Persistence of Memory, Dragon Hunt).
+
+### Fixed
+- Terminal: after a game switched back from a coloured to the default background, plain text could keep the old colour.
+
+### Changed
+- README names the AI models used for development
+
 ## [1.6.0] — 2026-12-20
 
 ### Added

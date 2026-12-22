@@ -20,3 +20,4 @@ The combined program, as shipped, must be passed on under GPL-3.0-or-later, toge
 (https://github.com/feuster/Skald).
 
 Game files (Infocom, Magnetic Scrolls, Level 9 and others) are not part of Skald and are not covered by these licences.
+The games kept in the repository under `GAME/` keep their own terms (for Hugo see `GAME/Hugo/README.md`).

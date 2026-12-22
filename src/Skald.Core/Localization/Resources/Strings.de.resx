@@ -7,7 +7,7 @@
 
   <data name="App.Title"    xml:space="preserve"><value>Skald Interactive Fiction Interpreter</value></data>
   <data name="App.Version"  xml:space="preserve"><value>Version {0}</value></data>
-  <data name="App.Standard" xml:space="preserve"><value>Z-Machine (Standard 1.1, V3-V6, V8) + Magnetic Scrolls + TADS 3 + Level 9 - .NET 10</value></data>
+  <data name="App.Standard" xml:space="preserve"><value>Z-Machine (Standard 1.1, V3-V6, V8) + Magnetic Scrolls + TADS 3 + Level 9 + Glulx + Hugo - .NET 10</value></data>
 
   <data name="About.NameExplain" xml:space="preserve"><value>In der Wikingerzeit war ein Skald ein Hofdichter und Geschichtenerz&#228;hler, der Sagen, Heldentaten und Geschichte m&#252;ndlich &#252;berlieferte &#8211; lange bevor irgendetwas davon aufgeschrieben wurde. Wie sein namensgebender Vorg&#228;nger liest Skald Geschichten aus, die andere verfasst haben, und erweckt sie auf dem Bildschirm zum Leben. Der Name ehrt zugleich die Tradition der interaktiven Textadventures von Infocom, deren Spiele selbst ein St&#252;ck Literaturgeschichte sind.</value></data>
 
@@ -114,7 +114,7 @@
   <data name="Web.GamesLoadError" xml:space="preserve"><value>Fehler beim Laden der Spiele</value></data>
   <data name="Web.GameLibrary" xml:space="preserve"><value>Spiele</value></data>
   <data name="Uninstall.AskDeleteData" xml:space="preserve"><value>Auch alle Skald-Daten l&#246;schen?&#10;&#10;Dabei werden Ihre Spiele (Ordner GAME), Spielst&#228;nde und Einstellungen entfernt.&#10;Mit Nein bleiben sie erhalten.</value></data>
-  <data name="Game.PlaceStories" xml:space="preserve"><value>Story-Dateien (.z3/.z4/.z5/.z6/.z8/.mag/.t3/.l9/.sna) hier ablegen: {0}</value></data>
+  <data name="Game.PlaceStories" xml:space="preserve"><value>Story-Dateien (.z3/.z4/.z5/.z6/.z8/.mag/.t3/.l9/.sna/.ulx/.gblorb/.hex) hier ablegen: {0}</value></data>
   <data name="Game.OpenFolderPrompt" xml:space="preserve"><value>O = Ordner &#246;ffnen, beliebige andere Taste = zur&#252;ck</value></data>
   <data name="Game.OpenGameFolder" xml:space="preserve"><value>[GAME-Ordner &#246;ffnen]</value></data>
   <data name="Game.ExtractImages" xml:space="preserve"><value>[Disk-Images und Archive entpacken]</value></data>

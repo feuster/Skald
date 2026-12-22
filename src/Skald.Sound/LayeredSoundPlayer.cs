@@ -99,6 +99,7 @@ public sealed class LayeredSoundPlayer(int master = 255) : IDisposable
         if (d.Length > 12 && d[0] == 'R' && d[1] == 'I' && d[2] == 'F' && d[3] == 'F') return d;
         if (d.Length > 4 && d[0] == 'O' && d[1] == 'g' && d[2] == 'g' && d[3] == 'S') return OggToWav(d);
         if (MidiSynth.IsMidi(d)) return MidiSynth.ToWav(d);
+        if (TrackerSynth.IsModule(d)) return TrackerSynth.ToWav(d);
 #if WINDOWS
         try
         {

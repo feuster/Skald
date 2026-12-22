@@ -483,6 +483,12 @@ public sealed class TerminalApp
 
         ShowTitlePicture(storyPath, storyData);
         var io      = new TerminalIO(_config);
+        if (Skald.Hugo.HugoMachine.IsHugoFile(storyPath, storyData))
+        {
+            io.PageOutput = true;
+            await PlayHugoAsync(storyPath, storyData, io);
+            return;
+        }
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))
         {
             io.PageOutput = true;
@@ -684,6 +690,8 @@ public sealed class TerminalApp
     {
         if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Skald.Level9.Level9Machine.GameName(storyPath), "Level 9");
+        if (Skald.Hugo.HugoMachine.IsHugoFile(storyPath, data))
+            return new(Path.GetFileNameWithoutExtension(storyPath), $"Hugo {data[0] / 10}.{data[0] % 10} · Serial {System.Text.Encoding.ASCII.GetString(data, 3, 8)}");
         if (BlorbResourceMap.IsGlulx(data))   // Glulx: the iFiction record of the Blorb file
         {
             var meta = BlorbResourceMap.ReadMeta(storyPath);
@@ -858,6 +866,74 @@ public sealed class TerminalApp
         if (indent > 0) Console.Out.Write($"\u001b[{indent}C");
         Console.Out.Write(SixelEncoder.Encode(img));
         Console.Out.WriteLine();
+    }
+
+    /// <summary>A video clip in the text flow as Sixel frames drawn over each other; a key ends it.</summary>
+    private static bool PlayVideo(TerminalIO io, byte[] data)
+    {
+        if (CinepakAvi.Open(data) is not { } clip) return false;
+        var cols = Math.Max(10, io.ScreenWidth - 2);   // shortcut: cell size assumed 10x20 px, as for pictures
+        var watch = new System.Diagnostics.Stopwatch();
+        int top = -1, frame = 0;
+        foreach (var picture in clip.Frames(10))
+        {
+            var img = ImageDecoder.Fit(picture, cols * 10, Math.Max(4, io.ScreenHeight / 2) * 20);
+            if (top < 0)
+            {
+                io.PrintLine();
+                io.MakeRoom(img.Height / 20 + 1);
+                top = Console.CursorTop;
+                watch.Start();
+            }
+            Console.SetCursorPosition(0, top);
+            Console.Out.Write(SixelEncoder.Encode(img));
+            if (!Console.IsInputRedirected && Console.KeyAvailable) { Console.ReadKey(true); break; }
+            var wait = ++frame * 100 - (int)watch.ElapsedMilliseconds;
+            if (wait > 0) Thread.Sleep(wait);
+        }
+        Console.Out.WriteLine();
+        return true;
+    }
+
+    /// <summary>Hugo (.hex): windows and status line through TerminalIO, pictures as Sixel, saves as .hugosav.</summary>
+    private async Task PlayHugoAsync(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        io.StoryVersion = 5;   // the game draws its own status line in a window
+        var hm = new Skald.Hugo.HugoMachine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.hugosav"));
+        hm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        hm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var sixel = _config.Graphics.Mode == GraphicsMode.Sixel || (_config.Graphics.Mode == GraphicsMode.Auto && SixelCapability.Detect());
+        if (sixel && !Console.IsOutputRedirected)
+        {
+            hm.OnPicture = data => WriteInlinePicture(io, data, true);
+            hm.OnVideo = data => PlayVideo(io, data);
+            hm.OnWindowPicture = (data, left, top, right, bottom) =>
+            {
+                if (ImageDecoder.Decode(data) is not { } img) return;
+                // cells assumed 10 px wide and (to stay inside the window) 18 px high
+                int width = (right - left + 1) * 10;
+                img = ImageDecoder.Fit(img, width, (bottom - top + 1) * 18);
+                io.SetCursor(top, left + (width - img.Width) / 20);
+                Console.Out.Write(SixelEncoder.Encode(img));
+            };
+        }
+        using var sound = _config.Sound.Enabled ? new LayeredSoundPlayer(_config.Sound.Volume) : null;
+        if (sound is not null)
+            hm.OnSound = (data, repeat, volume, music) =>
+            {
+                var layer = music ? "music" : "sound";
+                if (data is null) sound.Stop(layer, 0);
+                else sound.Play(layer, data, repeat ? 0 : 1, volume / 100.0);
+            };
+        var boot = hm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        AnsiConsole.Clear();
+        io.PlaceCursorBelowStatus();
+        try   { await RunGameLoopAsync(hm, io); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
     }
 
     private async Task PlayGlulxAsync(string storyPath, byte[] storyData, TerminalIO io)
@@ -1448,8 +1524,11 @@ public class TerminalIO : IZMachineIO
         _lastSetBgIndex = background.Hex is null ? background.Index : -1;   // Journey: erase_line mit weissem Hintergrund = Rahmenlinie (unabhaengig von AllowGameColors)
         if (!_config.AllowGameColors) return;
         if (foreground != _currentFg || background != _currentBg) FlushWordBuffer();   // text printed so far keeps the colours it was printed in
+        // back to the default background: a coloured one is still active in the console and plain text would be written on it
+        var leaving = background != _currentBg && background == ZColor.Default;
         _currentFg     = foreground;
         _currentBg     = background;
+        if (leaving && OpaqueBackground) Console.Write(BgSgr());
         if (IoTrace.Enabled) IoTrace.Log($"SetColor win={_activeWindow} fg={foreground.Hex ?? foreground.Index.ToString()} bg={background.Hex ?? background.Index.ToString()}");
         GameOwnsColors = true;
     }

@@ -203,11 +203,19 @@ Claude startet es selbstaendig mit `ollama run qwen3-dotnet10`, und zwar im Hint
 blockiert: `Start-Process ollama -ArgumentList 'run','qwen3-dotnet10' -WindowStyle Hidden`. Danach bis ca. 30 s
 warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 
+### 0.2.3 Verfuegbare Agents (Agent-Tool, Stand 2026-12-20)
+
+- **Eigene** (`~\.claude\agents\`, Regeln in der globalen CLAUDE.md): `scout` (schnelle Suche, Dateifindung, Log-Parsing, grosse Dateien zusammenfassen; Haiku) und `advisor` (Zweitmeinung bei Architektur/kritischer Logik/festgefahrenem Debugging; Opus, nur lesend, nicht fuer Trivialitaeten).
+- **Eingebaut:** `general-purpose`/`claude` (Allzweck), `Explore` (lesende Faechersuche), `Plan` (Implementierungsplaene), `claude-code-guide` (Fragen zu Claude Code/API), `statusline-setup`, `web-fetch`.
+- **Plugin `ecc` (fuer Skald relevant):** `csharp-reviewer`, `code-reviewer`, `security-reviewer`, `silent-failure-hunter`, `build-error-resolver`, `tdd-guide`, `e2e-runner`, `performance-optimizer`, `refactor-cleaner`, `code-simplifier`, `doc-updater`, `planner`, `architect`, `code-explorer`, `commit-reviewer`; dazu Reviewer/Resolver fuer weitere Sprachen (C++, Go, Rust, Java, Kotlin, Python, TS usw.).
+- **Plugin `egm`:** Dokument-Reviews (`egm-structural`, `egm-style`, `egm-design`, `egm-comprehension`, `egm-zoom-out`, `egm-synthesizer` u.a.).
+- Agents nur starten, wenn der Benutzer es wuenscht oder die Delegationsregeln der globalen CLAUDE.md greifen.
+
 ---
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Stand 2026-12-20: alle fuenf Engines laufen (Terminal + Web), Version 1.6.0 (Tag `V1.6.0`, Release 2026-12-20). Tests: 897 gruen (2026-12-20, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
+**Stand 2026-12-22: alle sechs Engines laufen (Terminal + Web; neu: Hugo, `docs/Hugo-Plan.md`), Version 1.7.0 (noch nicht getaggt; letztes Release 1.6.0 = Tag `V1.6.0`, 2026-12-20). Tests: 912 gruen (2026-12-22, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
 
 | Engine | Projekt | Stand | Lizenz |
 |---|---|---|---|
@@ -216,6 +224,8 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 | TADS 3 | `Skald.Tads` (eigene T3-VM, Clean-Room) | nicht mehr "experimental"; 4 Spiele bis Ende gespielt, WebUI, Banner, Sound mit Warteschlange/Fades | MIT |
 | Level 9 | `Skald.Level9` (Port level9.c 5.3) | A-code v1-v4, Strich- und Bitmapgrafik, mehrteilige Spiele, `.l9`/`.sna`; Rest siehe TODO | GPL-2.0+ |
 | Glulx / Inform 7 | `Skald.Glulx` (eigene VM + Glk 0.7.6, Clean-Room nach `docs/specs`) | Phasen 1-5 fertig; Grafikfenster, Bilder (auch Umfluss), Farben, Sound, Hyperlinks (nur Web), Zeitgeber, Randfenster, Maus (Terminal + Web), Eingabe-Echo; Glulxercise 62/62, Superluminal/Counterfeit Monkey/Blue Lacuna gegen Gargoyle verglichen; Terminal-Speichern/Laden live durchgespielt (2026-12-20) | MIT |
+
+| Hugo (`.hex` 2.2-3.1) | `Skald.Hugo` (eigene Engine, Clean-Room: Engine-Quelltext NIE lesen) | Terminal + Web, Bilder, WAV/MIDI/MP3, XM/S3M/MOD, Cinepak-Video; offen: Format 1 | MIT |
 
 **Gemeinsame Bausteine:** Adapter auf `IZMachineIO` je Engine (`MagneticMachine`, `TadsMachine`, `Level9Machine`, `GlulxMachine`), Spielstaende `SAVE\<spiel>_<slot>.{msav,t3sav,l9sav,glksav}` ueber Slotdialoge (Terminal `PickSaveSlot`/`PickRestoreSlot`, Web-Dialog), Titelbild `<story>.png`, Blorb-Titelbild (`Fspc`), `ImageExtractor` (Disk-Images/Archive/Blorb nach `GAME/_extracted/`, Merker `.done`, Einstellung `autoExtractImages`), `GameLibrary` (Spielsuche in allen Unterordnern, `__MACOSX` und `.`-Ordner ignoriert). `GAME\Glulx`, `GAME\TADS`, `GAME\Inform7` (inkl. Bureaucrocy/Eden/Lunar Base 1 + Walkthrough) und `GAME\Z-Machine` (Teststories) sind per `git add -f` im Repo; Original-Infocom, Magnetic Scrolls und Level 9 bleiben nur lokal.
 
@@ -268,7 +278,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 **Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9 und Glulx/Inform 7; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
-**Version: 1.6.0** (angehoben 2026-12-18; Tag `V1.6.0` = Release 1.6.0, 2026-12-20; davor `V1.5.0`, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
+**Version: 1.7.0** (angehoben 2026-12-22, noch ohne Tag; davor 1.6.0: Tag `V1.6.0` = Release 1.6.0, 2026-12-20; davor `V1.5.0`, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
 Inhalt seit v1.1.0 (Sixel-Grafik, V6 im Web, Bild-Scaler, Quetzal-Stks-Fix u.a.): siehe `CHANGELOG.md`.
 
 ### Name & About-Text
@@ -304,7 +314,7 @@ ungetrackten Build-Artefakten in Abschnitt 0.2.
 ```
 Skald.sln
 VERSION                              Einzige Versionswahrheit (Build/Skripte lesen sie)
-CHANGELOG.md                         Aenderungen je Version (bis 1.6.0; 1.1.0 dort
+CHANGELOG.md                         Aenderungen je Version (bis 1.7.0; 1.1.0 dort
                                       nicht einzeln beschrieben)
 src/
   Skald.Core/       Fundamentals: Result<T>, Interfaces, Config, Localization, Memory
@@ -318,6 +328,7 @@ src/
   Skald.Level9/     Level 9 (.l9/.sna) — Port von Level9 level9.c 5.3, GPL-2.0-or-later (COPYING im Ordner)
   Skald.Tads/       TADS 3 (.t3) — eigene T3-VM + TadsMachine-Adapter (MIT, Clean-Room), Details Abschnitt 0.3
   Skald.Glulx/      Glulx (.ulx/.gblorb) — eigene VM + Glk-Schicht (GlkHost) + GlulxMachine-Adapter (MIT, Clean-Room), docs/Glulx-Plan.md
+  Skald.Hugo/       Hugo (.hex) — eigene Engine (MIT, Clean-Room), docs/Hugo-Plan.md
   Skald.Web/        ASP.NET Core WebSocket + eingebetteter Browser-Client (kein eigener Entry-Point)
   Skald.Tests/      xUnit + MockIO, alle Unit-Tests (Anzahl siehe Abschnitt 17)
 assets/
@@ -401,7 +412,7 @@ typeof(TerminalApp).Assembly
     : "1.0.0";
 ```
 
-**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.6.0).
+**`CHANGELOG.md`** bei jeder Versionsanhebung um einen Abschnitt ergaenzen (zuletzt 1.7.0).
 
 ---
 
@@ -454,7 +465,7 @@ Vollständige Bug-Tabelle (#1–#44 + Detailhistorie): `CLAUDE_HISTORY.md` Absch
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests** (Stand 2026-12-20: 897, Dauer ca. 6-10 s ohne `GAME\`, mit `GAME\` ca. 4 min wegen der Durchspiele (TADS, Curses, Glulx); `src/Skald.Tests/test.runsettings` gilt immer: ganzer Lauf max. 20 min):
+- **Tests** (Stand 2026-12-22: 912, Dauer ca. 6-10 s ohne `GAME\`, mit `GAME\` ca. 4 min wegen der Durchspiele (TADS, Curses, Glulx); `src/Skald.Tests/test.runsettings` gilt immer: ganzer Lauf max. 20 min):
   - `dotnet test Skald.sln` = Standard. Ein gruener Lauf endet mit `Bestanden! ... Fehler: 0` bzw. `Testzusammenfassung: ... fehlgeschlagen: 0` und zeigt KEINE Warnung und keine Spielausgabe. Jede Warnung oder Fremdausgabe ist eine Abweichung und wird behoben, nicht hingenommen.
   - `dotnet build Skald.sln --no-incremental` und danach `dotnet test Skald.sln --no-build` = auch die Compiler-Warnungen sehen (ein inkrementeller Build ueberspringt unveraenderte Projekte und zeigt deren Warnungen nicht).
   - `dotnet test Skald.sln --filter "FullyQualifiedName~MidiSynth"` = nur passende Tests (Klasse/Methode). Mit `--logger "console;verbosity=detailed"` erscheint auch die `ITestOutputHelper`-Ausgabe (`_out.WriteLine`).

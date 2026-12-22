@@ -275,6 +275,41 @@ public sealed class WebSocketHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Web_HugoGame_InputSaveRestore()
+    {
+        await using var c = await Client.Load(Opts(Path.Combine(AppContext.BaseDirectory, "Hugo")), "skaldtest");
+        await c.Until("input-request");
+        Assert.Contains("Skald test", c.Text.ToString());
+
+        await c.Send(new { type = "input", value = "keep" });
+        var dlg = await c.Until("dialog-request");
+        Assert.Equal("save", dlg.GetProperty("kind").GetString());
+        await c.Send(new { type = "dialog-response", path = "webtest" });
+        await c.Until("input-request");
+        Assert.True(File.Exists(Path.Combine(_saveDir, "skaldtest_webtest.hugosav")));
+
+        c.Text.Clear();
+        await c.Send(new { type = "input", value = "load" });
+        dlg = await c.Until("dialog-request");
+        Assert.Contains("webtest", dlg.GetProperty("slots").EnumerateArray().Select(s => s.GetString()));
+        await c.Send(new { type = "dialog-response", path = "webtest" });
+        await c.Until("input-request");
+        Assert.Contains("Loaded.", c.Text.ToString());
+
+        // a row in the main window (menus) reaches the client as a cursor position
+        await c.Send(new { type = "input", value = "menu" });
+        var cursor = await c.Until("main-cursor");
+        Assert.Equal(2, cursor.GetProperty("row").GetInt32());
+        Assert.Equal(4, cursor.GetProperty("col").GetInt32());
+        await c.Until("input-request");
+
+        // restart button: the game starts again instead of ending
+        c.Text.Clear();
+        await c.Send(new { type = "command", action = "restart" });
+        while (!c.Text.ToString().Contains("Skald test")) await c.Until("input-request");
+    }
+
+    [Fact]
     public async Task Web_V6Game_SendsCanvasInit()
     {
         if (GameDir() is not { } dir || !File.Exists(Path.Combine(dir, "ZorkZero.z6"))) return;

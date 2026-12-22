@@ -24,6 +24,8 @@ Eine umfassende Gesamtübersicht bietet zudem die [IFWiki Engine List](https://i
 
 # Skald: Implementierungsstand und nächster Kandidat (Stand 2026-12-20)
 
+> Nachtrag 2026-12-22: Hugo ist umgesetzt (`Skald.Hugo`, Clean-Room, siehe `docs/Hugo-Plan.md`). Die Bewertung unten ist der Stand davor.
+
 ## Bereits implementiert
 
 | System | Dateien | Umsetzung in Skald | Hinweise |

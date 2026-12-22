@@ -22,6 +22,7 @@ namespace Skald.Web;
 [JsonDerivedType(typeof(WebUiMessage),         "webui")]
 [JsonDerivedType(typeof(MouseModeMessage),     "mouse-mode")]
 [JsonDerivedType(typeof(FlowBreakMessage),     "flow-break")]
+[JsonDerivedType(typeof(MainCursorMessage),     "main-cursor")]
 public abstract record ServerMessage;
 
 /// <summary>Glk mouse input: while <paramref name="On"/> a click in the upper window is sent as <c>glk-mouse:row:column</c> input (1-based cell).</summary>
@@ -84,6 +85,9 @@ public sealed record PictureMessage(string Src, bool Center = false, bool Natura
 /// <summary>Glk flow break: the client ends the text flow around floating pictures.</summary>
 public sealed record FlowBreakMessage : ServerMessage;
 
+// Hugo menus: the following output overwrites the main text from this line (counted since the last clear) and column, both 0-based
+public sealed record MainCursorMessage(int Row, int Col) : ServerMessage;
+
 /// <summary>Animation of the last inline picture (Magnetic Windows): data URLs of its steps, shown one per 100 ms, once.</summary>
 public sealed record AnimationMessage(string[] Frames) : ServerMessage;
 
@@ -100,7 +104,7 @@ public sealed record UpperWindowMessage(string[] Lines, string[] Reverse, string
 
 /// <summary>Picture fitted into <see cref="Cols"/> x <see cref="Rows"/> cells at 0-based <see cref="Row"/>/<see cref="Col"/> of the
 /// upper window; <see cref="Image"/> = data URL, sent only the first time (like <see cref="PanelGrid"/>).</summary>
-public sealed record UpperPicture(int Row, int Col, int Cols, int Rows, string Name, string? Image = null);
+public sealed record UpperPicture(int Row, int Col, int Cols, int Rows, string Name, string? Image = null, bool Fit = false);   // Fit: scaled into its cells (Hugo)
 
 /// <summary>TADS banners beside and below the main text: cell grids like <see cref="UpperWindowMessage"/> (null = none).</summary>
 public sealed record BannerPanelsMessage(PanelGrid? Left, PanelGrid? Right, PanelGrid? Bottom, string[] Palette) : ServerMessage;

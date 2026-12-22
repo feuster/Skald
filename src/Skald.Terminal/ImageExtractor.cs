@@ -307,6 +307,7 @@ internal static class ImageExtractor
     {
         if (MagneticMachine.IsMagneticStory(d)) return new("Magnetic Scrolls", ".mag", Sha(d));
         if (TadsMachine.IsT3Story(d)) return new("TADS 3", ".t3", Sha(d));
+        if (Skald.Hugo.HugoImage.Load(d).IsOk) return new($"Hugo {d[0] / 10}.{d[0] % 10}", ".hex", Sha(d));
         if (ZVersion(d) is int v)   // the same release and serial on another platform is the same game
             return new($"Z-Machine V{v} r{d[2] << 8 | d[3]} {Encoding.ASCII.GetString(d, 0x12, 6)}", ".z" + v,
                        $"Z{v} r{d[2] << 8 | d[3]} {Encoding.ASCII.GetString(d, 0x12, 6)} {d[0x1C]:X2}{d[0x1D]:X2}");

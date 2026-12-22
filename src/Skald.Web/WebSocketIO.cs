@@ -65,6 +65,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
             if (ch == '\n') { _curRow++; _curCol = 0; continue; }
             if (_curRow < _upperRows && _curCol < ScreenWidth)
             {
+                _upperPics = Keep(p => _curRow < p.Row || _curRow >= p.Row + p.Rows || _curCol < p.Col || _curCol >= p.Col + p.Cols);
                 _grid[_curRow][_curCol] = ch;
                 _rev[_curRow][_curCol]  = (_style & TextStyle.Reverse) != 0;
                 _attr[_curRow][_curCol] = ColourAttr();
@@ -76,6 +77,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
 
     private void UpperClear(int fromRow = 0)
     {
+        _upperPics = Keep(p => p.Row + p.Rows <= fromRow);
         for (var r = fromRow; r < _upperRows; r++) { Array.Fill(_grid[r], ' '); Array.Fill(_rev[r], false); Array.Fill(_attr[r], ColourAttr()); }
         _upperDirty = true;
     }
@@ -219,6 +221,22 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     private readonly List<UpperPicture> _framePics = [];
     private UpperPicture[]? _upperPics;
 
+    /// <summary>A Hugo window picture (1-based cell rectangle): stays in the upper window until text or a clear covers it.</summary>
+    public void ShowWindowPicture(byte[] data, int left, int top, int right, int bottom)
+    {
+        var name = "hugo" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+        var picture = new UpperPicture(top - 1, left - 1, right - left + 1, bottom - top + 1, name,
+            _sentPics.Add(name) ? WebSocketHandler.DataUrl(data, "") : null, Fit: true);
+        _upperPics = [.. Keep(p => p.Row >= bottom || p.Row + p.Rows < top || p.Col >= right || p.Col + p.Cols < left) ?? [], picture];
+        _upperDirty = true;
+        FlushUpper();
+        _upperPics = [.. _upperPics.Select(p => p with { Image = null })];   // data URLs only once
+    }
+
+    /// <summary>The Hugo pictures that stay; the TADS ones are replaced with every frame anyway.</summary>
+    private UpperPicture[]? Keep(Func<UpperPicture, bool> stays) =>
+        _upperPics is { Length: > 0 } all ? [.. all.Where(p => !p.Fit || stays(p))] : _upperPics;
+
     public virtual void PrintLine()
     {
         if (_window == 1 && _upperRows > 0) { UpperPut("\n"); return; }
@@ -246,6 +264,7 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
         _rev  = Enumerable.Range(0, lines).Select(r => r < _rev.Length  ? _rev[r]  : new bool[w]).ToArray();
         _attr = Enumerable.Range(0, lines).Select(r => r < _attr.Length ? _attr[r] : Enumerable.Repeat('0', w).ToArray()).ToArray();
         _upperRows = lines;
+        _upperPics = Keep(p => p.Row + p.Rows <= lines);
         _upperDirty = true;
     }
 
@@ -267,7 +286,11 @@ public class WebSocketIO : IZMachineIO, IAsyncDisposable
     public virtual void SetCursor(int r, int c)
     {
         if (_window == 1) { _curRow = r - 1; _curCol = c - 1; }
+        else if (MainCursor && r > _upperRows) SendMessage(new MainCursorMessage(r - _upperRows - 1, c - 1)).GetAwaiter().GetResult();
     }
+
+    /// <summary>Set for games that position the cursor in the main window (Hugo menus).</summary>
+    public bool MainCursor { get; set; }
 
     /// <summary>Known only in the upper window (fixed grid); the lower window is a flowing text stream.</summary>
     public virtual (int row, int column)? GetCursor() =>
