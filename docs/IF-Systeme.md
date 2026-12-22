@@ -134,3 +134,23 @@ Quellen: IFWiki (ifwiki.org/Hugo, /Alan, /ADRIFT, /Scott_Adams), tajmone/hugo-li
 **Ergebnis:** Rechtlich und von der Dokumentation her ist Scott Adams unproblematisch, mit der Einschränkung, dass die Spiele nur lokal liegen dürfen. Er ist der billigste Zugewinn und eine gute Einsteigerumsetzung (Format klein, Interpreter-Quelltext GPL passt zu den Magnetic/Level-9-Ports). Hugo bringt dagegen die Multimedia-Schicht und moderne Spiele. Wenn nur ein System gebaut wird, bleibt Hugo die Empfehlung für den Funktionsumfang; wenn Aufwand je Spiel zählt und die Spiele lokal reichen, ist Scott Adams der bessere erste Schritt, und Hugo kann folgen.
 
 Quellen: ifwiki.org/ScottFree, ifwiki.org/Scott_Adams, github.com/cspiegel/scottfree-glk, ifarchive.org/if-archive/scott-adams (inkl. `SA-Copyright.txt`), Fedora-Paketseite scottfree.
+
+## Scott Adams: Prüfung der Umsetzung (2026-12-22)
+
+**Ergebnis:** gut umsetzbar; inzwischen gebaut (`Skald.Scott`, Stand in `docs/Scott-Plan.md`).
+
+### Geprüft
+- **Format:** `Definition` aus `ScottFree.tar.gz` (IF-Archive) gelesen. Ein Wegwerf-Parser, nur danach geschrieben, liest alle 37 heruntergeladenen Spiele vollständig (18 aus `AdamsGames.zip`, 11 Mysterious Adventures, 8 aus `otheradv.zip`; vier der letzten haben überzählige Nullbytes am Ende). Der Kopf hat 12 Werte, nicht 14 wie im Text steht. Die Spiele nutzen zusammen alle Bedingungen 0-19 und alle Aktionen 0-89.
+- **Referenz:** Gargoyle (`ClaudeTools\Gargoyle\scott.exe`). Ein Terminal-Aufruf wie bei Hugo bräuchte `gcc` in WSL (fehlt dort).
+- **Rechte:** unverändert. `SA-Copyright.txt` erlaubt Herunterladen und Spielen, nicht die Weitergabe; bei `otheradv.zip` ist der Status laut eigenem Readme unbekannt; die Mysterious Adventures durften ins IF-Archive, mehr steht dort nicht. Kein Spiel gehört ins Repo.
+
+### Was die Beschreibung offen lässt (mit eigenen Testdatenbanken an der Referenz zu ermitteln)
+- Automatische Aktionen (Verb 0): wann sie laufen und was die Zahl als „Noun“ bedeutet.
+- Wie Aktionen ihre Argumente aus den Bedingungen mit Wert 0 nehmen.
+- Wortlaut der Standardmeldungen, Dunkelheit, Lampenwarnungen, Punkte.
+
+### Vorschlag (umgesetzt am 2026-12-22)
+- **Eigene Engine `Skald.Scott` unter MIT** (Clean-Room nach `Definition` und Blackbox; `ScottCurses.c` nicht lesen). Kein Port: die Engine ist klein, und MIT passt zu Hugo, TADS 3 und Glulx.
+- **Anbindung** wie die anderen: Adapter auf `IZMachineIO`, Erkennung `.dat`/`.saga` in `GameLibrary` über den Inhalt (`.dat` ist mehrdeutig), Spielstände `SAVE/<spiel>_<slot>.scsav`, Terminal und Web. Nur Text; SAGA-Grafik bleibt außen vor.
+- **Tests:** selbst geschriebene Mini-Datenbank im Repo; Durchspiele mit echten Spielen nur lokal (ohne `GAME` still überspringen).
+- **Aufwand:** grob 600 bis 1000 Zeilen Engine und Adapter (Schätzung).

@@ -9,7 +9,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Platform](https://img.shields.io/badge/platform-win--x64%20%7C%20linux--x64-lightgrey)
 
-Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3, Level 9, Glulx (Inform 7) and Hugo.
+Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.1, versions 3-6 and 8: Infocom and Inform games), Magnetic Scrolls (including Magnetic Windows), TADS 3, Level 9, Glulx (Inform 7), Hugo and Scott Adams (ScottFree).
 
 ## Contents
 - [Skald](#skald)
@@ -24,6 +24,7 @@ Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.
     - [Level 9](#level-9)
     - [Glulx (Inform 7)](#glulx-inform-7)
     - [Hugo](#hugo)
+    - [Scott Adams](#scott-adams)
   - [Installation](#installation)
   - [Folders](#folders)
     - [Providing games](#providing-games)
@@ -49,6 +50,7 @@ deserve to be heard again.
 - Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
 - Plays Glulx games (Inform 7 `.gblorb` / `.ulx`) as text with status line, cover picture and slot-based saving
 - Plays Hugo games (`.hex`, formats 2.2 to 3.1) with windows, colours, pictures, sounds, music and video
+- Plays Scott Adams adventures and others in the ScottFree format (`.dat`), text only
 - Plays Level 9 adventures (A-code v1-v4, from Colossal Adventure to Knight Orc and later) with their line-drawn
   and bitmap pictures
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
@@ -99,6 +101,10 @@ Hugo games in the terminal (Guilty Bastards: status line and room picture in a w
 | Guilty Bastards | Tripkey |
 |---|---|
 | ![Guilty Bastards in the terminal](docs/screenshots/terminal-guiltybastards.png) | ![Tripkey video in the terminal](docs/screenshots/terminal-tripkey.png) |
+
+A Scott Adams game in the terminal (Adventureland: room view in the window at the top):
+
+![Adventureland in the terminal](docs/screenshots/terminal-scottadams.png)
 
 Game selection in the browser with the title pictures (`<story>.png` next to the story file):
 
@@ -202,6 +208,21 @@ Games of Kent Tessman's Hugo system (`.hex`, game formats 2.2 to 3.1) run on Ska
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
 
+### Scott Adams
+
+The adventures of Scott Adams and others in the text format of ScottFree (`.dat`), such as Brian Howarth's Mysterious
+Adventures, run on Skald's own engine (MIT), written from the format description that comes with ScottFree and from
+black-box comparison with that program (its engine code was not read; see [docs/Scott-Plan.md](docs/Scott-Plan.md)).
+
+- **Files:** one `<name>.dat` per game. Skald recognises the format by its content, other `.dat` files are ignored.
+  No games come with Skald: they may be played, but not passed on.
+- **Screen:** the room view stays in a window at the top. Messages are the "I'm" wording of ScottFree.
+- **Saving:** SAVE (or the game's own save command) and RESTORE open Skald's slot dialog; saves go to
+  `SAVE/<game>_<slot>.scsav`. They are not compatible with other interpreters.
+- **Not supported:** the pictures of the SAGA versions, binary databases of home computer releases.
+
+<p align="right"><a href="#contents">Back to Contents</a></p>
+
 ### TADS 3
 
 Games written with TADS 3 (`.t3`), played by Skald's own T3 virtual machine (written from the published
@@ -300,7 +321,7 @@ all supported engines alike; folders named `__MACOSX` or starting with `.` are i
 
 | File | Purpose |
 |---|---|
-| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3`, `<name>.l9`, `<name>.sna`, `gamedat1.dat` | the story file (required; Level 9 details: [Level 9](#level-9)) |
+| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3`, `<name>.l9`, `<name>.sna`, `gamedat1.dat`, `<name>.hex`, `<name>.dat` (Scott Adams) | the story file (required; Level 9 details: [Level 9](#level-9)) |
 | `<name>.blb` | Z-Machine pictures and sounds (V6 games need it for pictures) |
 | `<name>.gfx`, `.hnt`, `.snd` | Magnetic Scrolls pictures, hints, music |
 | `<name>.3r0` … `.3r9` | TADS 3 external resources (only if the game has them) |
@@ -399,6 +420,7 @@ Parts of this project (source code, tests and documentation) were created with t
 
 - **Claude Opus 5.5** by Anthropic (model ID `claude-opus-5-5`), via Claude Code: the main model for most of the development
 - **Claude Sonnet 5.5** by Anthropic (model ID `claude-sonnet-5-5`), via Claude Code: later work, including the documentation clean-up and the 1.6.0 release
+- **Claude Sonnet 5.6** by Anthropic (model ID `claude-sonnet-5-6`), via Claude Code: completion of the Hugo engine (music, video, format 2.2, stereo, tests, documentation), the 1.7.0 release and the Scott Adams engine
 - **Qwen3** (a local Ollama model `qwen3-dotnet10`, Qwen3 Coder 30B MoE, Q4_K_M), only as an advisor for code reviews and error analysis; it did not change any project files
 
 <p align="right"><a href="#contents">Back to Contents</a></p>

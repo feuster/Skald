@@ -5,7 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ---
 
-## [1.7.0] — unreleased
+## [1.8.0] — unreleased
+
+### Added
+- Scott Adams games in the ScottFree format (`.dat`): own engine (`Skald.Scott`, MIT), terminal and web client, room view
+  in a window at the top, save/restore. Text only; no games are included.
+
+### Changed
+- README lists Claude Sonnet 5.6 among the AI models used
+
+### Fixed
+- Web save list: games with `_` in their file name (e.g. `1_baton`) are no longer split at the wrong place.
+
+## [1.7.0] — 2026-12-22
 
 ### Added
 - Hugo games (`.hex`, formats 2.2 to 3.1): own engine (`Skald.Hugo`, MIT) with windows, colours, pictures, WAV/MIDI/MP3

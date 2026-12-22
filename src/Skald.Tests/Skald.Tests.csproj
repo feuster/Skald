@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Skald.Level9\Skald.Level9.csproj" />
     <ProjectReference Include="..\Skald.Glulx\Skald.Glulx.csproj" />
     <ProjectReference Include="..\Skald.Hugo\Skald.Hugo.csproj" />
+    <ProjectReference Include="..\Skald.Scott\Skald.Scott.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" Version="2.7.0" />

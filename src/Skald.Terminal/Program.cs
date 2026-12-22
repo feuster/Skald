@@ -289,13 +289,19 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         return Results.Ok(GameLibrary.FindGameIds(dirs.GamePath));   // id = path below GAME without extension (subfolders allowed)
     });
 
-    // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav, Level 9 .l9sav): [{game, slot, file, saved}], newest first
-    webApp.MapGet("/saves", () => Results.Ok(
+    // All saved games (Quetzal .qzl, Magnetic Scrolls .msav, TADS 3 .t3sav, Level 9 .l9sav, Scott Adams .scsav): [{game, slot, file, saved}], newest first
+    webApp.MapGet("/saves", () =>
+    {
+        // game names may hold '_' themselves (1_baton): the longest known name the file starts with is the game
+        var games = GameLibrary.FindStoryFiles(dirs.GamePath).Select(f => Path.GetFileNameWithoutExtension(f)!).OrderByDescending(n => n.Length).ToList();
+        return Results.Ok(
         (Directory.Exists(dirs.SavePath) ? new DirectoryInfo(dirs.SavePath).GetFiles() : [])
-            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav" or ".hugosav" && f.Name.Contains('_'))
+            .Where(f => f.Extension is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav" or ".hugosav" or ".scsav" && f.Name.Contains('_'))
             .OrderByDescending(f => f.LastWriteTimeUtc)
-            .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name); var i = stem.IndexOf('_');
-                           return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; })));
+            .Select(f => { var stem = Path.GetFileNameWithoutExtension(f.Name);
+                           var i = games.FirstOrDefault(g => stem.StartsWith(g + "_", StringComparison.OrdinalIgnoreCase))?.Length ?? stem.IndexOf('_');
+                           return new { game = stem[..i], slot = stem[(i + 1)..], file = f.Name, saved = f.LastWriteTimeUtc }; }));
+    });
 
     // Slots of one game; the id may contain subfolders (saves use the plain game name)
     webApp.MapGet("/saves/{**gameId}", (string gameId) =>
@@ -307,7 +313,7 @@ if (Environment.GetEnvironmentVariable("SKALD_WEBGFX_DEBUG") is { Length: > 0 } 
         var prefix = $"{gameId}_";
         var slots  = Directory
             .GetFiles(dirs.SavePath, $"{gameId}_*.*")
-            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav" or ".hugosav")
+            .Where(f => Path.GetExtension(f) is ".qzl" or ".msav" or ".t3sav" or ".l9sav" or ".glksav" or ".hugosav" or ".scsav")
             .Select(f =>
             {
                 var stem = Path.GetFileNameWithoutExtension(f);

@@ -205,6 +205,12 @@ public sealed class WebSocketHandler
                 },
             };
         }
+        if (Skald.Config.GameLibrary.IsScottFile(storyPath))
+            return new Skald.Scott.ScottMachine(io, storyPath, _opts.SaveDirectory)
+            {
+                OnSavePrompt    = slots => io.RequestDialogAsync("save", $"save_{DateTime.Now:yyyyMMdd_HHmm}", slots.ToArray()).GetAwaiter().GetResult(),
+                OnRestorePrompt = slots => io.RequestDialogAsync("restore", slots.FirstOrDefault() ?? "", slots.ToArray()).GetAwaiter().GetResult(),
+            };
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))   // Level 9: no magic number, known by the file extension
             return new Skald.Level9.Level9Machine(io, storyPath, _opts.SaveDirectory)
             {

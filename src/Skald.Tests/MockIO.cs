@@ -38,7 +38,11 @@ public sealed class MockIO : IGraphicIO
     public List<(string Text, string Href)> Links { get; } = new();
     public void PrintLink(string text, string href) { Links.Add((text, href)); Print(text); }
     public List<(string Text, ZColor Fg, ZColor Bg)> ColouredRuns { get; } = new();
-    public void Print(string text)                     { PrintedLines.Add(text); ColouredRuns.Add((text, LastFg, LastBg)); }
+    public void Print(string text)                     { PrintedLines.Add(text); ColouredRuns.Add((text, LastFg, LastBg)); (Window == 0 ? Lower : Upper).Append(text); }
+    /// <summary>The same output by window: lower window, and the upper window since its last clear.</summary>
+    public System.Text.StringBuilder Lower { get; } = new();
+    public System.Text.StringBuilder Upper { get; } = new();
+    public int Window { get; private set; }
     public void PrintLine()                            => PrintedLines.Add("\n");
     public void SetTextStyle(TextStyle style)          { }
     public ZColor LastFg { get; private set; } = ZColor.Default;
@@ -47,10 +51,10 @@ public sealed class MockIO : IGraphicIO
     public void ShowStatusLine(string l, string r)     => StatusHistory.Add($"{l}|{r}");
     public int  SplitLines { get; private set; }
     public void SplitWindow(int lines)                 => SplitLines = lines;
-    public void SetWindow(int window)                  { }
+    public void SetWindow(int window)                  => Window = window;
     public bool MarginsKeepWrittenText { get; set; }   // a terminal-like host: text stays where it was written
     public int ErasedMain { get; private set; }   // EraseWindow(0) calls
-    public void EraseWindow(int window)                { if (window == 0) ErasedMain++; }
+    public void EraseWindow(int window)                { if (window == 0) ErasedMain++; else Upper.Clear(); }
     public int LastCursorRow { get; private set; }
     public int LastCursorCol { get; private set; }
     public void SetCursor(int r, int c)                { LastCursorRow = r; LastCursorCol = c; }

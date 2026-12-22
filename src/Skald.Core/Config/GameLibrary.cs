@@ -15,7 +15,30 @@ public static class GameLibrary
 
     public static bool IsStoryFile(string path) =>
         StoryExtensions.Contains(Path.GetExtension(path).ToLowerInvariant())
-        || Path.GetFileName(path).Equals(Level9MultiPart, StringComparison.OrdinalIgnoreCase);
+        || Path.GetFileName(path).Equals(Level9MultiPart, StringComparison.OrdinalIgnoreCase)
+        || IsScottFile(path);
+
+    /// <summary>Scott Adams (ScottFree) databases share ".dat" with many other files, so the content decides:
+    /// it starts with twelve numbers, the header, followed by more numbers.</summary>
+    public static bool IsScottFile(string path)
+    {
+        if (!path.EndsWith(".dat", StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            using var file = File.OpenRead(path);
+            var head = new byte[512];
+            int length = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            var tokens = System.Text.Encoding.Latin1.GetString(head, 0, length).Split([' ', '\t', '\r', '\n'], 20, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length < 20) return false;
+            var h = new int[19];
+            for (int i = 0; i < h.Length; i++)
+                if (!int.TryParse(tokens[i], out h[i])) return false;
+            // last index of items, actions, words and rooms; start room, word length, messages, treasure room
+            return h[1] is > 0 and < 4000 && h[2] is > 0 and < 4000 && h[3] is > 0 and < 4000 && h[4] is > 0 and < 4000
+                && h[6] >= 0 && h[6] <= h[4] && h[8] is > 0 and <= 16 && h[10] is > 0 and < 4000 && h[11] >= 0 && h[11] <= h[4];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>True when a folder of the relative path is "__MACOSX" (macOS metadata in zips) or starts with '.'
     /// (hidden folders such as .git); such folders are never searched for games.</summary>

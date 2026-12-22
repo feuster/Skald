@@ -489,6 +489,12 @@ public sealed class TerminalApp
             await PlayHugoAsync(storyPath, storyData, io);
             return;
         }
+        if (GameLibrary.IsScottFile(storyPath))
+        {
+            io.PageOutput = true;
+            await PlayScottAsync(storyPath, storyData, io);
+            return;
+        }
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath))
         {
             io.PageOutput = true;
@@ -689,6 +695,7 @@ public sealed class TerminalApp
     public static MagneticGameInfo? GameInfo(string storyPath, byte[] data)
     {
         if (storyPath.EndsWith(".mag", StringComparison.OrdinalIgnoreCase)) return MagneticGameInfo.Identify(data);
+        if (GameLibrary.IsScottFile(storyPath)) return new(Path.GetFileNameWithoutExtension(storyPath), "Scott Adams");
         if (Skald.Level9.Level9Machine.IsLevel9File(storyPath)) return new(Skald.Level9.Level9Machine.GameName(storyPath), "Level 9");
         if (Skald.Hugo.HugoMachine.IsHugoFile(storyPath, data))
             return new(Path.GetFileNameWithoutExtension(storyPath), $"Hugo {data[0] / 10}.{data[0] % 10} · Serial {System.Text.Encoding.ASCII.GetString(data, 3, 8)}");
@@ -932,6 +939,24 @@ public sealed class TerminalApp
         AnsiConsole.Clear();
         io.PlaceCursorBelowStatus();
         try   { await RunGameLoopAsync(hm, io); }
+        finally { io.FlushTranscript(); }
+        ShowGameEnded();
+    }
+
+    /// <summary>Scott Adams (ScottFree .dat): room view in the upper window, saves as .scsav.</summary>
+    private async Task PlayScottAsync(string storyPath, byte[] storyData, TerminalIO io)
+    {
+        io.StoryVersion = 5;   // the room view is an upper window
+        var sm = new Skald.Scott.ScottMachine(io, storyPath, _dirs.SavePath);
+        var gameName = Path.GetFileNameWithoutExtension(storyPath);
+        DateTime Saved(string slot) => File.GetLastWriteTime(Path.Combine(_dirs.SavePath, $"{gameName}_{slot}.scsav"));
+        sm.OnSavePrompt    = slots => PickSaveSlot(slots.Select(s => (s, Saved(s))));
+        sm.OnRestorePrompt = slots => { var l = slots.Select(s => (s, Saved(s))).ToList(); var i = PickRestoreSlot(l); return i >= 0 ? l[i].Item1 : null; };
+        var boot = sm.Boot(storyData);
+        if (!boot.IsOk) { AnsiConsole.MarkupLine($"[red]{Markup.Escape(boot.Error)}[/]"); return; }
+        AnsiConsole.Clear();
+        io.PlaceCursorBelowStatus();
+        try   { await RunGameLoopAsync(sm, io); }
         finally { io.FlushTranscript(); }
         ShowGameEnded();
     }
