@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 ## [1.8.0] — unreleased
 
 ### Added
-- Scott Adams games in the ScottFree format (`.dat`): own engine (`Skald.Scott`, MIT), terminal and web client, room view
+- Scott Adams (ScottFree) games (`.dat`): own engine (`Skald.Scott`, MIT), terminal and web client, room view
   in a window at the top, save/restore. Text only; no games are included.
 
 ### Changed

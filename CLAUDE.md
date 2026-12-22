@@ -215,7 +215,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Stand 2026-12-22: alle sieben Engines laufen (Terminal + Web; neu: Scott Adams, `docs/Scott-Plan.md`), Version 1.8.0 (in Arbeit, ohne Tag; letztes Release 1.7.0 = Tag `V1.7.0`, 2026-12-22). Tests: 927 gruen (2026-12-22, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
+**Stand 2026-12-22: alle sieben Engines laufen (Terminal + Web; neu: Scott Adams (ScottFree), `docs/Scott-Plan.md`), Version 1.8.0 (in Arbeit, ohne Tag; letztes Release 1.7.0 = Tag `V1.7.0`, 2026-12-22). Tests: 927 gruen (2026-12-22, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
 
 | Engine | Projekt | Stand | Lizenz |
 |---|---|---|---|
@@ -226,7 +226,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 | Glulx / Inform 7 | `Skald.Glulx` (eigene VM + Glk 0.7.6, Clean-Room nach `docs/specs`) | Phasen 1-5 fertig; Grafikfenster, Bilder (auch Umfluss), Farben, Sound, Hyperlinks (nur Web), Zeitgeber, Randfenster, Maus (Terminal + Web), Eingabe-Echo; Glulxercise 62/62, Superluminal/Counterfeit Monkey/Blue Lacuna gegen Gargoyle verglichen; Terminal-Speichern/Laden live durchgespielt (2026-12-20) | MIT |
 
 | Hugo (`.hex` 2.2-3.1) | `Skald.Hugo` (eigene Engine, Clean-Room: Engine-Quelltext NIE lesen) | Terminal + Web, Bilder, WAV/MIDI/MP3, XM/S3M/MOD (stereo), Cinepak-Video; `memory.hex` durchgespielt; offen: Format 1, Rest in `docs/Hugo-Plan.md` "Offen" | MIT |
-| Scott Adams (`.dat`) | `Skald.Scott` (eigene Engine, Clean-Room: `ScottCurses.c` NIE lesen) | Terminal + Web, Speichern; The Golden Baton bis zum Ende (Test, gleich der Referenz); Spiele und fremde Loesung (`1_baton_Walkthrough.txt`) nur lokal in `GAME\ScottAdams` | MIT |
+| Scott Adams / ScottFree (`.dat`) | `Skald.Scott` (eigene Engine, Clean-Room: `ScottCurses.c` NIE lesen) | Terminal + Web, Speichern; The Golden Baton bis zum Ende (Test, gleich der Referenz); Spiele und fremde Loesung (`1_baton_Walkthrough.txt`) nur lokal in `GAME\ScottAdams` | MIT |
 
 **Gemeinsame Bausteine:** Adapter auf `IZMachineIO` je Engine (`MagneticMachine`, `TadsMachine`, `Level9Machine`, `GlulxMachine`, `HugoMachine`, `ScottMachine`), Spielstaende `SAVE\<spiel>_<slot>.{msav,t3sav,l9sav,glksav,hugosav,scsav}` ueber Slotdialoge (Terminal `PickSaveSlot`/`PickRestoreSlot`, Web-Dialog), Titelbild `<story>.png`, Blorb-Titelbild (`Fspc`), `ImageExtractor` (Disk-Images/Archive/Blorb nach `GAME/_extracted/`, Merker `.done`, Einstellung `autoExtractImages`), `GameLibrary` (Spielsuche in allen Unterordnern, `__MACOSX` und `.`-Ordner ignoriert). `GAME\Glulx`, `GAME\TADS`, `GAME\Inform7` (inkl. Bureaucrocy/Eden/Lunar Base 1 + Walkthrough) und `GAME\Z-Machine` (Teststories) und `GAME\Hugo` (`memory.hex`, Dragon Hunt) sind per `git add -f` im Repo; Original-Infocom, Magnetic Scrolls und Level 9 bleiben nur lokal.
 
@@ -244,7 +244,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 - V6: offene Layout-Punkte Shogun (s.o.), Journey Teil II-IV (Walkthrough-Test), Arthur ab Passwort-Gedicht; Raumueberschrift nicht fett, Monospace statt Proportionalschrift (Terminal-Limit).
 - README-Screenshots (`docs/screenshots/`, 1000 px breit): Fensterinhalt ohne Tab-Leiste, aufgenommen mit `wt.exe --size 120,36` und `ClaudeTools\Screenshot.exe`.
 - Hugo: offene Punkte stehen in `docs/Hugo-Plan.md` "Offen" (Format 1, nur `memory` durchgespielt, Installer/Linux ungeprueft).
-- Scott Adams: offene Punkte stehen in `docs/Scott-Plan.md` "Offen".
+- Scott Adams (ScottFree): offene Punkte stehen in `docs/Scott-Plan.md` "Offen".
 - Release: 1.7.0 ist veroeffentlicht (2026-12-22). Fuer weitere Releases: `VERSION` + CHANGELOG, Tag `V<x.y.z>`; Push/Release nur auf Anweisung des Benutzers.
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Browser-Grafik fuer V6 (seit 2026-11-29, committet; Stand 2026-12-02):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
@@ -279,7 +279,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 
 ## 1. Projektübersicht
 
-**Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9, Glulx/Inform 7, Hugo und Scott Adams; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
+**Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9, Glulx/Inform 7, Hugo und Scott Adams (ScottFree); Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.8.0** (angehoben 2026-12-22, noch ohne Tag; davor 1.7.0: Tag `V1.7.0`, 2026-12-22; davor 1.6.0: Tag `V1.6.0` = Release 1.6.0, 2026-12-20; davor `V1.5.0`, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
@@ -439,7 +439,7 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 | **7** | Magnetic Scrolls (v1.3.0), TADS 3 (v1.4.0), Level 9 (v1.5.0) | ✅ |
 | **8** | Glulx/Inform 7: VM, Glk, Adapter, Abnahme (Phasen 1-5, `docs/Glulx-Plan.md`) | ✅ (v1.6.0) |
 | **9** | Hugo: eigene Engine, Terminal + Web (`docs/Hugo-Plan.md`) | ✅ (v1.7.0) |
-| **10** | Scott Adams: eigene Engine, Terminal + Web (`docs/Scott-Plan.md`) | ✅ (1.8.0, unreleased) |
+| **10** | Scott Adams (ScottFree): eigene Engine, Terminal + Web (`docs/Scott-Plan.md`) | ✅ (1.8.0, unreleased) |
 
 ### Offene Punkte
 

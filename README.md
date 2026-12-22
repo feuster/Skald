@@ -24,7 +24,7 @@ Skald Interactive Fiction Interpreter. Supported engines: Z-Machine (Standard 1.
     - [Level 9](#level-9)
     - [Glulx (Inform 7)](#glulx-inform-7)
     - [Hugo](#hugo)
-    - [Scott Adams](#scott-adams)
+    - [Scott Adams (ScottFree)](#scott-adams-scottfree)
   - [Installation](#installation)
   - [Folders](#folders)
     - [Providing games](#providing-games)
@@ -50,7 +50,7 @@ deserve to be heard again.
 - Plays TADS 3 games (adv3 and adv3Lite) with status line banners, pictures, links and layered music
 - Plays Glulx games (Inform 7 `.gblorb` / `.ulx`) as text with status line, cover picture and slot-based saving
 - Plays Hugo games (`.hex`, formats 2.2 to 3.1) with windows, colours, pictures, sounds, music and video
-- Plays Scott Adams adventures and others in the ScottFree format (`.dat`), text only
+- Plays Scott Adams (ScottFree) games (`.dat`): his adventures and others in that format, text only
 - Plays Level 9 adventures (A-code v1-v4, from Colossal Adventure to Knight Orc and later) with their line-drawn
   and bitmap pictures
 - Two interfaces: a terminal UI and a browser client (`--web`, also reachable from other devices in the LAN)
@@ -102,7 +102,7 @@ Hugo games in the terminal (Guilty Bastards: status line and room picture in a w
 |---|---|
 | ![Guilty Bastards in the terminal](docs/screenshots/terminal-guiltybastards.png) | ![Tripkey video in the terminal](docs/screenshots/terminal-tripkey.png) |
 
-A Scott Adams game in the terminal (Adventureland: room view in the window at the top):
+A Scott Adams (ScottFree) game in the terminal (Adventureland: room view in the window at the top):
 
 ![Adventureland in the terminal](docs/screenshots/terminal-scottadams.png)
 
@@ -208,7 +208,7 @@ Games of Kent Tessman's Hugo system (`.hex`, game formats 2.2 to 3.1) run on Ska
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
 
-### Scott Adams
+### Scott Adams (ScottFree)
 
 The adventures of Scott Adams and others in the text format of ScottFree (`.dat`), such as Brian Howarth's Mysterious
 Adventures, run on Skald's own engine (MIT), written from the format description that comes with ScottFree and from
@@ -321,7 +321,7 @@ all supported engines alike; folders named `__MACOSX` or starting with `.` are i
 
 | File | Purpose |
 |---|---|
-| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3`, `<name>.l9`, `<name>.sna`, `gamedat1.dat`, `<name>.hex`, `<name>.dat` (Scott Adams) | the story file (required; Level 9 details: [Level 9](#level-9)) |
+| `<name>.z3` … `.z8`, `<name>.mag`, `<name>.t3`, `<name>.l9`, `<name>.sna`, `gamedat1.dat`, `<name>.hex`, `<name>.dat` (Scott Adams / ScottFree) | the story file (required; Level 9 details: [Level 9](#level-9)) |
 | `<name>.blb` | Z-Machine pictures and sounds (V6 games need it for pictures) |
 | `<name>.gfx`, `.hnt`, `.snd` | Magnetic Scrolls pictures, hints, music |
 | `<name>.3r0` … `.3r9` | TADS 3 external resources (only if the game has them) |
@@ -420,7 +420,7 @@ Parts of this project (source code, tests and documentation) were created with t
 
 - **Claude Opus 5.5** by Anthropic (model ID `claude-opus-5-5`), via Claude Code: the main model for most of the development
 - **Claude Sonnet 5.5** by Anthropic (model ID `claude-sonnet-5-5`), via Claude Code: later work, including the documentation clean-up and the 1.6.0 release
-- **Claude Sonnet 5.6** by Anthropic (model ID `claude-sonnet-5-6`), via Claude Code: completion of the Hugo engine (music, video, format 2.2, stereo, tests, documentation), the 1.7.0 release and the Scott Adams engine
+- **Claude Sonnet 5.6** by Anthropic (model ID `claude-sonnet-5-6`), via Claude Code: completion of the Hugo engine (music, video, format 2.2, stereo, tests, documentation), the 1.7.0 release and the Scott Adams (ScottFree) engine
 - **Qwen3** (a local Ollama model `qwen3-dotnet10`, Qwen3 Coder 30B MoE, Q4_K_M), only as an advisor for code reviews and error analysis; it did not change any project files
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
