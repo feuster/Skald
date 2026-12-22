@@ -29,19 +29,32 @@ Lokal im Session-Scratchpad `C:\Users\Anwender\AppData\Local\Temp\claude\s\71615
 4. [x] Spielstände
 5. [x] Terminal (Guilty Bastards live: Statuszeile, Farben, Bild)
 6. [x] Bilder, WAV/MIDI/MP3, XM/S3M/MOD (`Skald.Sound/TrackerSynth`), AVI/Cinepak-Video (`CinepakAvi`)
-7. [x] Web (live geprüft) und Archiv-Erkennung (nicht mit einem echten Disk-Image geprüft)
-8. [x] Tests, Doku, freie Spiele (`GAME/Hugo/README.md`)
+7. [x] Web (live geprüft) und Archiv-Erkennung
+8. [x] Tests, Doku, freie Spiele (`GAME/Hugo/README.md`); README-Bilder `docs/screenshots/terminal-{guiltybastards,tripkey}.png`
+9. [x] Durchspiel: `memory.hex` bis „You have survived“, Text wie bei der Referenz-Engine (bis auf Uhrzeitzeile und
+   Befehlsecho); Test `Memory_Walkthrough_Survives` (`src/Skald.Tests/Walkthroughs/Memory_Commands.txt`)
+10. [x] Sound (Musik in `guilty` vom Benutzer angehört, 2026-12-22, damals noch mono)
 
 ## Offen
-- Musik und Video ohne Stereo-Panorama bzw. Ton; Video nur Cinepak (einziger bekannter Fall: `tripkey`), dort ohne
-  Schleife/Hintergrund-Parameter. Die Videostelle von `tripkey` läuft in Terminal und Web (2026-12-22, erreicht über
-  eine Testkopie mit umgebogenem Ausgang ins Kaufhaus).
-- Tracker-Musik gegen libopenmpt verglichen: Länge gleich (±0,2 s), Lautstärkeverlauf bei einigen XM abweichend
-  (Versatz bis 0,2 s bei langen Stücken, `mx-faith`, `barbare3`, `michelle`; `crystal` ohne Versatz).
-- Musik in `guilty` vom Benutzer angehört (2026-12-22), übriger Sound nicht; kein Spiel bis zum Ende durchgespielt. Mit der Referenz verglichen sind nur die Anfänge von
-  `guilty` und `memory` und die eigenen Testspiele. Installer (MSI/AppImage) und Linux nicht gebaut bzw. getestet.
+- Video nur Cinepak, ohne Ton, `repeat` und Hintergrund. Geprüft (2026-12-22): das einzige bekannte Video (`tripkey`)
+  hat keine Tonspur und wird mit `video "datei"` ohne weitere Angaben aufgerufen; deshalb nicht gebaut. Im Web läuft
+  die Eingabe während des Clips weiter, die Referenz wartet laut Buch.
+- Stereo: Tracker-Musik mit Panorama (MOD links/rechts, S3M-Kanäle und Pan-Tabelle, XM Sample-/Effekt-/Hüllkurven-Pan
+  linear; die FastTracker-Wurzelkurve nur, wenn der Songtitel mit Leerzeichen statt Nullbytes aufgefüllt ist).
+  Breite wie libopenmpt (Ausnahme `cell`, etwas breiter); der zeitliche Verlauf der Balance weicht bei `mx-faith` und
+  `barbare3` deutlich ab (Korrelation 0,4 bzw. 0,7). `guilty` spielt die Stereo-Musik (vom Benutzer bestätigt, 2026-12-22). MIDI bleibt mono.
+- Tracker-Musik gegen libopenmpt: Länge gleich (±0,2 s), Lautstärkeverlauf bei einigen XM abweichend (Versatz bis
+  0,2 s bei langen Stücken, `mx-faith`, `barbare3`, `michelle`).
+- Nach `cls` mit einem tiefer liegenden Fenster schreibt die Referenz unten am Bildschirm weiter, Skald direkt unter
+  dem Fenster.
+- Außer `memory.hex` ist kein Spiel bis zum Ende durchgespielt; sonst sind nur einzelne Stellen mit der Referenz
+  verglichen (bei Format 2.2 der Anfang von `colossal`).
+- Installer (MSI/AppImage) und Linux nicht gebaut bzw. getestet.
 - Format 1 (`east`, `squest`) wird abgelehnt: das Buch beschreibt es nicht, die Referenz-Engine 3.1 stürzt damit ab.
-- Format 2.2 nur mit `colossal` geprüft (Anfang gegen die Referenz, Terminal und Web).
+- Testabdeckung (2026-12-22, Zeilen): `Skald.Hugo` 86 %; schwächste Datei `HugoMachine.IO.cs` 67 % (ohne Test:
+  Sonderzeichen-Escapes, `string`-/`dict`-Funktionen, Spieldateien `writefile`/`readfile`, Transkript, Videoaufruf).
+  `TrackerSynth` 73 %, `CinepakAvi` 78 %, `WebSocketHandler` 66 %. In CI fehlt nur `OldFormat22_Plays` (braucht das
+  lokale `colossal`).
 
 ## Regeln, die das Book nicht oder nur am Rand nennt (mit der Referenz-Engine ermittelt)
 - Ein Zug vergeht (`Main`) nur, wenn die Aktion bzw. `SpeakTo` true liefert und kein xverb ist; nach UNDO am Spielende

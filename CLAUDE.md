@@ -215,7 +215,7 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 
 ### 0.3 AKTUELLER STAND — HIER ZUERST LESEN
 
-**Stand 2026-12-22: alle sechs Engines laufen (Terminal + Web; neu: Hugo, `docs/Hugo-Plan.md`), Version 1.7.0 (noch nicht getaggt; letztes Release 1.6.0 = Tag `V1.6.0`, 2026-12-20). Tests: 912 gruen (2026-12-22, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
+**Stand 2026-12-22: alle sechs Engines laufen (Terminal + Web; neu: Hugo, `docs/Hugo-Plan.md`), Version 1.7.0 (noch nicht getaggt; letztes Release 1.6.0 = Tag `V1.6.0`, 2026-12-20). Tests: 914 gruen (2026-12-22, mit `GAME\` ca. 4 min). Details je Engine und Chronik: `CLAUDE_HISTORY.md`, "Ausgelagert 2026-12-20"; Plaene/Stand Glulx: `docs/Glulx-Plan.md`.**
 
 | Engine | Projekt | Stand | Lizenz |
 |---|---|---|---|
@@ -225,13 +225,13 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 | Level 9 | `Skald.Level9` (Port level9.c 5.3) | A-code v1-v4, Strich- und Bitmapgrafik, mehrteilige Spiele, `.l9`/`.sna`; Rest siehe TODO | GPL-2.0+ |
 | Glulx / Inform 7 | `Skald.Glulx` (eigene VM + Glk 0.7.6, Clean-Room nach `docs/specs`) | Phasen 1-5 fertig; Grafikfenster, Bilder (auch Umfluss), Farben, Sound, Hyperlinks (nur Web), Zeitgeber, Randfenster, Maus (Terminal + Web), Eingabe-Echo; Glulxercise 62/62, Superluminal/Counterfeit Monkey/Blue Lacuna gegen Gargoyle verglichen; Terminal-Speichern/Laden live durchgespielt (2026-12-20) | MIT |
 
-| Hugo (`.hex` 2.2-3.1) | `Skald.Hugo` (eigene Engine, Clean-Room: Engine-Quelltext NIE lesen) | Terminal + Web, Bilder, WAV/MIDI/MP3, XM/S3M/MOD, Cinepak-Video; offen: Format 1 | MIT |
+| Hugo (`.hex` 2.2-3.1) | `Skald.Hugo` (eigene Engine, Clean-Room: Engine-Quelltext NIE lesen) | Terminal + Web, Bilder, WAV/MIDI/MP3, XM/S3M/MOD (stereo), Cinepak-Video; `memory.hex` durchgespielt; offen: Format 1, Rest in `docs/Hugo-Plan.md` "Offen" | MIT |
 
-**Gemeinsame Bausteine:** Adapter auf `IZMachineIO` je Engine (`MagneticMachine`, `TadsMachine`, `Level9Machine`, `GlulxMachine`), Spielstaende `SAVE\<spiel>_<slot>.{msav,t3sav,l9sav,glksav}` ueber Slotdialoge (Terminal `PickSaveSlot`/`PickRestoreSlot`, Web-Dialog), Titelbild `<story>.png`, Blorb-Titelbild (`Fspc`), `ImageExtractor` (Disk-Images/Archive/Blorb nach `GAME/_extracted/`, Merker `.done`, Einstellung `autoExtractImages`), `GameLibrary` (Spielsuche in allen Unterordnern, `__MACOSX` und `.`-Ordner ignoriert). `GAME\Glulx`, `GAME\TADS`, `GAME\Inform7` (inkl. Bureaucrocy/Eden/Lunar Base 1 + Walkthrough) und `GAME\Z-Machine` (Teststories) sind per `git add -f` im Repo; Original-Infocom, Magnetic Scrolls und Level 9 bleiben nur lokal.
+**Gemeinsame Bausteine:** Adapter auf `IZMachineIO` je Engine (`MagneticMachine`, `TadsMachine`, `Level9Machine`, `GlulxMachine`, `HugoMachine`), Spielstaende `SAVE\<spiel>_<slot>.{msav,t3sav,l9sav,glksav,hugosav}` ueber Slotdialoge (Terminal `PickSaveSlot`/`PickRestoreSlot`, Web-Dialog), Titelbild `<story>.png`, Blorb-Titelbild (`Fspc`), `ImageExtractor` (Disk-Images/Archive/Blorb nach `GAME/_extracted/`, Merker `.done`, Einstellung `autoExtractImages`), `GameLibrary` (Spielsuche in allen Unterordnern, `__MACOSX` und `.`-Ordner ignoriert). `GAME\Glulx`, `GAME\TADS`, `GAME\Inform7` (inkl. Bureaucrocy/Eden/Lunar Base 1 + Walkthrough) und `GAME\Z-Machine` (Teststories) und `GAME\Hugo` (`memory.hex`, Dragon Hunt) sind per `git add -f` im Repo; Original-Infocom, Magnetic Scrolls und Level 9 bleiben nur lokal.
 
 **Referenzinterpreter (alle unter `ClaudeTools\`, lokal):** WinFrotz (Z-Machine, V6), `MagneticWindows\Magnetic.exe`, `QTads\QTads.exe`, `Level9\Level9.exe`, `Gargoyle\gargoyle.exe` (Glulx). Eingabe in Fremdfenster per `WScript.Shell` `AppActivate`+`SendKeys` (bei Gargoyle 80 ms je Zeichen), WinFrotz nur per `PostMessage WM_CHAR`.
 
-**Tests und Diagnose-Dumps (ohne `GAME\` ueberspringen spielabhaengige Tests still):** `MagneticWalkthroughTests`, `TadsWalkthroughTests` (~90 s), `GlulxWalkthroughTests`, `Level9TestSuiteTests`, `Curses_FullSolution_WinsWith554Points`, `ArthurWalkthroughTests`, `JourneyWalkthroughTests`, `ZorkZeroWalkthroughTests`, `OpeningWalkthroughTests`. Dumps per Env: `MAGNETIC_GAME/REC/OUT`, `TADS_GAME/CMDS/KEYS/OUT` (+ `TADS_RAW_LOG`), `LEVEL9_GAME/CMDS/PICDIR`, `GLULX_GAME/CMDS/KEYS/OUT`, `JOURNEY_KEYS`, `OPENING_GAME/CMDS/OUT`, `ARTHUR_CMDS/OUT`, `SKALD_RANDOM_SEED=1`. Fallen: MockIO mit `EndWhenInputEmpty` laesst ueberzaehlige Tasten leere Zeilen spielen; Testhost-Absturz 0xC0000005 bei zu grossem Thread-Stack (Level 9: 16 MB) und `WinHttpGetProxyForUrl` (HttpClient mit `UseProxy=false`); die Claude-Code-Umgebung setzt `NO_COLOR=1` -> im Startskript `Remove-Item Env:NO_COLOR`.
+**Tests und Diagnose-Dumps (ohne `GAME\` ueberspringen spielabhaengige Tests still):** `MagneticWalkthroughTests`, `TadsWalkthroughTests` (~90 s), `GlulxWalkthroughTests`, `Level9TestSuiteTests`, `Curses_FullSolution_WinsWith554Points`, `ArthurWalkthroughTests`, `JourneyWalkthroughTests`, `ZorkZeroWalkthroughTests`, `OpeningWalkthroughTests`, `HugoTests.Memory_Walkthrough_Survives`. Dumps per Env: `MAGNETIC_GAME/REC/OUT`, `TADS_GAME/CMDS/KEYS/OUT` (+ `TADS_RAW_LOG`), `LEVEL9_GAME/CMDS/PICDIR`, `GLULX_GAME/CMDS/KEYS/OUT`, `JOURNEY_KEYS`, `OPENING_GAME/CMDS/OUT`, `ARTHUR_CMDS/OUT`, `HUGO_GAME/CMDS/KEYS/OUT` (`HUGO_KEYS` = Zahl der Tastendruecke; Spiele mit "Press any key" wie `memory` brauchen 1, sonst haengt der Test), `SKALD_RANDOM_SEED=1`. Fallen: MockIO mit `EndWhenInputEmpty` laesst ueberzaehlige Tasten leere Zeilen spielen; Testhost-Absturz 0xC0000005 bei zu grossem Thread-Stack (Level 9: 16 MB) und `WinHttpGetProxyForUrl` (HttpClient mit `UseProxy=false`); die Claude-Code-Umgebung setzt `NO_COLOR=1` -> im Startskript `Remove-Item Env:NO_COLOR`.
 
 **TODO (offen, nach Prioritaet egal):**
 - Glulx: Mausklicks auf Grafikfenster im Terminal (Sixel ohne Pixelbezug); weitere Textpuffer-Fenster nur als Klartext-Block; Sound und Hyperlinks nur per Unit-Test geprueft (kein lokales Spiel nutzt sie); keine Raum-fuer-Raum-Vergleiche/vollen Durchspiele ausser den Kurz-Walkthroughs; `windowtest`/`imagetest`/`inputeventtest` aus `GAME\Glulx\UnitTests` nicht maschinell ausgewertet (nur die selbstpruefenden Spiele laufen als Test `UnitTestGame_ChecksItself`).
@@ -241,6 +241,8 @@ warten, bis `/api/tags` antwortet, dann `ask-qwen.ps1` aufrufen.
 - Magnetic: Jinxter 1.30/Fish! 1.03-Skripte passen nicht zu den vorhandenen Spieldateien (nicht im Repo); Titelmusik/Wonderland-Musik nicht live angehoert (Titelmusik im Terminal ja).
 - Z-Machine: Inform-7-Z8-Spiele (Bureaucrocy, Lunar Base 1, Eden) nur bis zum ersten Raum bzw. kurz gespielt, nicht gegen WinFrotz verglichen; Abent (350 Punkte) nur der Anfang als Test; Sound-Timing (TLH, Sherlock) und Linux/macOS-Ton nicht automatisierbar.
 - V6: offene Layout-Punkte Shogun (s.o.), Journey Teil II-IV (Walkthrough-Test), Arthur ab Passwort-Gedicht; Raumueberschrift nicht fett, Monospace statt Proportionalschrift (Terminal-Limit).
+- README-Screenshots (`docs/screenshots/`, 1000 px breit): Fensterinhalt ohne Tab-Leiste, aufgenommen mit `wt.exe --size 120,36` und `ClaudeTools\Screenshot.exe`.
+- Hugo: offene Punkte stehen in `docs/Hugo-Plan.md` "Offen" (Format 1, nur `memory` durchgespielt, Installer/Linux ungeprueft).
 - Release: 1.6.0 ist veroeffentlicht (2026-12-20). Fuer weitere Releases: `VERSION` + CHANGELOG, Tag `V<x.y.z>`; Push/Release nur auf Anweisung des Benutzers.
 Bei Sitzungsbeginn `git status` pruefen (ggf. uncommittete Arbeit).
 **Browser-Grafik fuer V6 (seit 2026-11-29, committet; Stand 2026-12-02):** `--web` zeigt V6 jetzt per Canvas (`src/Skald.Web/WebGraphicIO.cs`), ZorkZero-Startbild stimmt mit WinFrotz weitgehend ueberein.
@@ -275,7 +277,7 @@ Start-Process-Konsolen haben kein `WT_SESSION` (Sixel-Erkennung -> HalfBlock) ->
 
 ## 1. Projektübersicht
 
-**Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9 und Glulx/Inform 7; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
+**Skald** ist ein modularer Interactive-Fiction-Interpreter (standards-konforme Z-Machine plus Magnetic Scrolls, TADS 3, Level 9, Glulx/Inform 7 und Hugo; Kopfzeile `App.Standard` in Terminal und Web) für Infocom-Textadventures
 und moderne Interactive Fiction. Geschrieben in **C# / .NET 10**.
 
 **Version: 1.7.0** (angehoben 2026-12-22, noch ohne Tag; davor 1.6.0: Tag `V1.6.0` = Release 1.6.0, 2026-12-20; davor `V1.5.0`, 2026-12-16) — steht nur in `VERSION`, siehe Abschnitt 4.
@@ -433,6 +435,7 @@ Kern-Typen (Result, IZMachineIO, MachinePluginBase, InterpreterConfig, ZHeader, 
 | **6** | i18n + Themes + Web-Features (About, Sprachauswahl, Modal-Übersetzung) | ✅ (v1.1.0) |
 | **7** | Magnetic Scrolls (v1.3.0), TADS 3 (v1.4.0), Level 9 (v1.5.0) | ✅ |
 | **8** | Glulx/Inform 7: VM, Glk, Adapter, Abnahme (Phasen 1-5, `docs/Glulx-Plan.md`) | ✅ (v1.6.0) |
+| **9** | Hugo: eigene Engine, Terminal + Web (`docs/Hugo-Plan.md`) | ✅ (v1.7.0) |
 
 ### Offene Punkte
 
@@ -465,7 +468,7 @@ Vollständige Bug-Tabelle (#1–#44 + Detailhistorie): `CLAUDE_HISTORY.md` Absch
 ## 17. Umgebungshinweise
 
 - **OS:** Windows 11 · **Build:** `dotnet build Skald.sln` aus `C:\AI\Skald\`
-- **Tests** (Stand 2026-12-22: 912, Dauer ca. 6-10 s ohne `GAME\`, mit `GAME\` ca. 4 min wegen der Durchspiele (TADS, Curses, Glulx); `src/Skald.Tests/test.runsettings` gilt immer: ganzer Lauf max. 20 min):
+- **Tests** (Stand 2026-12-22: 914, Dauer ca. 6-10 s ohne `GAME\`, mit `GAME\` ca. 4 min wegen der Durchspiele (TADS, Curses, Glulx); `src/Skald.Tests/test.runsettings` gilt immer: ganzer Lauf max. 20 min):
   - `dotnet test Skald.sln` = Standard. Ein gruener Lauf endet mit `Bestanden! ... Fehler: 0` bzw. `Testzusammenfassung: ... fehlgeschlagen: 0` und zeigt KEINE Warnung und keine Spielausgabe. Jede Warnung oder Fremdausgabe ist eine Abweichung und wird behoben, nicht hingenommen.
   - `dotnet build Skald.sln --no-incremental` und danach `dotnet test Skald.sln --no-build` = auch die Compiler-Warnungen sehen (ein inkrementeller Build ueberspringt unveraenderte Projekte und zeigt deren Warnungen nicht).
   - `dotnet test Skald.sln --filter "FullyQualifiedName~MidiSynth"` = nur passende Tests (Klasse/Methode). Mit `--logger "console;verbosity=detailed"` erscheint auch die `ITestOutputHelper`-Ausgabe (`_out.WriteLine`).

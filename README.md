@@ -94,6 +94,12 @@ Glulx (Inform 7) games in the terminal (Counterfeit Monkey: status line, map in 
 |---|---|
 | ![Counterfeit Monkey in the terminal](docs/screenshots/terminal-counterfeitmonkey.png) | ![Blue Lacuna in the terminal](docs/screenshots/terminal-bluelacuna.png) |
 
+Hugo games in the terminal (Guilty Bastards: status line and room picture in a window at the top, game colours; Tripkey: video clip in the text flow):
+
+| Guilty Bastards | Tripkey |
+|---|---|
+| ![Guilty Bastards in the terminal](docs/screenshots/terminal-guiltybastards.png) | ![Tripkey video in the terminal](docs/screenshots/terminal-tripkey.png) |
+
 Game selection in the browser with the title pictures (`<story>.png` next to the story file):
 
 ![Game carousel in the web interface](docs/screenshots/web-carousel.png)
@@ -184,15 +190,15 @@ virtual machine with a Glk layer (Glulx 3.1.3, Glk 0.7.6; written from the publi
 Games of Kent Tessman's Hugo system (`.hex`, game formats 2.2 to 3.1) run on Skald's own engine, written from
 *The Hugo Book* and black-box comparison with the Hugo compiler and engine (no engine source read; MIT).
 
-- **Files:** `<name>.hex` plus the game's resource files (pictures, sounds), all in the same folder.
+- **Files:** `<name>.hex` plus the game's resource files (pictures, sounds), all in the same folder. Two free games come with the repository in `GAME/Hugo`.
 - **Screen:** text windows at the top of the screen, colours and styles. Pictures are shown in the text flow (Sixel in the
   terminal, images in the web client), also those a game draws into a window.
-- **Sound:** WAV, MIDI, XM/S3M/MOD music and (Windows terminal, web) MP3. **Video:** AVI with Cinepak, without
+- **Sound:** WAV, MIDI (mono), XM/S3M/MOD music (stereo) and (Windows terminal, web) MP3. **Video:** AVI with Cinepak, without
   sound (terminal with Sixel, web). **Not supported:** other video codecs, format 1 games.
 - **Saving:** SAVE/RESTORE open Skald's slot dialog; saves go to `SAVE/<game>_<slot>.hugosav`. UNDO and RESTART work.
   Saves are not compatible with other Hugo interpreters.
-- **Limits:** format 2.2 and older are rejected; windows that are not at the top of the screen are not placed exactly;
-  command recording and playback are not supported.
+- **Limits:** format 1 games are rejected; video clips play once (no loop or background playback); command recording
+  and playback are not supported.
 
 <p align="right"><a href="#contents">Back to Contents</a></p>
 

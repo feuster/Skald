@@ -1,9 +1,9 @@
 namespace Skald.Sound;
 
 /// <summary>
-/// Renders a tracker module (ProTracker MOD, ScreamTracker 3 S3M, FastTracker II XM) to 16-bit mono WAV, written from
+/// Renders a tracker module (ProTracker MOD, ScreamTracker 3 S3M, FastTracker II XM) to 16-bit stereo WAV, written from
 /// the public format descriptions. The song is rendered once: it ends where it would repeat itself (or after 10 minutes).
-/// shortcut: no panning, panning envelope, instrument auto-vibrato, tremor or filters; add when a game needs them.
+/// shortcut: no instrument auto-vibrato, tremor or filters; add when a game needs them.
 /// </summary>
 public static class TrackerSynth
 {
@@ -12,14 +12,16 @@ public static class TrackerSynth
     // effects: 0-33 as numbered in XM (0-F, G=16, H=17, K=20, R=27, X=33), plus these for S3M
     const int FineVibrato = 40, SetSpeed = 41, SetTempo = 42;
 
-    sealed record Sample(float[] Data, int LoopStart, int LoopLength, bool PingPong, int Volume, double Tune);
-    sealed record Instrument(Sample?[] Keys, (int X, int Y)[] Envelope, int Sustain, int LoopFrom, int LoopTo, int Fadeout);
+    sealed record Sample(float[] Data, int LoopStart, int LoopLength, bool PingPong, int Volume, double Tune, int Pan = -1);   // pan 0 left .. 255 right, -1 keeps the channel's
+    sealed record Envelope((int X, int Y)[] Points, int Sustain, int LoopFrom, int LoopTo);
+    sealed record Instrument(Sample?[] Keys, Envelope Volume, Envelope Panning, int Fadeout);
     readonly record struct Cell(byte Note, byte Instrument, byte Volume, byte Effect, byte Param);   // note 1-96, 97 off, 98 cut
 
     sealed class Module
     {
         public int Channels, Speed = 6, Tempo = 125, GlobalVolume = 64;
-        public bool Linear, S3m;
+        public int[] Pan = [];   // per channel at the start; empty = centre
+        public bool Linear, S3m, RootPan;
         public int[] Orders = [];
         public Cell[][] Patterns = [];   // rows * channels
         public Instrument[] Instruments = [];
@@ -31,7 +33,7 @@ public static class TrackerSynth
         public Sample? Sample;
         public double Position, Period, Target, Amplitude, VibratoNow, TremoloNow;
         public bool Back, KeyOff;
-        public int Volume, Fade = 32768, Tick;
+        public int Volume, Fade = 32768, Tick, PanTick, Pan = 128, PanMemory;
         public int Effect, Param, VolumeColumn, Offset, LoopRow, LoopCount, Arpeggio, VibratoPos, TremoloPos;
         public int UpMemory, DownMemory, SlideMemory, ToneSpeed, VibratoSpeed, VibratoDepth, TremoloSpeed, TremoloDepth, Shared;
         public Cell Delayed;
@@ -69,7 +71,8 @@ public static class TrackerSynth
     static int U32(byte[] d, int at) => d[at] | d[at + 1] << 8 | d[at + 2] << 16 | d[at + 3] << 24;
     static int Big(byte[] d, int at) => d[at] << 8 | d[at + 1];
 
-    static Instrument Plain(Sample s) => new([.. Enumerable.Repeat<Sample?>(s, 96)], [], -1, -1, -1, 0);
+    static readonly Envelope NoEnvelope = new([], -1, -1, -1);
+    static Instrument Plain(Sample s) => new([.. Enumerable.Repeat<Sample?>(s, 96)], NoEnvelope, NoEnvelope, 0);
 
     /// <summary>Sample data as floats; a truncated file gives a shorter sample.</summary>
     static float[] Pcm(byte[] d, int at, int bytes, bool wide, bool unsigned, bool delta)
@@ -97,6 +100,7 @@ public static class TrackerSynth
     static Module LoadMod(byte[] d)
     {
         var m = new Module { Channels = ModChannels(d), Instruments = new Instrument[31] };
+        m.Pan = [.. Enumerable.Range(0, m.Channels).Select(i => i % 4 is 0 or 3 ? 64 : 192)];
         int songLength = Math.Min((int)d[950], 128), patterns = 0;
         for (int i = 0; i < 128; i++) patterns = Math.Max(patterns, d[952 + i] + 1);
         m.Orders = [.. Enumerable.Range(0, songLength).Select(i => (int)d[952 + i])];
@@ -132,6 +136,18 @@ public static class TrackerSynth
         for (int i = 0; i < 32; i++) map[i] = (d[0x40 + i] & 0x7F) < 16 && d[0x40 + i] != 255 ? m.Channels++ : -1;
         m.Orders = [.. Enumerable.Range(0, orders).Select(i => (int)d[0x60 + i]).Where(o => o != 254).TakeWhile(o => o != 255)];
         int pointers = 0x60 + orders;
+        if ((d[0x33] & 128) != 0)   // stereo song
+        {
+            int table = pointers + 2 * instruments + 2 * patterns;
+            var pan = new int[m.Channels];
+            for (int i = 0; i < 32; i++)
+            {
+                if (map[i] < 0) continue;
+                pan[map[i]] = (d[0x40 + i] & 0x7F) < 8 ? 3 * 17 : 12 * 17;
+                if (d[0x35] == 252 && (d[table + i] & 32) != 0) pan[map[i]] = (d[table + i] & 15) * 17;
+            }
+            m.Pan = pan;
+        }
         m.Instruments = new Instrument[instruments];
         for (int i = 0; i < instruments; i++)
         {
@@ -173,7 +189,8 @@ public static class TrackerSynth
     {
         var m = new Module
         {
-            Channels = U16(d, 68), Linear = (U16(d, 74) & 1) != 0,
+            Channels = U16(d, 68), RootPan = d[36] != 0,   // FastTracker pads the title with spaces; other writers use NULs and pan linearly
+            Linear = (U16(d, 74) & 1) != 0,
             Speed = U16(d, 76) is > 0 and var s ? s : 6, Tempo = U16(d, 78) is >= 32 and var t ? t : 125,
         };
         m.Orders = [.. Enumerable.Range(0, Math.Min(U16(d, 64), 256)).Select(i => (int)d[80 + i])];
@@ -198,9 +215,8 @@ public static class TrackerSynth
             int size = U32(d, at), samples = U16(d, at + 27);
             if (samples == 0) { m.Instruments[n] = Plain(Looped([], 0, 0, false, false, 0, 0)); at += size; continue; }
             int headerSize = U32(d, at + 29), type = d[at + 233];
-            var envelope = (type & 1) == 0 ? [] : Enumerable.Range(0, Math.Min((int)d[at + 225], 12))
-                .Select(i => (X: U16(d, at + 129 + 4 * i), Y: U16(d, at + 131 + 4 * i))).ToArray();
-            int sustain = (type & 2) != 0 ? d[at + 227] : -1, from = (type & 4) != 0 ? d[at + 228] : -1, to = (type & 4) != 0 ? d[at + 229] : -1;
+            var volume = XmEnvelope(d, type, at + 129, at + 225, at + 227);
+            var panning = XmEnvelope(d, d[at + 234], at + 177, at + 226, at + 230);
             var keymap = d.AsSpan(at + 33, 96).ToArray();
             int fadeout = U16(d, at + 239), header = at + size, data = header + samples * headerSize;
             var list = new Sample[samples];
@@ -212,13 +228,17 @@ public static class TrackerSynth
                 var pcm = Pcm(d, data, length, wide, false, true);
                 data += length;
                 list[i] = Looped(pcm, U32(d, header + 4) / unit, U32(d, header + 8) / unit, (flags & 3) != 0, (flags & 3) == 2,
-                    d[header + 12], (sbyte)d[header + 16] + (sbyte)d[header + 13] / 128.0);
+                    d[header + 12], (sbyte)d[header + 16] + (sbyte)d[header + 13] / 128.0) with { Pan = d[header + 15] };
             }
-            m.Instruments[n] = new([.. keymap.Select(k => k < list.Length ? list[k] : null)], envelope, sustain, from, to, fadeout);
+            m.Instruments[n] = new([.. keymap.Select(k => k < list.Length ? list[k] : null)], volume, panning, fadeout);
             at = data;
         }
         return m;
     }
+
+    static Envelope XmEnvelope(byte[] d, int type, int points, int count, int marks) => (type & 1) == 0 ? NoEnvelope : new(
+        [.. Enumerable.Range(0, Math.Min((int)d[count], 12)).Select(i => (X: U16(d, points + 4 * i), Y: U16(d, points + 2 + 4 * i)))],
+        (type & 2) != 0 ? d[marks] : -1, (type & 4) != 0 ? d[marks + 1] : -1, (type & 4) != 0 ? d[marks + 2] : -1);
 
     // ── playing ───────────────────────────────────────────────────────────
     static double PeriodOf(Module m, double note) => m.Linear ? 7680 - note * 64 : 1712 * Math.Pow(2, (48 - note) / 12);
@@ -226,10 +246,10 @@ public static class TrackerSynth
     static double Frequency(Module m, double period) =>
         m.Linear ? 8363 * Math.Pow(2, (4608 - period) / 768) : 8363 * 1712 / Math.Max(1, period);
 
-    static List<float> Render(Module m)
+    static (List<float> Left, List<float> Right) Render(Module m)
     {
-        var channels = Enumerable.Range(0, m.Channels).Select(_ => new Channel()).ToArray();
-        var mix = new List<float>(Rate * 60);
+        var channels = Enumerable.Range(0, m.Channels).Select(i => new Channel { Pan = i < m.Pan.Length ? m.Pan[i] : 128 }).ToArray();
+        List<float> mix = new(Rate * 60), right = new(Rate * 60);
         var visited = new HashSet<int>();
         int order = 0, row = 0, speed = m.Speed, tempo = m.Tempo, global = m.GlobalVolume;
         double carry = 0;
@@ -273,13 +293,16 @@ public static class TrackerSynth
                         if (cell.Note is > 0 and <= 96) ch.Position = ch.Offset;
                         break;
                     case 11: jumpOrder = param; break;
+                    case 8: ch.Pan = Math.Min(param, 255); break;
                     case 12: ch.Volume = Math.Min(param, 64); break;
+                    case 25 when param != 0: ch.PanMemory = param; break;
                     case 13: jumpRow = x * 10 + y; break;
                     case 14:
                         switch (x)
                         {
                             case 1: ch.Period -= y * 4; break;
                             case 2: ch.Period += y * 4; break;
+                            case 8: ch.Pan = y * 17; break;
                             case 6:
                                 if (y == 0) ch.LoopRow = row;
                                 else if (ch.LoopCount == 0) { ch.LoopCount = y; loopRow = ch.LoopRow; }
@@ -303,6 +326,7 @@ public static class TrackerSynth
                 }
                 switch (cell.Volume >> 4)
                 {
+                    case 12: ch.Pan = (cell.Volume & 15) * 17; break;
                     case 8: ch.Volume = Math.Max(ch.Volume - (cell.Volume & 15), 0); break;
                     case 9: ch.Volume = Math.Min(ch.Volume + (cell.Volume & 15), 64); break;
                     case 10: ch.VibratoSpeed = cell.Volume & 15; break;
@@ -317,9 +341,10 @@ public static class TrackerSynth
                 int length = (int)carry;
                 carry -= length;
                 int start = mix.Count;
-                for (int i = 0; i < length; i++) mix.Add(0);
-                var buffer = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mix)[start..];
-                foreach (var ch in channels) Mix(m, ch, buffer, global);
+                for (int i = 0; i < length; i++) { mix.Add(0); right.Add(0); }
+                var l = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mix)[start..];
+                var r = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(right)[start..];
+                foreach (var ch in channels) Mix(m, ch, l, r, global);
             }
             if (loopRow >= 0)
             {
@@ -339,7 +364,7 @@ public static class TrackerSynth
                 foreach (var ch in channels) ch.LoopRow = 0;
             }
         }
-        return mix;
+        return (mix, right);
     }
 
     /// <summary>ScreamTracker letters (1 = A) as the XM effects above; a zero parameter repeats the channel's last one.</summary>
@@ -367,10 +392,11 @@ public static class TrackerSynth
             15 => (9, param),
             17 => (27, param),
             18 => (7, param),
-            19 => x switch { 0xB => (14, 0x60 | y), 0xC => (14, 0xC0 | y), 0xD => (14, 0xD0 | y), 0xE => (14, 0xE0 | y), _ => (0, 0) },
+            19 => x switch { 0x8 => (14, 0x80 | y), 0xB => (14, 0x60 | y), 0xC => (14, 0xC0 | y), 0xD => (14, 0xD0 | y), 0xE => (14, 0xE0 | y), _ => (0, 0) },
             20 => (SetTempo, param),
             21 => (FineVibrato, param),
             22 => (16, param),
+            24 => (8, Math.Min(param * 2, 255)),
             _ => (0, 0),
         };
     }
@@ -399,6 +425,8 @@ public static class TrackerSynth
         }
         if (cell.Instrument > 0 && ch.Sample is not null)
         {
+            if (ch.Sample.Pan >= 0) ch.Pan = ch.Sample.Pan;
+            ch.PanTick = 0;
             ch.Volume = ch.Sample.Volume;
             ch.Fade = 32768;
             ch.Tick = 0;
@@ -412,7 +440,7 @@ public static class TrackerSynth
     static void Release(Channel ch)
     {
         ch.KeyOff = true;
-        if (ch.Instrument is not { Envelope.Length: > 0 }) ch.Volume = 0;
+        if (ch.Instrument is not { Volume.Points.Length: > 0 }) ch.Volume = 0;
     }
 
     static double Wave(int position) => Math.Sin(position * Math.PI / 32);
@@ -455,6 +483,7 @@ public static class TrackerSynth
             case 5 or 6 or 10:
                 ch.Volume = Math.Clamp(ch.Volume + (ch.SlideMemory >> 4 != 0 ? ch.SlideMemory >> 4 : -(ch.SlideMemory & 15)), 0, 64);
                 break;
+            case 25: ch.Pan = Math.Clamp(ch.Pan + (ch.PanMemory >> 4) - (ch.PanMemory & 15), 0, 255); break;
             case 17: global = Math.Clamp(global + (ch.SlideMemory >> 4) - (ch.SlideMemory & 15), 0, 64); break;
         }
         if (effect is 3 or 5 || ch.VolumeColumn >> 4 == 15)
@@ -462,37 +491,58 @@ public static class TrackerSynth
             double step = ch.ToneSpeed * 4;
             ch.Period = ch.Period < ch.Target ? Math.Min(ch.Period + step, ch.Target) : Math.Max(ch.Period - step, ch.Target);
         }
+        if (ch.VolumeColumn >> 4 == 13) ch.Pan = Math.Max(ch.Pan - (ch.VolumeColumn & 15), 0);
+        if (ch.VolumeColumn >> 4 == 14) ch.Pan = Math.Min(ch.Pan + (ch.VolumeColumn & 15), 255);
         if (ch.VolumeColumn >> 4 == 6) ch.Volume = Math.Max(ch.Volume - (ch.VolumeColumn & 15), 0);
         if (ch.VolumeColumn >> 4 == 7) ch.Volume = Math.Min(ch.Volume + (ch.VolumeColumn & 15), 64);
     }
 
-    /// <summary>The volume envelope at the channel's tick (0..1), advancing it.</summary>
-    static double Envelope(Channel ch)
+    /// <summary>The envelope's value (0..64) at <paramref name="tick"/>, advancing it.</summary>
+    static double Step(Envelope envelope, ref int tick, bool keyOff)
     {
-        if (ch.Instrument is not { Envelope: { Length: > 0 } points } inst) return 1;
+        var points = envelope.Points;
         double value = points[^1].Y;
         for (int i = 1; i < points.Length; i++)
-            if (ch.Tick <= points[i].X)
+            if (tick <= points[i].X)
             {
                 var (a, b) = (points[i - 1], points[i]);
-                value = b.X > a.X ? a.Y + (b.Y - a.Y) * (double)(ch.Tick - a.X) / (b.X - a.X) : b.Y;
+                value = b.X > a.X ? a.Y + (b.Y - a.Y) * (double)(tick - a.X) / (b.X - a.X) : b.Y;
                 break;
             }
-        bool held = !ch.KeyOff && inst.Sustain >= 0 && inst.Sustain < points.Length && ch.Tick == points[inst.Sustain].X;
+        bool held = !keyOff && envelope.Sustain >= 0 && envelope.Sustain < points.Length && tick == points[envelope.Sustain].X;
         if (!held)
         {
-            ch.Tick++;
-            if (inst.LoopFrom >= 0 && inst.LoopTo >= inst.LoopFrom && inst.LoopTo < points.Length && ch.Tick > points[inst.LoopTo].X)
-                ch.Tick = points[inst.LoopFrom].X;
+            tick++;
+            if (envelope.LoopFrom >= 0 && envelope.LoopTo >= envelope.LoopFrom && envelope.LoopTo < points.Length && tick > points[envelope.LoopTo].X)
+                tick = points[envelope.LoopFrom].X;
         }
+        return value;
+    }
+
+    /// <summary>Volume envelope and fade-out of this tick (0..1).</summary>
+    static double Loudness(Channel ch)
+    {
+        if (ch.Instrument is not { Volume.Points.Length: > 0 } inst) return 1;
+        var value = Step(inst.Volume, ref ch.Tick, ch.KeyOff);
         if (ch.KeyOff) ch.Fade = Math.Max(0, ch.Fade - inst.Fadeout);
         return Math.Clamp(value / 64, 0, 1) * (ch.Fade / 32768.0);
     }
 
-    /// <summary>Adds one tick of a channel to the buffer (linear interpolation, short ramp against clicks).</summary>
-    static void Mix(Module m, Channel ch, Span<float> buffer, int global)
+    /// <summary>The channel's pan, moved by the instrument's panning envelope (32 = unchanged).</summary>
+    static double PanOf(Channel ch)
     {
-        double envelope = Envelope(ch);
+        if (ch.Instrument is not { Panning.Points.Length: > 0 } inst) return ch.Pan;
+        var value = Step(inst.Panning, ref ch.PanTick, ch.KeyOff);
+        return Math.Clamp(ch.Pan + (value - 32) * (128 - Math.Abs(ch.Pan - 128)) / 32, 0, 255);
+    }
+
+    /// <summary>Adds one tick of a channel to the buffer (linear interpolation, short ramp against clicks).</summary>
+    static void Mix(Module m, Channel ch, Span<float> left, Span<float> right, int global)
+    {
+        double envelope = Loudness(ch), pan = PanOf(ch);
+        // centre = 1 on both sides; FastTracker pans along a square-root curve, everything else linearly
+        double l = (256 - pan) / 128, r = pan / 128;
+        float toLeft = (float)(m.RootPan ? Math.Sqrt(l) : l), toRight = (float)(m.RootPan ? Math.Sqrt(r) : r);
         if (ch.Sample is not { Data.Length: > 0 } s) return;
         double target = Math.Clamp(ch.Volume + ch.TremoloNow, 0, 64) / 64 * envelope * global / 64;
         var period = ch.Period + ch.VibratoNow;
@@ -500,7 +550,7 @@ public static class TrackerSynth
         double step = Math.Clamp(Frequency(m, period) / Rate, 0, 64);
         var data = s.Data;
         int end = s.LoopLength > 0 ? s.LoopStart + s.LoopLength : data.Length;
-        for (int i = 0; i < buffer.Length; i++)
+        for (int i = 0; i < left.Length; i++)
         {
             if (!ch.Back && ch.Position >= end)
             {
@@ -516,24 +566,32 @@ public static class TrackerSynth
             int at = Math.Clamp((int)ch.Position, 0, data.Length - 1);
             float a = data[at], b = at + 1 < end ? data[at + 1] : s.LoopLength > 0 ? data[s.LoopStart] : a;
             double amplitude = i < Ramp ? ch.Amplitude + (target - ch.Amplitude) * i / Ramp : target;
-            buffer[i] += (float)((a + (b - a) * (ch.Position - at)) * amplitude);
+            var value = (float)((a + (b - a) * (ch.Position - at)) * amplitude);
+            left[i] += value * toLeft;
+            right[i] += value * toRight;
             ch.Position += ch.Back ? -step : step;
         }
         ch.Amplitude = target;
     }
 
-    static byte[] Wav(List<float> mix)
+    static byte[] Wav((List<float> Left, List<float> Right) mix)
     {
+        var (left, right) = mix;
         float peak = 0;
-        foreach (var v in mix) peak = Math.Max(peak, Math.Abs(v));
+        foreach (var v in left) peak = Math.Max(peak, Math.Abs(v));
+        foreach (var v in right) peak = Math.Max(peak, Math.Abs(v));
         float gain = peak > 0 ? 0.8f / peak : 0;
-        var wav = new byte[44 + mix.Count * 2];
+        var wav = new byte[44 + left.Count * 4];
         void I32(int o, int v) => BitConverter.TryWriteBytes(wav.AsSpan(o, 4), v);
         void I16(int o, short v) => BitConverter.TryWriteBytes(wav.AsSpan(o, 2), v);
         "RIFF"u8.CopyTo(wav); I32(4, wav.Length - 8); "WAVEfmt "u8.CopyTo(wav.AsSpan(8));
-        I32(16, 16); I16(20, 1); I16(22, 1); I32(24, Rate); I32(28, Rate * 2); I16(32, 2); I16(34, 16);
-        "data"u8.CopyTo(wav.AsSpan(36)); I32(40, mix.Count * 2);
-        for (int i = 0; i < mix.Count; i++) I16(44 + i * 2, (short)(mix[i] * gain * 32767));
+        I32(16, 16); I16(20, 1); I16(22, 2); I32(24, Rate); I32(28, Rate * 4); I16(32, 4); I16(34, 16);
+        "data"u8.CopyTo(wav.AsSpan(36)); I32(40, left.Count * 4);
+        for (int i = 0; i < left.Count; i++)
+        {
+            I16(44 + i * 4, (short)(left[i] * gain * 32767));
+            I16(46 + i * 4, (short)(right[i] * gain * 32767));
+        }
         return wav;
     }
 }

@@ -99,6 +99,15 @@ public sealed class HugoTests(ITestOutputHelper output)
         Assert.Contains("The sun has risen", Play(game, ["x me", "inventory", "north"], keys: 1));
     }
 
+    [Fact]
+    public void Memory_Walkthrough_Survives()
+    {
+        if (RepositoryHugo() is not { } folder) return;
+        var commands = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Walkthroughs", "Memory_Commands.txt"));
+        var text = Play(Path.Combine(folder, "memory.hex"), commands, keys: 1);
+        Assert.Contains("*** You have survived ***", text);   // the whole game matches the reference engine's text
+    }
+
     /// <summary>GAME\Hugo of the repository; null without it (then those tests do nothing).</summary>
     static string? RepositoryHugo()
     {
@@ -131,7 +140,87 @@ public sealed class HugoTests(ITestOutputHelper output)
         Assert.NotNull(data);
         var wav = Skald.Sound.TrackerSynth.ToWav(data!);
         Assert.NotNull(wav);
-        Assert.InRange((wav!.Length - 44) / 44100.0, 5, 600);   // seconds: 22050 Hz, 16 bit
+        Assert.Equal(2, wav![22]);                                // stereo
+        Assert.InRange((wav.Length - 44) / 88200.0, 5, 600);      // seconds: 22050 Hz, 16 bit, 2 channels
+    }
+
+    /// <summary>Balance of a rendered module: -1 only left, +1 only right.</summary>
+    static double Balance(byte[] module)
+    {
+        var wav = Skald.Sound.TrackerSynth.ToWav(module);
+        Assert.NotNull(wav);
+        double left = 0, right = 0;
+        for (int i = 44; i + 3 < wav!.Length; i += 4)
+        {
+            left += Math.Abs((int)BitConverter.ToInt16(wav, i));
+            right += Math.Abs((int)BitConverter.ToInt16(wav, i + 2));
+        }
+        Assert.True(left + right > 0, "silent");
+        return (right - left) / (left + right);
+    }
+
+    static void Put16(byte[] d, int at, int value) { d[at] = (byte)value; d[at + 1] = (byte)(value >> 8); }
+
+    static byte[] Square(int length) => [.. Enumerable.Range(0, length).Select(i => (byte)(i % 32 < 16 ? 0xC0 : 0x40))];
+
+    /// <summary>One note on <paramref name="channel"/> of a four-channel MOD.</summary>
+    static byte[] Mod(int channel)
+    {
+        var d = new byte[1084 + 1024 + 64];
+        d[43] = 32; d[45] = 64; d[49] = 32;   // sample 1: 64 bytes, volume 64, looped
+        d[950] = 1;
+        "M.K."u8.CopyTo(d.AsSpan(1080));
+        new byte[] { 0x01, 0xAC, 0x10, 0x00 }.CopyTo(d, 1084 + 4 * channel);   // period 428, sample 1
+        Square(64).CopyTo(d, 1084 + 1024);
+        return d;
+    }
+
+    static byte[] S3m(int channel)
+    {
+        var d = new byte[0x200];
+        d[0x20] = 1; d[0x22] = 1; d[0x24] = 1; d[0x2A] = 2;   // 1 order, 1 instrument, 1 pattern, unsigned samples
+        "SCRM"u8.CopyTo(d.AsSpan(44));
+        d[0x30] = 64; d[0x31] = 6; d[0x32] = 125; d[0x33] = 0xB0;   // stereo
+        for (int i = 0; i < 32; i++) d[0x40 + i] = 255;
+        d[0x40] = 0; d[0x41] = 8;   // left, right
+        Put16(d, 0x61, 7); Put16(d, 0x63, 12);   // instrument at 0x70, pattern at 0xC0
+        d[0x70] = 1; Put16(d, 0x70 + 0x0E, 16); d[0x70 + 0x10] = 64; d[0x70 + 0x18] = 64; d[0x70 + 0x1C] = 64;
+        d[0x70 + 0x1F] = 1; Put16(d, 0x70 + 0x20, 8363);
+        Put16(d, 0xC0, 70);
+        new byte[] { (byte)(32 | channel), 0x40, 1 }.CopyTo(d, 0xC2);   // one note, then empty rows
+        Square(64).CopyTo(d, 0x100);
+        return d;
+    }
+
+    /// <summary>One channel XM with a sample panned to <paramref name="pan"/> and an optional 8xx command.</summary>
+    static byte[] Xm(int pan, int? command = null, bool fastTracker = true)
+    {
+        const int pattern = 60 + 276, instrument = pattern + 9 + 5, sample = instrument + 263;
+        var d = new byte[sample + 40 + 64];
+        "Extended Module: "u8.CopyTo(d);
+        if (fastTracker) d.AsSpan(17, 20).Fill((byte)' ');   // the song title, space padded
+        Put16(d, 60, 276); Put16(d, 64, 1); Put16(d, 68, 1); Put16(d, 70, 1); Put16(d, 72, 1); Put16(d, 74, 1);
+        Put16(d, 76, 6); Put16(d, 78, 125);
+        d[pattern] = 9; Put16(d, pattern + 5, 1); Put16(d, pattern + 7, 5);
+        new byte[] { 49, 1, 0, (byte)(command is null ? 0 : 8), (byte)(command ?? 0) }.CopyTo(d, pattern + 9);
+        Put16(d, instrument, 263); d[instrument + 27] = 1; d[instrument + 29] = 40;
+        d[sample] = 64; d[sample + 8] = 64; d[sample + 12] = 64; d[sample + 14] = 1; d[sample + 15] = (byte)pan;
+        Square(64).CopyTo(d, sample + 40);
+        return d;
+    }
+
+    [Fact]
+    public void TrackerMusic_PansEveryFormat()
+    {
+        Assert.Equal(-0.5, Balance(Mod(0)), 2);          // Amiga channels: left, right
+        Assert.Equal(0.5, Balance(Mod(1)), 2);
+        Assert.Equal(-0.6, Balance(S3m(0)), 1);
+        Assert.Equal(0.6, Balance(S3m(1)), 1);
+        Assert.Equal(0, Balance(Xm(128)), 2);
+        Assert.Equal(0.88, Balance(Xm(255)), 2);      // square-root curve: a trace stays on the left
+        Assert.Equal(-0.27, Balance(Xm(128, 0x40)), 2);   // 8xx moves it; square-root curve
+        Assert.Equal(-0.5, Balance(Xm(128, 0x40, fastTracker: false)), 2);
+        Assert.Null(Skald.Sound.TrackerSynth.ToWav(new byte[2000]));
     }
 
     [Fact]
@@ -244,7 +333,7 @@ public sealed class HugoTests(ITestOutputHelper output)
         var game = Environment.GetEnvironmentVariable("HUGO_GAME");
         if (game is null) return;
         var commands = (Environment.GetEnvironmentVariable("HUGO_CMDS") ?? "look").Split(";;");
-        var text = Play(game, commands);
+        var text = Play(game, commands, int.TryParse(Environment.GetEnvironmentVariable("HUGO_KEYS"), out var keys) ? keys : 0);
         if (Environment.GetEnvironmentVariable("HUGO_OUT") is { } file) File.WriteAllText(file, text);
         output.WriteLine(text);
     }

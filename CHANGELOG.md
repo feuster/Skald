@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 - Hugo games (`.hex`, formats 2.2 to 3.1): own engine (`Skald.Hugo`, MIT) with windows, colours, pictures, WAV/MIDI/MP3
-  sound and XM/S3M/MOD music, silent AVI (Cinepak) video, save/restore/undo, terminal and web client, recognition in disk images and archives. Format 1 games are not
+  sound and XM/S3M/MOD music (stereo), silent AVI (Cinepak) video, save/restore/undo, terminal and web client, recognition in disk images and archives. Format 1 games are not
   supported.
 - Two freely redistributable Hugo games in `GAME/Hugo` (Persistence of Memory, Dragon Hunt).
 
